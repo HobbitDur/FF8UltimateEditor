@@ -582,15 +582,22 @@ class FF8OpenGLWidget(QOpenGLWidget):
             glVertex3f(tx, ty, tz + 1.5)
             glEnd()
 
-    def set_camera(self, eye, target, up=(0.0, 1.0, 0.0), *, projection=None, translate_model=False):
+    def set_camera(self, eye, target, up=(0.0, 1.0, 0.0), *, projection=None, translate_model=False,
+                   near_drop=None):
         """Place an explicit eye->target camera (used by the camera-animation preview),
         replacing the orbit camera. Coordinates are in viewer space - the same space
-        set_vertices() uses. Call clear_explicit_camera() to restore the orbit controls."""
+        set_vertices() uses. Call clear_explicit_camera() to restore the orbit controls.
+
+        near_drop (viewer units): the preview actor's faces with a vertex at this view depth or
+        closer are not drawn at all, as the game does (ParseVertices 0x50F900 flags a vertex whose
+        depth is <= H/2, ParsePolygons 0x50FDF0 skips every polygon with a flagged vertex: the PSX
+        renderer never clips a polygon against the near plane). None draws them clipped."""
         self._explicit_view = _look_at_matrix(eye, target, up)
         self._explicit_eye = np.asarray(eye, float)
         self._explicit_target = np.asarray(target, float)
         self._explicit_projection = projection
         self._explicit_model_translation = translate_model
+        self._explicit_near_drop = near_drop
         self.update()
 
     def set_preview_actor(self, mesh):
@@ -633,6 +640,11 @@ class FF8OpenGLWidget(QOpenGLWidget):
         # of Python np.cross/glVertex calls per frame.
         mv = np.asarray(glGetFloatv(GL_MODELVIEW_MATRIX), dtype=np.float64).T
         eye = (np.linalg.inv(mv) @ np.array((0., 0., 0., 1.)))[:3]
+        near_drop = getattr(self, '_explicit_near_drop', None) if getattr(self, '_explicit_view', None) is not None else None
+        too_near = None
+        if near_drop is not None:
+            # View depth of every vertex (GL looks down -Z in eye space)
+            too_near = -(mesh.vertices @ mv[2, :3] + mv[2, 3]) <= near_drop
         glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_POLYGON_BIT | GL_TEXTURE_BIT | GL_COLOR_BUFFER_BIT)
         glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT)
         glEnableClientState(GL_VERTEX_ARRAY)
@@ -644,6 +656,10 @@ class FF8OpenGLWidget(QOpenGLWidget):
             normal = np.cross(face[:, 1] - face[:, 0], face[:, 2] - face[:, 0])
             visible = (np.einsum('ij,ij->i', normal, eye - face[:, 0]) <= 0
                        if self.backface_cull != 'off' else np.ones(len(face), dtype=bool))
+            if too_near is not None:
+                # The whole original face goes: a quad half's corners plus the face's first three
+                # vertices (normal_indices) cover all four corners of its quad
+                visible &= ~(too_near[batch.indices].any(axis=1) | too_near[batch.normal_indices].any(axis=1))
             if not visible.any():
                 continue
             vertices = np.ascontiguousarray(mesh.vertices[batch.indices[visible]].reshape(-1, 3))
@@ -700,6 +716,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         """Restore the normal orbit camera (rot/zoom/pan)."""
         self._explicit_view = None
         self._explicit_projection = None
+        self._explicit_near_drop = None
         self.update()
 
     def paintGL(self):

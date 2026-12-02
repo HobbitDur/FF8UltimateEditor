@@ -651,7 +651,9 @@ class BattleScenePreview(QWidget):
             angle = pose.roll * 2 * math.pi / 4096
             self.gl.letterbox_color = (0., 0., 0., 1.)
             self.gl.set_camera(to_viewer(pose.eye), to_viewer(pose.target),
-                               (-math.sin(angle), math.cos(angle), 0.), projection=pose.projection)
+                               (-math.sin(angle), math.cos(angle), 0.), projection=pose.projection,
+                               # the game drops a polygon with a vertex at depth <= H/2 (battle units)
+                               near_drop=pose.projection / 2 * UNIT)
         self.gl.update()
         self._update_controls()
 

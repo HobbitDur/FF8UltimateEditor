@@ -359,7 +359,8 @@ class CameraPreviewPanel(QWidget):
             angle = pose.roll * 2 * math.pi / 4096
             up = (-math.sin(angle), math.cos(angle), 0.)
             self._gl.set_camera(setup.to_viewer(pose.eye), setup.to_viewer(pose.target), up,
-                                projection=pose.projection, translate_model=True)
+                                projection=pose.projection, translate_model=True,
+                                near_drop=pose.projection / 2 * setup.unit)
         else:
             self._gl.clear_explicit_camera()
         warning = '; '.join(sorted(setup.context.warnings))
