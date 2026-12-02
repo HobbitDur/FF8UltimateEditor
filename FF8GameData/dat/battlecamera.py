@@ -185,7 +185,14 @@ def play_camera_animation(animation, context, max_frames=4096):
     return result
 
 
+# A battle draws a 320x216 image (BS_RenderRelated 0x500FD0: clip rectangle 0xD80140) centred on
+# (160, 108), in the middle of the 320x240 screen: 12 black rows above it and 12 below. Checked on
+# PC captures: rows 24-455 of 480 in battle shots and in every phase of the Scan screen, the actors
+# where this projection puts them.
+BATTLE_VIEW_WIDTH, BATTLE_VIEW_HEIGHT, BATTLE_SCREEN_HEIGHT = 320, 216, 240
+
+
 def projection_frustum(projection, near=0.01):
-    """FF8 projection H, screen centre (160,108), in the 320x240 game viewport."""
+    """FF8 projection H in the battle's 320x216 image, centre (160, 108)."""
     h = max(float(projection), 1.0)
-    return (-160 * near / h, 160 * near / h, -132 * near / h, 108 * near / h)
+    return (-160 * near / h, 160 * near / h, -108 * near / h, 108 * near / h)

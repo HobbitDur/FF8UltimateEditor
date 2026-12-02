@@ -86,6 +86,14 @@ def test_lens_roll_and_last_keyframe_hold_are_preserved():
     assert projection_frustum(512)[1] < projection_frustum(256)[1]
 
 
+def test_projection_frustum_is_the_battle_image():
+    # 320x216 centred on (160, 108): at depth H a point 160 / 108 units off-axis is on the edge
+    from FF8GameData.dat.battlecamera import BATTLE_VIEW_HEIGHT, BATTLE_VIEW_WIDTH
+    left, right, bottom, top = projection_frustum(352, near=352)
+    assert (left, right, bottom, top) == (-160, 160, -108, 108)
+    assert (right - left, top - bottom) == (BATTLE_VIEW_WIDTH, BATTLE_VIEW_HEIGHT)
+
+
 def test_encounter_picker_filters_monsters_and_shares_read_only_scene(tmp_path):
     from Common.fileregistry import FileRegistry
     from Ifrit.IfritCameraSeq.encounterpreview import EncounterPicker

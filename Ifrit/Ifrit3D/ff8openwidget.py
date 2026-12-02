@@ -171,6 +171,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         # A 1-pixel line around that 4:3 frame, inside the letterbox (None = no line)
         self.letterbox_outline_color = None
         self._game_viewport = None  # (x, y, w, h) in device pixels, GL origin bottom-left
+        self._scene_viewport = None  # the 3D's part of it: the game's 320x216 band
         self.overlay_image = None   # QImage painted over the game frame (Xu's Scan text)
         self.overlay_add_image = None  # QImage ADDED over the game frame (additive GPU blending)
         self.underlay_image = None  # QImage drawn behind the scene, over the game frame
@@ -455,12 +456,17 @@ class FF8OpenGLWidget(QOpenGLWidget):
         dpr = self.devicePixelRatioF()
         w, h = max(1, round(w * dpr)), max(1, round(h * dpr))
         if projection is not None:
-            from FF8GameData.dat.battlecamera import projection_frustum
+            from FF8GameData.dat.battlecamera import BATTLE_SCREEN_HEIGHT, BATTLE_VIEW_HEIGHT, projection_frustum
             # Keep the game's 4:3 frame instead of stretching a shot to the dock's shape.
             vw = min(w, int(h * 4 / 3))
             vh = min(h, int(w * 3 / 4))
-            glViewport((w - vw) // 2, (h - vh) // 2, max(1, vw), max(1, vh))
             self._game_viewport = ((w - vw) // 2, (h - vh) // 2, max(1, vw), max(1, vh))
+            # The 3D is the battle's 320x216 image in the middle of that screen (the Scan screen's
+            # too), the letterbox colour above and below it
+            frame_x, frame_y, frame_w, frame_h = self._game_viewport
+            scene_h = max(1, round(frame_h * BATTLE_VIEW_HEIGHT / BATTLE_SCREEN_HEIGHT))
+            self._scene_viewport = (frame_x, frame_y + (frame_h - scene_h) // 2, frame_w, scene_h)
+            glViewport(*self._scene_viewport)
             distance = np.linalg.norm(self._explicit_eye - self._explicit_target)
             # Orbit zoom is unrelated to an explicit camera; using it for near clipping
             # could remove a close-up even when the shot's coordinates were correct.
@@ -472,7 +478,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
             glMatrixMode(GL_MODELVIEW)
             return
         glViewport(0, 0, w, h)
-        self._game_viewport = None
+        self._game_viewport = self._scene_viewport = None
         far_extent = max(getattr(self, 'MODEL_SIZE', 0.0), self.zoom, 1.0)
         near = max(self.zoom * 0.05, 0.05)
         far = far_extent * 3.0 + 100.0
@@ -591,7 +597,11 @@ class FF8OpenGLWidget(QOpenGLWidget):
         near_drop (viewer units): the preview actor's faces with a vertex at this view depth or
         closer are not drawn at all, as the game does (ParseVertices 0x50F900 flags a vertex whose
         depth is <= H/2, ParsePolygons 0x50FDF0 skips every polygon with a flagged vertex: the PSX
-        renderer never clips a polygon against the near plane). None draws them clipped."""
+        renderer never clips a polygon against the near plane). None draws them clipped.
+
+        With a projection the shot is framed as the game does: a 320x216 image centred on (160, 108),
+        in the middle of the 4:3 screen (battlecamera.projection_frustum), the letterbox colour above
+        and below it; overlay and underlay images still cover the whole 320x240 screen."""
         self._explicit_view = _look_at_matrix(eye, target, up)
         self._explicit_eye = np.asarray(eye, float)
         self._explicit_target = np.asarray(target, float)
@@ -736,7 +746,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
                 glScissor(x - 1, y - 1, w + 2, h + 2)
                 glClearColor(*self.letterbox_outline_color)
                 glClear(GL_COLOR_BUFFER_BIT)
-            glScissor(*self._game_viewport)
+            glScissor(*(getattr(self, '_scene_viewport', None) or self._game_viewport))
             glClearColor(*self.clear_color)
             glClear(GL_COLOR_BUFFER_BIT)
             glDisable(GL_SCISSOR_TEST)
@@ -876,6 +886,11 @@ class FF8OpenGLWidget(QOpenGLWidget):
         glDisable(GL_CULL_FACE)
         glEnable(GL_TEXTURE_2D)
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE)
+        if self._game_viewport is not None and self._scene_viewport is not None:
+            # The image is the whole 320x240 screen; the game shows only its 216-row band
+            glViewport(*self._game_viewport)
+            glEnable(GL_SCISSOR_TEST)
+            glScissor(*self._scene_viewport)
         glMatrixMode(GL_PROJECTION)
         glPushMatrix()
         glLoadIdentity()
