@@ -13,6 +13,7 @@ MAGIC = ROOT / "extracted_files/magic"
 MAG230 = "extracted_files/magic/MAG230_B.00"
 MAG218 = "extracted_files/magic/MAG218_B.00"   # effect 219: its work buffer already covers its .01
 MAG222 = "extracted_files/magic/MAG222_B.00"
+MAG230_01 = "extracted_files/magic/MAG230_B.01"
 
 
 def _open(path):
@@ -40,13 +41,14 @@ def test_disease_breath_pointer_map():
     assert not mag.resize_problem(0x870, 0x930)
 
 
-@pytest.mark.ff8data(MAG230)
+@pytest.mark.ff8data(MAG230, "extracted_files/magic/MAG222_B.01")   # the .01 MAG222's refusal is about
 def test_every_camera_grows_and_shrinks_back_byte_exact():
     """45 of the 46 vanilla MAG cameras can change size. MAG222 keeps its size: its work buffer
     already reuses the memory of the .01, and its script copies .01 textures into the magic buffer,
     which a moved .01 would change."""
     grown = refused = 0
-    for path in sorted(MAGIC.glob("MAG*_B.00")):
+    # The game's own MAG files: on Windows the glob also takes a mod's lowercase mag348_b.00
+    for path in sorted(p for p in MAGIC.glob("MAG*_B.00") if re.fullmatch(r"MAG\d+_B\.00", p.name)):
         data = path.read_bytes()
         if not is_packed(data):
             continue
@@ -78,7 +80,7 @@ def test_every_camera_grows_and_shrinks_back_byte_exact():
     assert (grown, refused) == (45, 1)
 
 
-@pytest.mark.ff8data(MAG230)
+@pytest.mark.ff8data(MAG230, MAG222, MAG230_01)
 def test_resize_refusals():
     mag = _open(ROOT / MAG230)
     # a part holding offsets cannot change size: the CLUT table (entry 4 at 0x54)
@@ -87,7 +89,7 @@ def test_resize_refusals():
     assert "the files loaded after" in _open(MAGIC / "MAG222_B.00").resize_problem(0x1398, loaded_after=None)
     assert not mag.resize_problem(0x870, loaded_after=None)     # MAG230 has none
     # the .01 has no script: the raw file positions it would need are unknown
-    companion = PackedMag((ROOT / "extracted_files/magic/MAG230_B.01").read_bytes())
+    companion = PackedMag((ROOT / MAG230_01).read_bytes())
     assert "only a file with the script" in companion.resize_problem(0x30)
     # the files must fit the 1 MB magic buffer
     assert "1 MB" in mag.resize_problem(0x870, 0x930, delta=4, loaded_after=0x100000)
