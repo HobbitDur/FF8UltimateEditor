@@ -151,6 +151,49 @@ def test_footer_only_on_the_multi_page_books(renderer, manager):
     assert with_footer.tobytes() != without_footer.tobytes()
 
 
+def test_each_reader_draws_its_own_footer_string(manager):
+    """The Item menu's reader says "to go to Item screen" (menu string 1/9/22), the Tutorial
+    menu's books "to go to Tutorial" (1/13/28); mitem.bin's magazine items say which is which."""
+    assert manager.read_from_item_menu(0) and manager.read_from_item_menu(42)
+    assert not manager.read_from_item_menu(43)
+    assert manager.footer_text(manager.entries[17]).endswith("to go to Item screen")
+    assert manager.footer_text(manager.entries[45]).endswith("to go to Tutorial")
+
+
+def test_the_footer_sits_in_its_own_window_on_the_parchment(renderer, manager):
+    """Both readers draw a 336x20 window at (24, 196) behind the hint, not the bare backdrop."""
+    from FF8GameData.menu.pagerender import BACKDROP_COLOR, FOOTER_WINDOW
+    entry = manager.entries[17]
+    x, y, width, height = FOOTER_WINDOW
+    image = renderer.render(entry, draw_text=False)
+    corners = [(x, y), (x + width - 1, y + height - 1)]
+    assert all(image.getpixel(point) != BACKDROP_COLOR for point in corners)
+    assert image.getpixel((x - 1, y)) == BACKDROP_COLOR
+
+
+def test_inline_button_icons_are_drawn_and_advance_like_the_sprite(renderer, manager):
+    """{CrossLeft} (0x05 0x2F) is icon.sp1 id 143 with the default pad config, and the pen moves
+    past it by the sprite's width + 1 (menu_draw_text: Menu_GetSp1IconSize + 1)."""
+    assert manager.text_icon_id(0x2F) == 143
+    assert manager.text_icon_id(0x2F, buttons=False) is None
+    assert manager.text_icon_id(0x35) == 0x35 + 80
+    assert manager.text_icon_id(0x40) is None  # the exe's table
+    footer = manager.footer_text(manager.entries[17])
+    layout = renderer._layout(footer, 13)
+    assert [icon.code for icon in layout.icons] == [0x2F, 0x2D, 0x24]
+    assert layout.icons[0].width == manager.icon_advance(143)
+    assert layout.icons[1].x == layout.icons[0].width + layout.glyphs[0].width
+
+    entry = manager.entries[17]
+    with_icons = renderer.render(entry)
+    renderer.button_icon_style = "boxes"
+    try:
+        boxes = renderer.render(entry)
+    finally:
+        renderer.button_icon_style = "icons"
+    assert with_icons.tobytes() != boxes.tobytes()
+
+
 def test_every_entry_renders(renderer, manager):
     """Including entry 68, the empty terminator, and the tutorial books."""
     for entry in manager.entries:

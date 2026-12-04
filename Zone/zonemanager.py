@@ -39,11 +39,26 @@ ITEM_TYPE_ICON_TABLE = (0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 6, 1,
                         3, 3, 3, 3, 6, 1, 1, 6, 6, 0, 0, 0)
 ITEM_TYPE_ICON_FIRST = 223
 
-# The footer line Menu_Magazine_Draw draws when the entry's footer flag is set:
-# getMenuString(1, 13, 28) resolves to tkmnmes3.bin, the scroll hint of the multi-page books.
+# The footer line both readers draw when the entry's footer flag is set, the scroll hint of the
+# multi-page books, a tkmnmes3.bin string: Menu_Magazine_Draw (the Tutorial menu's books) draws
+# getMenuString(1, 13, 28) "... to go to Tutorial", Menu_ItemMagazine_Draw (a magazine used from
+# the Item menu) getMenuString(1, 9, 22) "... to go to Item screen".
 FOOTER_RAW_FILE = 2  # tkmnmes3.bin
 FOOTER_SECTION = 13
 FOOTER_INDEX = 28
+ITEM_FOOTER_SECTION = 9
+ITEM_FOOTER_INDEX = 22
+# mitem.bin: an item of type 9 is a magazine, bytes 2-3 its first and last mmag.bin page
+MAGAZINE_ITEM_TYPE = 9
+LAST_VANILLA_MAGAZINE_PAGE = 42  # Occult Fan IV: the pages after it are the Tutorial menu's
+
+# Inline {Icon} codes (0x05 + code), as Text_IconCodeToSpriteId (0x49F930) resolves them:
+# 0x20-0x2F are the pad buttons, through the player's key config (by default icon.sp1 id
+# 128 + code - 0x20, the PlayStation pad set), 0x30-0x3F the icon id code + 80, and from 0x40
+# a table of the exe (not loaded here).
+BUTTON_ICON_CODES = range(0x20, 0x30)
+DIRECT_ICON_CODES = range(0x30, 0x40)
+DIRECT_ICON_SHIFT = 80
 
 WEAPONS_MONTHLY_ISSUES = ["1st", "March", "April", "May", "June", "July", "August"]
 OCCULT_FAN_ISSUES = ["I", "II", "III", "IV"]
@@ -544,6 +559,23 @@ class ZoneManager(MagPageManager):
                 return BUTTON_ICON_FIRST + bit
         return None
 
+    @staticmethod
+    def text_icon_id(code, buttons=True):
+        """The icon.sp1 id of an inline {Icon} code, None when this tool cannot know it (a code of
+        the exe's table, or a pad button when ``buttons`` is False: those follow the key config)."""
+        if code in BUTTON_ICON_CODES:
+            return BUTTON_ICON_FIRST + code - BUTTON_ICON_CODES.start if buttons else None
+        if code in DIRECT_ICON_CODES:
+            return code + DIRECT_ICON_SHIFT
+        return None
+
+    def icon_advance(self, icon_id):
+        """How far an inline icon moves the text pen: the sprite's width (Menu_GetSp1IconSize:
+        the largest quad dx + width) + 1. None without icon.sp1 or for an unknown icon."""
+        if icon_id is None or not self.icons_loaded or not 0 <= icon_id < len(self._icons.icons):
+            return None
+        return max([0] + [quad.dx + quad.width for quad in self._icons.icons[icon_id].quads]) + 1
+
     def load_mitem(self, mitem_path):
         """Load mitem.bin for the items' types (Kadowaki owns the format)."""
         from Kadowaki.kadowakimanager import KadowakiManager
@@ -578,21 +610,35 @@ class ZoneManager(MagPageManager):
                 return item["name"]
         return f"Item {item_id}"
 
-    def get_footer_text(self):
-        """The footer line of the multi-page books: menu string 1/13/28, the
-        "{CrossLeft} {CrossRight} to scroll" hint (empty when mngrp is not loaded).
+    def read_from_item_menu(self, index):
+        """Whether page ``index`` is a magazine's, read from the Item menu (else a Tutorial menu
+        book): a magazine item of mitem.bin covers it, or without mitem.bin, it is one of the
+        vanilla magazine pages."""
+        if not self.mitem_loaded:
+            return 0 <= index <= LAST_VANILLA_MAGAZINE_PAGE
+        return any(item.type_id == MAGAZINE_ITEM_TYPE and item.param1 <= index <= item.param2
+                   for item in self._menu_items)
 
-        Menu_Magazine_Draw calls getMenuString(1, 13, 28, 0) at 0x4C9611."""
+    def get_footer_text(self, item_menu=False):
+        """The footer line of the multi-page books, the "{CrossLeft} {CrossRight} to scroll" hint
+        (empty when mngrp is not loaded): menu string 1/13/28 of the Tutorial menu's books
+        (Menu_Magazine_Draw, 0x4C9507), 1/9/22 with ``item_menu`` (Menu_ItemMagazine_Draw, 0x4FCB0D)."""
         data = self.get_raw_file(FOOTER_RAW_FILE)
         if not data:
             return ""
+        section, index = (ITEM_FOOTER_SECTION, ITEM_FOOTER_INDEX) if item_menu else (FOOTER_SECTION, FOOTER_INDEX)
         subsection = SectionTkmnmes(game_data=self.game_data,
-                                    data_hex=bytearray(data)).get_text_section_by_slot(FOOTER_SECTION)
+                                    data_hex=bytearray(data)).get_text_section_by_slot(section)
         if not subsection:
             return ""
         texts = subsection.get_text_by_slot()
-        entry = 2 * FOOTER_INDEX  # variant 0
+        entry = 2 * index  # variant 0
         return texts[entry] if entry < len(texts) else ""
+
+    def footer_text(self, entry: MagPageEntry):
+        """The footer line the reader of that page draws."""
+        index = next((i for i, page in enumerate(self.entries) if page is entry), -1)
+        return self.get_footer_text(item_menu=self.read_from_item_menu(index))
 
     def get_book_texts(self, text_file_index):
         """Decoded strings of the book-text string section raw file 87 + text_file_index

@@ -27,8 +27,12 @@ What is exact and what is not:
 * **The paper mat rect** is exact: a semi-transparent flat rectangle whose
   colour is the entry's tint bytes (see FF8GameData.menu.magpage).
 * **Text** uses the real sysfnt.TEX glyphs at the engine's own pen positions.
-  Inline {Icon} codes only reserve their advance: the icons are icon.sp1
-  sprites, which belong to another file (and the Minimog editor).
+  Inline {Icon} codes are the real icon.sp1 sprites when the manager has it
+  loaded (the pad buttons in the default PlayStation set, like the Duel
+  buttons below); an icon it cannot know is a box of about an icon's size.
+* **The footer** (the scroll hint of the multi-page books) is drawn the way both
+  readers draw it: in its own window at (24, 196), 336x20, on the parchment,
+  with the hint string of the reader that opens the page.
 * **The unlock block** is laid out exactly (positions and counts come from
   kernel.bin / mwepon.bin), the weapon remodel item names and quantities are
   real text, and both icon kinds are the real icon.sp1 sprites when it is loaded
@@ -73,6 +77,8 @@ BACKGROUND_COLOR = (24, 36, 88, 255)
 WINDOW_TINT = (24, 36, 88, 110)
 
 FOOTER_Y = 200  # Menu_Magazine_Draw draws the footer line at y=200
+# ... inside its own window (BattleUI_DrawWindowBackground + the paper background), x, y, width, height
+FOOTER_WINDOW = (24, 196, 336, 20)
 # The text overlays go through sub_4A1200 (both magazine viewers and Chocobo World), which adds 16 per
 # line break; menu_draw_text, used for the unlock block's item names, adds 13.
 BOOK_TEXT_LINE_HEIGHT = 16
@@ -167,10 +173,11 @@ class PageRenderer:
             return
         canvas.alpha_composite(Image.new("RGBA", (width, height), color), (x, y))
 
-    def _draw_background(self, canvas, entry):
-        """The window rect: real parchment (mngrp raw 12) tiled like the paper draw,
+    def _draw_background(self, canvas, entry, box=None):
+        """The window rect (or ``box``): real parchment (mngrp raw 12) tiled like the paper draw,
         darkened by the menu window fill; flat colour when mngrp.bin is absent."""
-        box = (entry.window_x, entry.window_y, entry.window_width, entry.window_height)
+        if box is None:
+            box = (entry.window_x, entry.window_y, entry.window_width, entry.window_height)
         tile = self.paper_tile()
         if tile is None:
             self._blend(canvas, box, BACKGROUND_COLOR)
@@ -289,18 +296,39 @@ class PageRenderer:
                               line_height=line_height)
 
     def _draw_footer(self, canvas, entry):
-        text = self.manager.get_footer_text()
+        # The footer's own window, under the text (both readers, e.g. 0x4C9544)
+        self._draw_background(canvas, entry, FOOTER_WINDOW)
+        text = self.manager.footer_text(entry)
         if not text:
             return
-        layout = layout_text(text, self.manager.game_data, self.metrics,
-                             line_height=MENU_TEXT_LINE_HEIGHT)
-        # Menu_Magazine_Draw centres it: x = (336 - width) / 2 + 24
+        # Both readers centre it: x = (336 - width) / 2 + 24
+        layout = self._layout(text, MENU_TEXT_LINE_HEIGHT)
         self._draw_string(canvas, text, (336 - layout.max_width) // 2 + 24, FOOTER_Y)
 
+    def _text_icon_id(self, code):
+        """The icon.sp1 id of an inline {Icon} code, None when unknown (or boxes asked for buttons)."""
+        resolve = getattr(self.manager, "text_icon_id", None)
+        return resolve(code, self.button_icon_style == BUTTON_STYLE_ICONS) if resolve else None
+
+    def _icon_advance(self, code):
+        advance = getattr(self.manager, "icon_advance", None)
+        return advance(self._text_icon_id(code)) if advance else None
+
+    def _layout(self, text, line_height):
+        return layout_text(text, self.manager.game_data, self.metrics, line_height=line_height,
+                           icon_advance=self._icon_advance)
+
     def _draw_string(self, canvas, text, x, y, right_align=False, line_height=MENU_TEXT_LINE_HEIGHT):
-        layout = layout_text(text, self.manager.game_data, self.metrics, line_height=line_height)
+        layout = self._layout(text, line_height)
         if right_align:
             x -= layout.max_width
+        for icon in layout.icons:
+            icon_id = self._text_icon_id(icon.code)
+            box = (max(icon.width - 1, 1), 12)
+            if hasattr(self.manager, "icon_image"):
+                self._draw_icon(canvas, icon_id, x + icon.x, y + icon.y, box)
+            else:
+                self._placeholder(canvas, (x + icon.x, y + icon.y, *box))
         if self.atlas is not None:
             self.atlas.draw_layout(canvas, layout, x, y)
             return

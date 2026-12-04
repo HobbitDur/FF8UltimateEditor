@@ -28,7 +28,7 @@ DEFAULT_COLOR = 7  # sysfnt colour index 7 = White, the engine's default text co
 _TWO_BYTE_CODES = (0x03, 0x04, 0x05, 0x06, 0x09, 0x0B, 0x0C, 0x0E, 0x19, 0x1A, 0x1B)
 
 _FALLBACK_WIDTH = 8  # Used per glyph when sysfnt.tdw is not available
-_ICON_WIDTH = 12  # Rough advance for an inline {Icon}, only an approximation
+_ICON_WIDTH = 12  # Rough advance for an inline {Icon} whose sprite the caller cannot size
 
 
 class FontMetrics:
@@ -94,6 +94,17 @@ class Glyph:
         self.color = color
 
 
+class InlineIcon:
+    """An inline {Icon} (code 0x05 + `code`) at its pen position: the caller draws the sprite."""
+    __slots__ = ("code", "x", "y", "width")
+
+    def __init__(self, code, x, y, width):
+        self.code = code
+        self.x = x
+        self.y = y
+        self.width = width
+
+
 class CursorStop:
     """A pen position recorded by code 0x0B (the SeeD test's choice cursors)."""
     __slots__ = ("index", "x", "y")
@@ -107,8 +118,9 @@ class CursorStop:
 class TextLayout:
     """Result of walking one string: glyph positions, cursor stops, extent."""
 
-    def __init__(self, glyphs, stops, line_widths, line_height):
+    def __init__(self, glyphs, stops, line_widths, line_height, icons=None):
         self.glyphs = glyphs  # [Glyph]
+        self.icons = icons if icons is not None else []  # [InlineIcon]
         self.stops = stops  # [CursorStop], one per cursor stop, in text order
         self.line_widths = line_widths  # px width of each rendered line
         self.line_height = line_height
@@ -141,13 +153,16 @@ def _glyph_char(game_data, code):
 
 
 def layout_text(text_str, game_data, metrics: FontMetrics,
-                line_height=MENU_TEXT_LINE_HEIGHT, first_page_only=False) -> TextLayout:
+                line_height=MENU_TEXT_LINE_HEIGHT, first_page_only=False, icon_advance=None) -> TextLayout:
     """Lay out a decoded FF8 string exactly as the engine would, pen starting at (0, 0).
     first_page_only: stop at a page break (0x01/0x07) like Text_RenderGlyphs, for a text layer
-    that is never paged (e.g. the Scan description)."""
+    that is never paged (e.g. the Scan description).
+    icon_advance(code): how far an inline icon moves the pen (the sprite's width + 1), None when
+    the caller cannot size it (then about an icon's width)."""
     text_hex = bytes(game_data.translate_str_to_hex(text_str))
     glyphs = []
     stops = []
+    icons = []
     line_widths = []
     color = DEFAULT_COLOR
     x = 0
@@ -168,7 +183,11 @@ def layout_text(text_str, game_data, metrics: FontMetrics,
             stops.append(CursorStop(stop_index, x, y))
             i += 2
         elif code == 0x05:  # Inline icon: skips the param, advances by an icon width
-            x += _ICON_WIDTH
+            icon_code = text_hex[i + 1] if i + 1 < size else 0
+            width = icon_advance(icon_code) if icon_advance is not None else None
+            width = _ICON_WIDTH if width is None else width
+            icons.append(InlineIcon(icon_code, x, y, width))
+            x += width
             i += 2
         elif code == 0x06:  # Colour: param 0x20 + index, blink variants reuse the base colour
             if i + 1 < size:
@@ -182,4 +201,4 @@ def layout_text(text_str, game_data, metrics: FontMetrics,
             x += width
             i += 1
     line_widths.append(x)  # The final (or only) line
-    return TextLayout(glyphs, stops, line_widths, line_height)
+    return TextLayout(glyphs, stops, line_widths, line_height, icons)
