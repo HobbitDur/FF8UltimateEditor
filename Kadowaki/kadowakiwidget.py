@@ -221,7 +221,21 @@ class KadowakiWidget(QWidget):
         main_editor_layout.addWidget(self.item_search.column)
         main_editor_layout.addWidget(self.editor_container)
 
+        # Unlock switch, as in SolomonRing: the flags the game never reads are greyed out, ticked
+        # they can be edited anyway (for a mod giving them a use, or to tidy the stored byte).
+        self.unlock_check = QCheckBox("Unlock fields unused by the vanilla game")
+        self.unlock_check.setToolTip(
+            "Off (default): a field the unmodified game never reads is shown - so you can see its "
+            "value - but greyed out, so you cannot change something that does nothing.\n"
+            "On: every field becomes editable, for a mod that gave those bytes a purpose. "
+            "This only changes what the UI lets you edit; loading and saving are identical either way.")
+        self.unlock_check.toggled.connect(self._on_unlock_toggled)
+        unlock_row = QHBoxLayout()
+        unlock_row.addWidget(self.unlock_check)
+        unlock_row.addStretch(1)
+
         main_layout = QVBoxLayout()
+        main_layout.addLayout(unlock_row)
         main_layout.addLayout(main_editor_layout)
         self.setLayout(main_layout)
 
@@ -334,14 +348,19 @@ class KadowakiWidget(QWidget):
         """Grey out the flags of a type the game never reads them for (magazines, the renaming
         cards, Magical Lamp, Solomon Ring, Quistis limits): the byte stays as it is in the file."""
         ignored = bool(item_type_info and item_type_info.get("flags_ignored"))
-        self.flag_group.setEnabled(not ignored)
+        self.flag_group.setEnabled(not ignored or self.unlock_check.isChecked())
         if ignored:
             self.flag_group.setTitle(f"Flags (not read by the game for a {item_type_info['name']} item)")
             self.flag_group.setToolTip("The game ignores this byte for this type and uses its own targeting, "
-                                       "so these boxes change nothing in game. They show the byte as stored.")
+                                       "so these boxes change nothing in game. They show the byte as stored; "
+                                       "tick \"Unlock fields unused by the vanilla game\" to edit it.")
         else:
             self.flag_group.setTitle("Flags")
             self.flag_group.setToolTip("Targeting and usability of the item")
+
+    def _on_unlock_toggled(self):
+        menu_item = self._selected_menu_item()
+        self._update_flag_group(self.manager.get_item_type_info(menu_item.type_id) if menu_item else None)
 
     def _on_type_changed(self):
         menu_item = self._selected_menu_item()

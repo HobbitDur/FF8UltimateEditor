@@ -43,3 +43,15 @@ def test_the_flags_of_a_magazine_are_greyed_out_and_kept(qapp, tmp_path):
     saved = work.read_bytes()
     assert saved[COMBAT_KING_002 * 4:COMBAT_KING_002 * 4 + 4] == bytes([MAGAZINE, 0x02, 29, 29])
     assert saved[0:2] == bytes([MAGAZINE, 0x03])
+
+    # The unlock box makes them editable anyway
+    tool.unlock_check.setChecked(True)
+    assert tool.flag_group.isEnabled()
+    tool.item_list.setCurrentRow(COMBAT_KING_002)
+    assert tool.flag_group.isEnabled()
+    tool.flag_checkboxes[1].setChecked(False)
+    tool.flag_checkboxes[0].setChecked(True)
+    tool.unlock_check.setChecked(False)
+    assert not tool.flag_group.isEnabled()
+    tool.save_file()
+    assert work.read_bytes()[COMBAT_KING_002 * 4 + 1] == 0x01
