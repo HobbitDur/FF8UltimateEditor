@@ -328,6 +328,20 @@ class KadowakiWidget(QWidget):
         self.param2_widget.set_param_type(param2_type)
         self.param1_widget.set_value(menu_item.param1)
         self.param2_widget.set_value(menu_item.param2)
+        self._update_flag_group(item_type_info)
+
+    def _update_flag_group(self, item_type_info):
+        """Grey out the flags of a type the game never reads them for (magazines, the renaming
+        cards, Magical Lamp, Solomon Ring, Quistis limits): the byte stays as it is in the file."""
+        ignored = bool(item_type_info and item_type_info.get("flags_ignored"))
+        self.flag_group.setEnabled(not ignored)
+        if ignored:
+            self.flag_group.setTitle(f"Flags (not read by the game for a {item_type_info['name']} item)")
+            self.flag_group.setToolTip("The game ignores this byte for this type and uses its own targeting, "
+                                       "so these boxes change nothing in game. They show the byte as stored.")
+        else:
+            self.flag_group.setTitle("Flags")
+            self.flag_group.setToolTip("Targeting and usability of the item")
 
     def _on_type_changed(self):
         menu_item = self._selected_menu_item()
