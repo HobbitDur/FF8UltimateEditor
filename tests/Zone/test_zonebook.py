@@ -292,3 +292,25 @@ def test_book_text_lines_are_16_apart_as_in_game(manager, menu):
     finally:
         pagerender.layout_text = real
     assert (r"First line\nSecond line", 16) in heights  # the book text writes a line break as \n
+
+
+def test_a_character_the_font_lacks_is_flagged_not_written(menu):
+    """Typing a character the font cannot draw (or a {tag} not closed yet) used to raise on every
+    keystroke; the line now keeps its last writable text and the box says what is missing."""
+    QApplication.instance() or QApplication(sys.argv)
+    from Zone.zonewidget import ZoneWidget
+    zone = ZoneWidget()
+    zone._load_mmag(str(menu / "mmag.bin"))
+    zone._apply_mngrp(str(menu / "mngrp.bin"))
+    zone.select_entry(0)
+    _x, _y, id_spin, editor = zone.text_overlay_spins[0]
+    text_id = id_spin.value()
+
+    editor.setPlainText("Fine")
+    assert zone.manager.get_book_texts(0)[text_id] == "Fine"
+    editor.setPlainText("Fine ☃ {Cro")
+    assert zone.manager.get_book_texts(0)[text_id] == "Fine"
+    assert "☃" in editor.toolTip() and "{" in editor.toolTip() and editor.styleSheet()
+    editor.setPlainText("Fine {Circle}")
+    assert zone.manager.get_book_texts(0)[text_id] == "Fine {Circle}"
+    assert not editor.styleSheet() and "Not written" not in editor.toolTip()

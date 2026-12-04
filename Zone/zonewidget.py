@@ -56,6 +56,10 @@ COMPLEMENTARY_FILES = {
 }
 
 
+BOOK_LINE_TOOLTIP = ("The book text line this slot shows, edited in mngrp.bin (written at Save).\n"
+                     "A line can be shown by several pages: they all show the edit.")
+
+
 class BookLineEdit(QPlainTextEdit):
     """A book text line's editor: what is pasted (from Word, a web page...) comes in as plain text the
     game's font can write, through `clean` (text -> (text, characters left out))."""
@@ -586,8 +590,7 @@ class ZoneWidget(QWidget):
                 preview.setFixedWidth(520)
                 preview.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
                 preview.setPlaceholderText("unused slot (id 255)")
-                preview.setToolTip("The book text line this slot shows, edited in mngrp.bin (written at Save).\n"
-                                   "A line can be shown by several pages: they all show the edit.")
+                preview.setToolTip(BOOK_LINE_TOOLTIP)
                 preview.textChanged.connect(lambda s=slot: self._text_edited(s))
                 editor_row = QHBoxLayout()
                 editor_row.addSpacing(48)
@@ -695,6 +698,14 @@ class ZoneWidget(QWidget):
         _x_spin, _y_spin, id_spin, editor = self.text_overlay_spins[slot]
         text_id = id_spin.value()
         if text_id == UNUSED_ID or not self.manager.mngrp_loaded:
+            return
+        # A character the font cannot draw (or a {tag} being typed) cannot be written: keep the line
+        # as it is and say why, until the text is writable again
+        bad = self.manager.unwritable_chars(editor.toPlainText())
+        editor.setStyleSheet("QPlainTextEdit { border: 1px solid #c00000; }" if bad else "")
+        editor.setToolTip(("Not written: the game's font has no " + " ".join(bad) + "\n\n" if bad else "")
+                          + BOOK_LINE_TOOLTIP)
+        if bad:
             return
         if self.manager.set_book_text(text_id, editor.toPlainText(), self.text_file.value()):
             label = self._line_label(text_id, self.manager.to_game_text(editor.toPlainText()))
@@ -1073,3 +1084,5 @@ class ZoneWidget(QWidget):
                 editor.blockSignals(True)
                 editor.setPlainText(text)
                 editor.blockSignals(False)
+                editor.setStyleSheet("")  # the stored line: nothing unwritable left in the box
+                editor.setToolTip(BOOK_LINE_TOOLTIP)

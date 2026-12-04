@@ -1,4 +1,5 @@
 import os
+import re
 
 from FF8GameData.gamedata import GameData
 # The 68-byte entry format and the shared mngrp render source live in FF8GameData,
@@ -389,6 +390,16 @@ class ZoneManager(MagPageManager):
             else:
                 out.append(replacement)
         return "".join(out).rstrip("\n "), sorted(set(dropped))
+
+    def unwritable_chars(self, text):
+        """The characters of editor text the book text cannot hold: outside the {tags}, the ones
+        the game's font cannot draw, and a { not closed yet (a tag being typed)."""
+        bad = []
+        for part in re.split(r"(\{[^{}]*\})", text):
+            if part.startswith("{") and part.endswith("}"):
+                continue
+            bad += [char for char in part if char != "\n" and not self._font_has(char)]
+        return sorted(set(bad))
 
     def _font_has(self, char):
         """Whether the game's character table writes `char` (the Japanese one through its own tables)."""
