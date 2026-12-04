@@ -113,6 +113,9 @@ class PageRenderer:
         self.metrics = FontMetrics.from_folder(menu_folder)
         self.atlas = FontAtlas.from_folder(menu_folder) if menu_folder else None
         self.button_icon_style = button_icon_style
+        # Cronos's BookLineSpacing.dll: the page's byte 0x19 (the remodel list's line spacing) also spaces
+        # its text lines, 0 = 16. Off: the game's fixed 16.
+        self.line_spacing_from_page = False
         self._tim_cache = {}
 
     @property
@@ -268,7 +271,14 @@ class PageRenderer:
                               right_align=True)
             y += entry.weapon_line_spacing
 
+    def text_line_height(self, entry):
+        """Pixels between two lines of the page's text overlays."""
+        if self.line_spacing_from_page and entry.weapon_line_spacing:
+            return entry.weapon_line_spacing
+        return BOOK_TEXT_LINE_HEIGHT
+
     def _draw_text_overlays(self, canvas, entry):
+        line_height = self.text_line_height(entry)
         for slot in entry.text_overlays:
             if slot.unused:
                 continue
@@ -276,7 +286,7 @@ class PageRenderer:
             if not text:
                 continue
             self._draw_string(canvas, text, entry.window_x + slot.x, entry.window_y + slot.y,
-                              line_height=BOOK_TEXT_LINE_HEIGHT)
+                              line_height=line_height)
 
     def _draw_footer(self, canvas, entry):
         text = self.manager.get_footer_text()

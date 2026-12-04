@@ -247,13 +247,92 @@ def test_hovering_the_glyph_choice_explains_it_is_a_game_setup(widget):
     assert "icon.sp1" in tooltip
 
 
+def _private_settings(zone, tmp_path):
+    """The Cronos box saves its state: keep the tests' clicks out of the user's own settings."""
+    from PyQt6.QtCore import QSettings
+    zone.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    return zone
+
+
 def test_paper_tile_bytes_are_greyed_until_unlocked(qapp):
     """E1/E2 only work at their retail value so far: shown greyed, editable once unlocked."""
     from Zone.zonewidget import ZoneWidget
     zone = ZoneWidget()
     zone.editor_container.setEnabled(True)  # as once an mmag.bin is open
     assert not zone.unlock_check.isChecked()
+    assert zone.unlock_check.text() == "Unlock fields unused by the vanilla game"  # as in SolomonRing
     assert not zone.paper_a.isEnabled() and not zone.paper_b.isEnabled()
     assert zone.text_file.isEnabled() and zone.window_x.isEnabled()
     zone.unlock_check.setChecked(True)
     assert zone.paper_a.isEnabled() and zone.paper_b.isEnabled()
+
+
+def _page(widget, weapon, duel):
+    """The first page with (or without) a weapon and a Duel move."""
+    from FF8GameData.menu.magpage import UNUSED_ID
+    for index, entry in enumerate(widget.manager.entries):
+        if (entry.weapon_index != UNUSED_ID) == weapon and (entry.duel_move_id != UNUSED_ID) == duel:
+            return index
+    raise AssertionError("no such page")
+
+
+def test_what_a_page_does_not_read_is_greyed_until_unlocked(widget, tmp_path):
+    """No weapon: the remodel list's fields do nothing, no Duel move: the combo's position does nothing."""
+    _private_settings(widget, tmp_path).cronos_check.setChecked(False)
+    weapon_fields = (widget.weapon_list_x, widget.weapon_list_y, widget.weapon_qty_x, widget.weapon_spacing)
+    duel_fields = (widget.duel_x, widget.duel_y)
+
+    widget.entry_list.setCurrentRow(_page(widget, weapon=True, duel=False))
+    assert all(field.isEnabled() for field in weapon_fields)
+    assert not any(field.isEnabled() for field in duel_fields)
+
+    widget.entry_list.setCurrentRow(_page(widget, weapon=False, duel=True))
+    assert not any(field.isEnabled() for field in weapon_fields)
+    assert all(field.isEnabled() for field in duel_fields)
+
+    widget.duel_combo.setCurrentIndex(widget.duel_combo.findData(255))  # None picked: greyed at once
+    assert not any(field.isEnabled() for field in duel_fields)
+    widget.unlock_check.setChecked(True)
+    assert all(field.isEnabled() for field in weapon_fields + duel_fields)
+    widget.unlock_check.setChecked(False)
+    assert not any(field.isEnabled() for field in weapon_fields + duel_fields)
+
+
+def test_the_cronos_box_moves_the_line_spacing_to_the_text_overlays(widget, tmp_path):
+    """Cronos's BookLineSpacing.dll spaces the text with byte 0x19: it is edited with the text overlays,
+    and stays editable on a page with no weapon."""
+    from PyQt6.QtCore import QSettings
+    _private_settings(widget, tmp_path).cronos_check.setChecked(False)
+    widget.entry_list.setCurrentRow(_page(widget, weapon=False, duel=False))
+    assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) >= 0
+    assert not widget.weapon_spacing.isEnabled()
+
+    widget.cronos_check.setChecked(True)
+    assert widget.text_spacing_slot.indexOf(widget.spacing_box) >= 0
+    assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) < 0
+    assert widget.weapon_spacing.isEnabled()
+    assert widget.weapon_spacing.specialValueText() == "0 (= 16)"
+    assert widget.renderer.line_spacing_from_page
+    assert QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat).value(
+        widget.CRONOS_KEY, type=bool)
+
+    widget.cronos_check.setChecked(False)
+    assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) >= 0
+    assert not widget.renderer.line_spacing_from_page
+
+
+def test_with_cronos_the_preview_spaces_the_text_with_the_page_value(widget, tmp_path):
+    _private_settings(widget, tmp_path).cronos_check.setChecked(True)
+    index = _page(widget, weapon=False, duel=False)
+    widget.entry_list.setCurrentRow(index)
+    entry = widget.manager.entries[index]
+    widget.weapon_spacing.setValue(0)
+    widget._apply_form_to_entry()
+    assert widget.renderer.text_line_height(entry) == 16  # 0 = the game's 16
+    widget.weapon_spacing.setValue(11)
+    widget._apply_form_to_entry()
+    assert entry.weapon_line_spacing == 11
+    assert widget.renderer.text_line_height(entry) == 11
+    widget.cronos_check.setChecked(False)
+    assert widget.renderer.text_line_height(entry) == 16  # the vanilla game: always 16
+

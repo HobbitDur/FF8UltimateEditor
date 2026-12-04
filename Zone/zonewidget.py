@@ -1,6 +1,6 @@
 import os
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QSettings
 from PyQt6.QtGui import QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                              QListWidget, QGroupBox, QMessageBox, QSpinBox, QComboBox, QCheckBox,
@@ -86,6 +86,8 @@ class ZoneWidget(QWidget):
 
     Named after Zone, the Forest Owls member and devoted magazine collector."""
 
+    CRONOS_KEY = "zone/cronos_checkbox"
+
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
         QWidget.__init__(self)
 
@@ -145,19 +147,36 @@ class ZoneWidget(QWidget):
         form_layout.addWidget(self._build_window_group())
         form_layout.addWidget(self._build_picture_group())
         form_layout.addWidget(self._build_text_and_texture_group())
-        # Fields not studied enough to edit safely (only their retail values are known to work)
-        # are greyed out by default, as in SolomonRing and the mmag2.bin tab; this box unlocks them.
-        self.unlock_check = QCheckBox("Unlock fields not studied yet (paper tile E1 / E2)")
-        self.unlock_check.setToolTip(
-            "Off (default): the paper tile bytes E1 / E2 are shown, greyed out. Only the retail 0x00 / 0xC0\n"
-            "(the parchment) is known to work: other values tile another part of VRAM (the page picture or\n"
-            "the menu graphics, in the paper's palette, so in the wrong colours), and the PC port is untested.\n"
-            "On: they become editable. Loading and saving are identical either way.")
-        self.unlock_check.toggled.connect(self._set_unlock_unstudied)
-        self._set_unlock_unstudied(False)
-        form_layout.insertWidget(0, self.unlock_check)
         form_layout.addWidget(self._build_unlock_group())
         form_layout.addWidget(self._build_overlays_group())
+        # A field the game does not read on this page (or whose only known-good value is the retail one)
+        # is shown greyed out, as in SolomonRing and the mmag2.bin tab; this box makes everything editable.
+        self.unlock_check = QCheckBox("Unlock fields unused by the vanilla game")
+        self.unlock_check.setToolTip(
+            "Off (default): a field the game does not read on this page is shown - so you can see its value -\n"
+            "but greyed out, so you cannot change something that does nothing:\n"
+            "  - the weapon remodel list's position and spacing, while the page unlocks no weapon;\n"
+            "  - the Duel combo's position, while the page teaches no Duel move;\n"
+            "  - the paper tile E1 / E2: only the retail 0x00 / 0xC0 (the parchment) is known to work, other\n"
+            "    values tile another part of VRAM in the wrong colours.\n"
+            "On: every field becomes editable, for a mod that gave those bytes a purpose.\n"
+            "This only changes what the form lets you edit; loading and saving are identical either way.")
+        self.unlock_check.toggled.connect(self._update_field_states)
+        # Cronos's BookLineSpacing.dll makes byte 0x19 the page's text line spacing too
+        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
+        self.cronos_check = QCheckBox("Cronos")
+        self.cronos_check.setToolTip(
+            "The Cronos mod's BookLineSpacing.dll: byte 0x19 of a page (vanilla: the weapon remodel list's line\n"
+            "spacing, 16 on the Weapons Monthly pages, 0 elsewhere) is also the line spacing of its text overlays,\n"
+            "0 = the game's 16. Ticked: that Line spacing is edited with the text overlays and the preview draws\n"
+            "the text with it. Only where the field is shown changes: the values loaded and saved are the same.")
+        self.cronos_check.setChecked(self.settings.value(self.CRONOS_KEY, defaultValue=False, type=bool))
+        self.cronos_check.toggled.connect(self._set_cronos)
+        switch_row = QHBoxLayout()
+        switch_row.addWidget(self.unlock_check)
+        switch_row.addWidget(self.cronos_check)
+        switch_row.addStretch(1)
+        form_layout.insertLayout(0, switch_row)
         form_layout.addStretch(1)
         form_widget.setLayout(form_layout)
 
@@ -178,6 +197,9 @@ class ZoneWidget(QWidget):
         self.setLayout(main_layout)
 
         self._connect_live_preview()
+        self._set_cronos(self.cronos_check.isChecked())  # places the line spacing, greys the unused fields
+        self.weapon_combo.currentIndexChanged.connect(self._update_field_states)
+        self.duel_combo.currentIndexChanged.connect(self._update_field_states)
         # Pick up anything another tool already opened: mmag.bin, or any of the shared companions
         # (e.g. mngrp.bin from Shiva, kernel.bin from SolomonRing).
         self.mmag_binding.load_opened_file()
@@ -508,8 +530,16 @@ class ZoneWidget(QWidget):
         weapon_layout.addWidget(self.weapon_list_y)
         weapon_layout.addWidget(QLabel("Qty column +X"))
         weapon_layout.addWidget(self.weapon_qty_x)
-        weapon_layout.addWidget(QLabel("Line spacing"))
-        weapon_layout.addWidget(self.weapon_spacing)
+        # Byte 0x19: here, or with the text overlays when Cronos's BookLineSpacing.dll spaces the text with it
+        self.spacing_label = QLabel("Line spacing")
+        self.spacing_box = QWidget()
+        spacing_layout = QHBoxLayout(self.spacing_box)
+        spacing_layout.setContentsMargins(0, 0, 0, 0)
+        spacing_layout.addWidget(self.spacing_label)
+        spacing_layout.addWidget(self.weapon_spacing)
+        self.weapon_spacing_slot = QHBoxLayout()
+        self.weapon_spacing_slot.setContentsMargins(0, 0, 0, 0)
+        weapon_layout.addLayout(self.weapon_spacing_slot)
         weapon_layout.addStretch(1)
         layout.addRow("Weapon (mwepon line):", weapon_layout)
         layout.addRow("", self.weapon_notice)
@@ -538,7 +568,14 @@ class ZoneWidget(QWidget):
         layout = QVBoxLayout()
         layout.addWidget(QLabel("<b>Picture overlays (SP2 sprite)</b>"))
         self.pic_overlay_spins = self._build_overlay_rows(layout)
-        layout.addWidget(QLabel("<b>Text overlays (book-text line, edited in place)</b>"))
+        text_title = QHBoxLayout()
+        text_title.addWidget(QLabel("<b>Text overlays (book-text line, edited in place)</b>"))
+        text_title.addSpacing(16)
+        self.text_spacing_slot = QHBoxLayout()  # the line spacing, with the Cronos box ticked
+        self.text_spacing_slot.setContentsMargins(0, 0, 0, 0)
+        text_title.addLayout(self.text_spacing_slot)
+        text_title.addStretch(1)
+        layout.addLayout(text_title)
         self.text_overlay_spins = self._build_overlay_rows(layout, with_preview=True)
         group.setLayout(layout)
         return group
@@ -772,19 +809,59 @@ class ZoneWidget(QWidget):
             QMessageBox.warning(self, "Could not load mngrp.bin", str(e))
             return
         self.renderer = PageRenderer(self.manager, button_icon_style=self.button_icon_combo.currentData())
+        self.renderer.line_spacing_from_page = self.cronos_check.isChecked()
         self.font_source.apply_to(self.renderer)
         self._refresh_choices()
         self._update_resolved_labels()
         self._refresh_preview()
 
-    def unstudied_widgets(self):
-        """The fields greyed until unlocked: the paper tile bytes, whose only known-good value is
-        the retail one (see paper_tile_vram)."""
-        return [self.paper_a, self.paper_b]
+    SPACING_TIP_VANILLA = ("Byte 0x19: pixels between two lines of the weapon remodel list (16 on the Weapons "
+                           "Monthly pages).\nThe game reads it only on a page that unlocks a weapon.")
+    SPACING_TIP_CRONOS = ("Byte 0x19: pixels between two lines of this page's text overlays, 0 = the game's 16 "
+                          "(Cronos's BookLineSpacing.dll; without it the game always uses 16).\n"
+                          "On a page that unlocks a weapon, the remodel list is spaced with it too.")
 
-    def _set_unlock_unstudied(self, unlocked):
-        for widget in self.unstudied_widgets():
-            widget.setEnabled(bool(unlocked))
+    def unused_widgets(self):
+        """The fields the game does not read on this page, greyed until unlocked: the remodel list's
+        while no weapon is unlocked (its spacing only without Cronos, which spaces the text with it),
+        the Duel combo's while no Duel move is taught, and the paper tile bytes, whose only known-good
+        value is the retail one (see paper_tile_vram)."""
+        widgets = [self.paper_a, self.paper_b]
+        if self.weapon_combo.currentData() in (None, UNUSED_ID):
+            widgets += [self.weapon_list_x, self.weapon_list_y, self.weapon_qty_x]
+            if not self.cronos_check.isChecked():
+                widgets.append(self.weapon_spacing)
+        if self.duel_combo.currentData() in (None, UNUSED_ID):
+            widgets += [self.duel_x, self.duel_y]
+        return widgets
+
+    def _update_field_states(self, *_args):
+        """Grey what the game does not read on this page, unless every field is unlocked."""
+        unused = [] if self.unlock_check.isChecked() else self.unused_widgets()
+        for widget in (self.paper_a, self.paper_b, self.weapon_list_x, self.weapon_list_y, self.weapon_qty_x,
+                       self.weapon_spacing, self.duel_x, self.duel_y):
+            widget.setEnabled(widget not in unused)
+        self.spacing_label.setEnabled(self.weapon_spacing.isEnabled())
+
+    def _set_cronos(self, checked):
+        """Cronos's BookLineSpacing.dll: the line spacing (byte 0x19) is edited with the text overlays
+        and spaces the preview's text; unticked it is the remodel list's, as in the vanilla game."""
+        self.settings.setValue(self.CRONOS_KEY, bool(checked))
+        old_slot, new_slot = ((self.weapon_spacing_slot, self.text_spacing_slot) if checked else
+                              (self.text_spacing_slot, self.weapon_spacing_slot))
+        old_slot.removeWidget(self.spacing_box)
+        new_slot.addWidget(self.spacing_box)
+        self.weapon_spacing.setSpecialValueText("0 (= 16)" if checked else "")
+        # Wide enough for that text (the box is sized for its numbers)
+        self.weapon_spacing.setMinimumWidth(self.weapon_spacing.fontMetrics().horizontalAdvance("0 (= 16)") + 60
+                                            if checked else 0)
+        tip = self.SPACING_TIP_CRONOS if checked else self.SPACING_TIP_VANILLA
+        self.spacing_label.setToolTip(tip)
+        self.weapon_spacing.setToolTip(tip)
+        self._update_field_states()
+        if self.renderer is not None:
+            self.renderer.line_spacing_from_page = bool(checked)
+            self._schedule_preview()
 
     def _update_paper_label(self):
         """Say which 32x32 VRAM tile the paper bytes pick (paper_tile_vram)."""
@@ -831,6 +908,7 @@ class ZoneWidget(QWidget):
         self.manager.set_weapon_names(self.kernel_names.weapons)
         current = self.weapon_combo.currentData()
         self._fill_weapon_combo(UNUSED_ID if current is None else current)
+        self._update_field_states()
 
     def _apply_kernel(self, file_name):
         self._apply_companion(self.manager.load_kernel, "kernel.bin", file_name)
@@ -989,6 +1067,8 @@ class ZoneWidget(QWidget):
         for widget in self._form_widgets():
             widget.blockSignals(False)
         self._update_resolved_labels()
+        self._update_paper_label()  # its spin boxes changed with their signals blocked
+        self._update_field_states()
 
     @staticmethod
     def _set_combo_data(combo, value, fallback_label):
