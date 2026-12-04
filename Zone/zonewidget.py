@@ -4,7 +4,7 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                              QListWidget, QGroupBox, QMessageBox, QSpinBox, QComboBox, QCheckBox,
-                             QGridLayout, QScrollArea, QFormLayout, QPushButton, QPlainTextEdit)
+                             QGridLayout, QScrollArea, QFormLayout, QPushButton, QPlainTextEdit, QToolTip)
 
 from Common.filebinding import FileBinding
 from Common.fileregistry import FileRegistry
@@ -54,6 +54,24 @@ COMPLEMENTARY_FILES = {
     "sysfnt.TEX": "the menu font's glyphs, for the page text (boxes without it)",
     "sysfnt.tdw": "the menu font's glyph widths, for the page text",
 }
+
+
+class BookLineEdit(QPlainTextEdit):
+    """A book text line's editor: what is pasted (from Word, a web page...) comes in as plain text the
+    game's font can write, through `clean` (text -> (text, characters left out))."""
+
+    def __init__(self, clean, parent=None):
+        super().__init__(parent)
+        self._clean = clean
+
+    def insertFromMimeData(self, source):
+        if not source.hasText():
+            return
+        text, dropped = self._clean(source.text())
+        self.insertPlainText(text)
+        if dropped:
+            QToolTip.showText(self.mapToGlobal(self.cursorRect().bottomLeft()),
+                              "Left out, the game's font has no: " + " ".join(dropped), self)
 
 
 class ZoneWidget(QWidget):
@@ -202,9 +220,24 @@ class ZoneWidget(QWidget):
 
     def _add_page(self):
         self._apply_form_to_entry()
-        index = self.manager.add_entry(copy_of=self.current_entry_index)
+        source = self.current_entry_index
+        index = self.manager.add_entry(copy_of=source)
         if index is None:
             return
+        self._refresh_text_choices()  # the copy's text overlays have new lines
+        if 0 <= source < len(self.manager.entries):
+            old_ids = [overlay.id for overlay in self.manager.entries[source].text_overlays]
+            new_ids = [overlay.id for overlay in self.manager.entries[index].text_overlays]
+            kept = [slot + 1 for slot, (old, new) in enumerate(zip(old_ids, new_ids))
+                    if old == new and old != UNUSED_ID]
+            if kept:
+                QMessageBox.warning(self, "Zone - book text",
+                                    f"Text overlay slot {', '.join(map(str, kept))} of the new page still shows the "
+                                    f"line of page {source}: " +
+                                    ("open mngrp.bin to give the new page its own lines."
+                                     if not self.manager.mngrp_loaded else
+                                     "this book text has no room for another line.") +
+                                    " Editing that line changes both pages.")
         self.entry_list.addItem(f"{index}: {self.manager.entry_name(index)}")
         fit_list_width(self.entry_list)
         self.entry_list.setCurrentRow(index)
@@ -548,7 +581,7 @@ class ZoneWidget(QWidget):
             layout.addLayout(row)
             if with_preview:
                 # The line itself, edited in place in mngrp.bin's book text, under its slot's fields
-                preview = QPlainTextEdit()
+                preview = BookLineEdit(self._clean_paste)
                 preview.setFixedHeight(56)
                 preview.setFixedWidth(520)
                 preview.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -669,6 +702,9 @@ class ZoneWidget(QWidget):
                 other_id_spin.set_label(text_id, label)
             self._mark_edited()
             self._schedule_preview()
+
+    def _clean_paste(self, text):
+        return self.manager.clean_pasted_text(text)
 
     def _new_text_line(self, slot):
         text_id = self.manager.add_book_text("", self.text_file.value())

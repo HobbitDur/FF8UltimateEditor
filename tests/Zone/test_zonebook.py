@@ -12,6 +12,7 @@ from PIL import Image
 from PyQt6.QtWidgets import QApplication
 
 from FF8GameData.gamedata import GameData
+from FF8GameData.menu.magpage import MagPageEntry, UNUSED_ID
 from FF8GameData.menu.magpicture import tex_to_image
 from FF8GameData.tex.texfile import TexFile
 from FF8GameData.tim.timfile import decode_tim
@@ -108,6 +109,42 @@ def test_widget_edits_a_line_in_place_and_saves_both_files(menu):
     reloaded.load_mngrp(str(menu / "mngrp.bin"))
     assert reloaded.entries[ZoneManager.VANILLA_ENTRY_COUNT].text_overlays[0].id == new_id
     assert reloaded.get_book_texts(0)[new_id] == "My own magazine\\nIssue 1"
+
+
+def test_a_copied_page_gets_its_own_lines(menu):
+    """Its used text overlays point at new lines holding the same text; editing the copy leaves the
+    page it came from alone. The unused slots stay unused."""
+    QApplication.instance() or QApplication(sys.argv)
+    from Zone.zonewidget import ZoneWidget
+    zone = ZoneWidget()
+    zone._load_mmag(str(menu / "mmag.bin"))
+    zone._apply_mngrp(str(menu / "mngrp.bin"))
+    source = zone.manager.entries[0]
+    used = [slot for slot, overlay in enumerate(source.text_overlays) if overlay.id != UNUSED_ID]
+    assert used and len(used) < MagPageEntry.NB_OVERLAY_SLOTS  # the test needs both kinds of slot
+    texts = zone.manager.get_book_texts(source.text_file_index)
+    count = len(texts)
+    zone.select_entry(0)
+    zone.add_page_button.click()
+
+    copy = zone.manager.entries[ZoneManager.VANILLA_ENTRY_COUNT]
+    new_texts = zone.manager.get_book_texts(copy.text_file_index)
+    for slot, (old, new) in enumerate(zip(source.text_overlays, copy.text_overlays)):
+        if slot in used:
+            assert new.id >= count and new_texts[new.id] == texts[old.id]
+        else:
+            assert new.id == UNUSED_ID
+    _x, _y, id_spin, editor = zone.text_overlay_spins[used[0]]
+    assert id_spin.value() == copy.text_overlays[used[0]].id
+    editor.setPlainText("Only the copy")
+    assert zone.manager.get_book_texts(0)[source.text_overlays[used[0]].id] == texts[source.text_overlays[used[0]].id]
+
+
+def test_text_pasted_from_word_is_plain_text_the_font_writes(manager):
+    pasted = "“Hello” world’s – end…\r\nNext­line\tok last☺\\\r\n"
+    text, dropped = manager.clean_pasted_text(pasted)
+    assert text == "“Hello” world's - end…\nNextline ok\nlast"
+    assert dropped == ["\\", "☺"]
 
 
 def test_the_tool_save_writes_the_book_edits(menu):
