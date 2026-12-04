@@ -42,7 +42,7 @@ def test_file_bindings_follow_the_active_tab(qapp):
     assert [b.file_name for b in main] == ["mmag.bin"]
     # its complementary files: mngrp.bin edited too (book text, pictures), the others read-only
     assert {b.file_name for b in tabs.file_bindings() if b.read_only} == {
-        "kernel.bin", "mwepon.bin", "icon.sp1", "mitem.bin", "sysfnt.TEX", "sysfnt.tdw"}
+        "kernel.bin", "mwepon.bin", "icon.sp1", "mitem.bin", "sysfnt.TEX", "sysfnt.tdw", "FF8 exe"}
     assert {b.file_name for b in tabs.file_bindings() if b.complementary and not b.read_only} == {"mngrp.bin"}
 
     tabs.tabs.setCurrentIndex(1)

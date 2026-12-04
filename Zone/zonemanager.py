@@ -1,5 +1,6 @@
 import os
 import re
+import struct
 
 from FF8GameData.gamedata import GameData
 # The 68-byte entry format and the shared mngrp render source live in FF8GameData,
@@ -12,6 +13,7 @@ from FF8GameData.menu.magpicture import (ADDED_FIRST_SLOT, ADDED_LAST_SLOT, PC_P
                                          slot_picture, write_picture_tex)
 from FF8GameData.menu.mngrp.string.sectionstring import SectionString
 from FF8GameData.menu.mngrp.tkmnmes.sectiontkmnmes import SectionTkmnmes
+from Zone.zoneexevalues import ZoneExeValues
 
 BOOK_TEXT_FIRST_RAW_FILE = 87  # text file index n loads mngrp.bin raw file 87 + n
 
@@ -113,6 +115,18 @@ class ZoneManager(MagPageManager):
         self._icon_tex = None
         self._icon_cache = {}
         self._menu_items = None
+        # The values the readers hardcode in FF8_EN.exe (footer, line height, Duel and remodel
+        # spacing): vanilla, or edited and saved as a .hext - see Zone.zoneexevalues
+        self.exe_values = ZoneExeValues()
+
+    def load_exe(self, exe_path):
+        """Read the hardcoded values from an FF8_EN.exe (ValueError for another exe): edits are dropped."""
+        with open(exe_path, "rb") as exe_file:
+            exe = exe_file.read()
+        try:
+            self.exe_values.load_exe(exe)
+        except (struct.error, IndexError) as error:
+            raise ValueError(f"not an FF8 exe ({error})") from error
 
     def set_weapon_names(self, names):
         """Name the weapons from a kernel.bin (an empty list: none open)."""
@@ -622,11 +636,14 @@ class ZoneManager(MagPageManager):
     def get_footer_text(self, item_menu=False):
         """The footer line of the multi-page books, the "{CrossLeft} {CrossRight} to scroll" hint
         (empty when mngrp is not loaded): menu string 1/13/28 of the Tutorial menu's books
-        (Menu_Magazine_Draw, 0x4C9507), 1/9/22 with ``item_menu`` (Menu_ItemMagazine_Draw, 0x4FCB0D)."""
+        (Menu_Magazine_Draw, 0x4C9507), 1/9/22 with ``item_menu`` (Menu_ItemMagazine_Draw, 0x4FCB0D).
+        Edited exe values pick another section / index."""
         data = self.get_raw_file(FOOTER_RAW_FILE)
         if not data:
             return ""
-        section, index = (ITEM_FOOTER_SECTION, ITEM_FOOTER_INDEX) if item_menu else (FOOTER_SECTION, FOOTER_INDEX)
+        prefix = "item" if item_menu else "tutorial"
+        section = self.exe_values[f"{prefix}_footer_section"]
+        index = self.exe_values[f"{prefix}_footer_index"]
         subsection = SectionTkmnmes(game_data=self.game_data,
                                     data_hex=bytearray(data)).get_text_section_by_slot(section)
         if not subsection:

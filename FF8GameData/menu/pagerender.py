@@ -3,8 +3,8 @@
 The magazine viewers fill a PSX ordering table, so the primitives added last are
 drawn first. Back to front a magazine page is:
 
-    paper background -> menu window -> paper mat -> picture overlays
-    -> unlock block -> text -> footer
+    footer -> paper background -> menu window -> paper mat -> picture overlays
+    -> unlock block -> text
 
 Which magazine viewer draws it depends on the entry: the tutorial books (43-67)
 go through Menu_Magazine_Draw (0x4C9330), the item-menu magazines (0-42) through
@@ -151,6 +151,9 @@ class PageRenderer:
     def render(self, entry: MagPageEntry, draw_background=None, draw_mat=None,
                draw_pictures=None, draw_unlock=None, draw_text=None, draw_footer=None):
         canvas = Image.new("RGBA", (CANVAS_WIDTH, CANVAS_HEIGHT), BACKDROP_COLOR)
+        # The readers queue the footer after the page, so the game draws it first: under the page
+        if self._flag(draw_footer, "DRAWS_FOOTER") and entry.footer_flag:
+            self._draw_footer(canvas, entry)
         if self._flag(draw_background, "DRAWS_BACKGROUND"):
             self._draw_background(canvas, entry)
         if self._flag(draw_mat, "DRAWS_MAT"):
@@ -161,8 +164,6 @@ class PageRenderer:
             self._draw_unlock(canvas, entry)
         if self._flag(draw_text, "DRAWS_TEXT"):
             self._draw_text_overlays(canvas, entry)
-        if self._flag(draw_footer, "DRAWS_FOOTER") and entry.footer_flag:
-            self._draw_footer(canvas, entry)
         return canvas
 
     @staticmethod
@@ -255,13 +256,13 @@ class PageRenderer:
         y = entry.window_y + entry.duel_combo_y
         for index, code in enumerate(self.manager.duel_sequence(entry.duel_move_id)):
             if index:  # A separator icon sits between consecutive buttons
-                self._draw_icon(canvas, DUEL_SEPARATOR_ICON,
-                                x + DUEL_SEPARATOR_DX, y + 4, SEPARATOR_BOX)
+                self._draw_icon(canvas, self._exe("duel_separator_icon", DUEL_SEPARATOR_ICON),
+                                x + self._exe("duel_separator_dx", DUEL_SEPARATOR_DX), y + 4, SEPARATOR_BOX)
             if self.button_icon_style == BUTTON_STYLE_ICONS:
                 self._draw_icon(canvas, self.manager.button_icon_id(code), x, y, BUTTON_BOX)
             else:
                 self._placeholder(canvas, (x, y, *BUTTON_BOX))
-            x += DUEL_BUTTON_STEP
+            x += self._exe("duel_button_step", DUEL_BUTTON_STEP)
 
     def _draw_weapon_items(self, canvas, entry):
         """The mwepon.bin remodel line: one row of icon + item name + quantity."""
@@ -271,8 +272,9 @@ class PageRenderer:
         y = entry.window_y + entry.weapon_list_y
         for item_id, quantity in self.manager.weapon_items(entry.weapon_index):
             self._draw_icon(canvas, self.manager.item_icon_id(item_id),
-                            x, y + ITEM_ICON_DY, ITEM_ICON_BOX)
-            self._draw_string(canvas, self.manager.get_item_name(item_id), x + ITEM_NAME_DX, y)
+                            x, y + self._exe("remodel_icon_dy", ITEM_ICON_DY), ITEM_ICON_BOX)
+            self._draw_string(canvas, self.manager.get_item_name(item_id),
+                              x + self._exe("remodel_name_dx", ITEM_NAME_DX), y)
             # The engine ends the quantity on the column x (menu_draw_number_rightaligned)
             self._draw_string(canvas, str(quantity), x + entry.weapon_quantity_column_x, y,
                               right_align=True)
@@ -282,7 +284,7 @@ class PageRenderer:
         """Pixels between two lines of the page's text overlays."""
         if self.line_spacing_from_page and entry.weapon_line_spacing:
             return entry.weapon_line_spacing
-        return BOOK_TEXT_LINE_HEIGHT
+        return self._exe("book_line_height", BOOK_TEXT_LINE_HEIGHT)
 
     def _draw_text_overlays(self, canvas, entry):
         line_height = self.text_line_height(entry)
@@ -297,13 +299,21 @@ class PageRenderer:
 
     def _draw_footer(self, canvas, entry):
         # The footer's own window, under the text (both readers, e.g. 0x4C9544)
-        self._draw_background(canvas, entry, FOOTER_WINDOW)
+        window = tuple(self._exe(key, default) for key, default in
+                       zip(("footer_x", "footer_y", "footer_width", "footer_height"), FOOTER_WINDOW))
+        self._draw_background(canvas, entry, window)
         text = self.manager.footer_text(entry)
         if not text:
             return
-        # Both readers centre it: x = (336 - width) / 2 + 24
+        # Both readers centre it in the window: x = (336 - width) / 2 + 24
         layout = self._layout(text, MENU_TEXT_LINE_HEIGHT)
-        self._draw_string(canvas, text, (336 - layout.max_width) // 2 + 24, FOOTER_Y)
+        self._draw_string(canvas, text, (window[2] - layout.max_width) // 2 + window[0],
+                          self._exe("footer_text_y", FOOTER_Y))
+
+    def _exe(self, key, default):
+        """A value the exe hardcodes: the manager's (edited) one when it has them, else vanilla."""
+        values = getattr(self.manager, "exe_values", None)
+        return values[key] if values is not None else default
 
     def _text_icon_id(self, code):
         """The icon.sp1 id of an inline {Icon} code, None when unknown (or boxes asked for buttons)."""

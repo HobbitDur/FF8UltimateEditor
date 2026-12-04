@@ -30,7 +30,7 @@ pytestmark = pytest.mark.ff8data("extracted_files/menu/mmag.bin",
 DEBOUNCE_WAIT = 150
 
 COMPLEMENTARY_NAMES = ("mngrp.bin", "kernel.bin", "mwepon.bin", "icon.sp1", "mitem.bin",
-                       "sysfnt.TEX", "sysfnt.tdw")
+                       "sysfnt.TEX", "sysfnt.tdw", "FF8 exe")
 
 
 @pytest.fixture(scope="module")

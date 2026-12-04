@@ -4,7 +4,8 @@ from PyQt6.QtCore import Qt, QTimer, QSettings
 from PyQt6.QtGui import QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                              QListWidget, QGroupBox, QMessageBox, QSpinBox, QComboBox, QCheckBox,
-                             QGridLayout, QScrollArea, QFormLayout, QPushButton, QPlainTextEdit, QToolTip)
+                             QGridLayout, QScrollArea, QFormLayout, QPushButton, QPlainTextEdit, QToolTip,
+                             QFileDialog)
 
 from Common.filebinding import FileBinding
 from Common.fileregistry import FileRegistry
@@ -18,6 +19,7 @@ from SmallWidget.listsearchbar import ListSearchBar
 from SmallWidget.fitwidth import fit_combo, fit_combo_popup, fit_list_width
 from SmallWidget.valuecombo import ValueComboBox
 from Zone.spritepicker import SpritePickerDialog
+from Zone.zoneexevalues import EXE_VALUES, GROUPS
 from Zone.zonemanager import (ZoneManager, TEXTURE_CATEGORIES, DUEL_MOVE_NAMES,
                               ANGELO_MOVE_NAMES, BOOK_TEXT_FIRST_RAW_FILE)
 from Zone.zonerender import (PageRenderer, BUTTON_STYLE_BOXES, BUTTON_STYLE_ICONS,
@@ -53,6 +55,8 @@ COMPLEMENTARY_FILES = {
     "mitem.bin": "which type icon each remodel item uses",
     "sysfnt.TEX": "the menu font's glyphs, for the page text (boxes without it)",
     "sysfnt.tdw": "the menu font's glyph widths, for the page text",
+    "FF8 exe": "the values the readers hardcode (footer, book text line height, Duel and remodel list "
+               "spacing), edited in Exe values and saved as a .hext (the 2013 Steam FF8_EN.exe)",
 }
 
 
@@ -123,6 +127,9 @@ class ZoneWidget(QWidget):
                                     read_only=True),
             "mitem.bin": FileBinding("mitem.bin", file_registry, load_callback=self._apply_mitem,
                                      read_only=True),
+            # The shared FF8 exe (ShumiTranslator, Cid, Fujin...): the values its code holds
+            "FF8 exe": FileBinding("FF8 exe", file_registry, load_callback=self._apply_exe,
+                                   file_filter="*.exe", read_only=True),
         }
         # The menu font: two more side files, opened like the others (never looked up elsewhere)
         self.font_source = PageFontSource(file_registry)
@@ -149,6 +156,7 @@ class ZoneWidget(QWidget):
         form_layout.addWidget(self._build_text_and_texture_group())
         form_layout.addWidget(self._build_unlock_group())
         form_layout.addWidget(self._build_overlays_group())
+        form_layout.addWidget(self._build_exe_values_group())
         # A field the game does not read on this page (or whose only known-good value is the retail one)
         # is shown greyed out, as in SolomonRing and the mmag2.bin tab; this box makes everything editable.
         self.unlock_check = QCheckBox("Unlock fields unused by the vanilla game")
@@ -377,6 +385,123 @@ class ZoneWidget(QWidget):
             spin.setDisplayIntegerBase(16)
             spin.setPrefix("0x")
         return spin
+
+    EXE_VALUES_TIP = (
+        "Values the game's code holds, not mmag.bin: they apply to every page. They are read from the\n"
+        "FF8 exe (opened like the other files, shared with ShumiTranslator, Cid, Fujin...).\n"
+        "The preview draws with them. Save .hext writes the ones edited from the exe's as a .hext patch\n"
+        "(FFNx applies it at start; put it in the mod's hext folder). Open .hext applies one over the exe's.\n"
+        "The addresses are the 2013 Steam English exe's (FF8_EN.exe): the patch does not fit the other languages.")
+    EXE_NOTE_CLOSED = "Open the FF8 exe (FF8_EN.exe) to read and edit these values, which its code holds for every page."
+    EXE_NOTE_OPEN = "Read from {}: edit them here, then Save .hext."
+
+    def _build_exe_values_group(self):
+        """The values the readers hardcode in FF8_EN.exe (Zone.zoneexevalues), edited as a .hext."""
+        group = QGroupBox("Exe values (FF8_EN.exe, saved as a .hext)")
+        group.setToolTip(self.EXE_VALUES_TIP)
+        layout = QVBoxLayout()
+        self.exe_source = ""  # file name of the exe the values were read from
+        self.exe_note = QLabel(self.EXE_NOTE_CLOSED)
+        self.exe_note.setWordWrap(True)
+        layout.addWidget(self.exe_note)
+        self.exe_fields = QWidget()
+        fields_layout = QVBoxLayout()
+        fields_layout.setContentsMargins(0, 0, 0, 0)
+        self.exe_spins = {}
+        for group_name in GROUPS:
+            fields_layout.addWidget(QLabel(f"<b>{group_name}</b>"))
+            row = QGridLayout()
+            specs = [spec for spec in EXE_VALUES if spec.group == group_name]
+            position = 0
+            for spec in specs:
+                if spec.new_row and position % 2:
+                    position += 1
+                spin = QSpinBox()
+                spin.setRange(spec.minimum, spec.maximum)
+                spin.setValue(spec.vanilla)
+                tip = f"{spec.tooltip}\nIn the vanilla game: {spec.vanilla}."
+                spin.setToolTip(tip)
+                label = QLabel(spec.label)
+                label.setToolTip(tip)
+                spin.valueChanged.connect(lambda value, key=spec.key: self._exe_value_changed(key, value))
+                self.exe_spins[spec.key] = spin
+                row.addWidget(label, position // 2, 2 * (position % 2))
+                row.addWidget(spin, position // 2, 2 * (position % 2) + 1)
+                position += 1
+            row.setColumnStretch(4, 1)
+            fields_layout.addLayout(row)
+        buttons = QHBoxLayout()
+        open_button = QPushButton("Open .hext...")
+        open_button.setToolTip("Apply the values a .hext made here sets over the exe's (its other lines are ignored).")
+        open_button.clicked.connect(self._open_exe_hext)
+        save_button = QPushButton("Save .hext...")
+        save_button.setToolTip("Write the values edited from the exe's (only those) as a .hext patch for FF8_EN.exe.")
+        save_button.clicked.connect(self._save_exe_hext)
+        for button in (open_button, save_button):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        fields_layout.addLayout(buttons)
+        self.exe_fields.setLayout(fields_layout)
+        self.exe_fields.setEnabled(False)  # until an exe is read
+        layout.addWidget(self.exe_fields)
+        group.setLayout(layout)
+        return group
+
+    def _exe_value_changed(self, key, value):
+        self.manager.exe_values.set(key, value)
+        self._schedule_preview()
+
+    def _show_exe_values(self):
+        """The values in use, and whether they can be edited (an exe was read)."""
+        loaded = self.manager.exe_values.exe_loaded
+        self.exe_fields.setEnabled(loaded)
+        self.exe_note.setText(self.EXE_NOTE_OPEN.format(self.exe_source) if loaded else self.EXE_NOTE_CLOSED)
+        for key, spin in self.exe_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(self.manager.exe_values[key])
+            spin.blockSignals(False)
+        self._schedule_preview()
+
+    def _open_exe_hext(self):
+        file_path, _ = QFileDialog.getOpenFileName(self, "Open the exe values' .hext", "", "Hext (*.hext *.txt)")
+        if not file_path:
+            return
+        try:
+            with open(file_path, encoding="utf-8") as hext_file:
+                found = self.manager.exe_values.load_hext(hext_file.read())
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            QMessageBox.warning(self, "Open .hext", f"Cannot read {file_path}:\n{error}")
+            return
+        self._sync_cronos_line_height()
+        self._show_exe_values()
+        if not found:
+            QMessageBox.information(self, "Open .hext", "This .hext sets none of these values: they stay the exe's.")
+
+    def _save_exe_hext(self):
+        if not self.manager.exe_values.changed():
+            QMessageBox.information(self, "Save .hext", "Every value is the exe's: there is nothing to patch.")
+            return
+        file_path, _ = QFileDialog.getSaveFileName(self, "Save the exe values as a .hext", "ZoneExeValues.hext",
+                                                   "Hext (*.hext)")
+        if not file_path:
+            return
+        try:
+            with open(file_path, "w", encoding="utf-8", newline="\n") as hext_file:
+                hext_file.write(self.manager.exe_values.hext_text())
+        except OSError as error:
+            QMessageBox.warning(self, "Save .hext", f"Cannot write {file_path}:\n{error}")
+
+    def _sync_cronos_line_height(self):
+        """Cronos's BookLineSpacing.dll replaces the line break instruction the line height is in: with
+        Cronos that value stays the game's (a .hext on those bytes would stop the DLL from installing)."""
+        spin = self.exe_spins["book_line_height"]
+        cronos = self.cronos_check.isChecked()
+        if cronos:
+            self.manager.exe_values.reset_value("book_line_height")
+            spin.blockSignals(True)
+            spin.setValue(self.manager.exe_values["book_line_height"])
+            spin.blockSignals(False)
+        spin.setEnabled(not cronos)
 
     def _build_window_group(self):
         self.window_x = self._spin16()
@@ -858,6 +983,7 @@ class ZoneWidget(QWidget):
         tip = self.SPACING_TIP_CRONOS if checked else self.SPACING_TIP_VANILLA
         self.spacing_label.setToolTip(tip)
         self.weapon_spacing.setToolTip(tip)
+        self._sync_cronos_line_height()
         self._update_field_states()
         if self.renderer is not None:
             self.renderer.line_spacing_from_page = bool(checked)
@@ -921,6 +1047,17 @@ class ZoneWidget(QWidget):
 
     def _apply_mitem(self, file_name):
         self._apply_companion(self.manager.load_mitem, "mitem.bin", file_name)
+
+    def _apply_exe(self, file_name):
+        """Read the hardcoded values from the shared FF8 exe (its binding's callback)."""
+        try:
+            self.manager.load_exe(file_name)
+        except (OSError, ValueError) as error:
+            self.manager.exe_values.close_exe()
+            QMessageBox.warning(self, "Could not read the FF8 exe", str(error))
+        self.exe_source = os.path.basename(file_name) if self.manager.exe_values.exe_loaded else ""
+        self._sync_cronos_line_height()
+        self._show_exe_values()
 
     def _apply_companion(self, loader, label, file_name):
         """Load one non-mngrp complementary file and redraw (each read-only binding's callback)."""
