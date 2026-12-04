@@ -73,6 +73,9 @@ BACKGROUND_COLOR = (24, 36, 88, 255)
 WINDOW_TINT = (24, 36, 88, 110)
 
 FOOTER_Y = 200  # Menu_Magazine_Draw draws the footer line at y=200
+# The text overlays go through sub_4A1200 (both magazine viewers and Chocobo World), which adds 16 per
+# line break; menu_draw_text, used for the unlock block's item names, adds 13.
+BOOK_TEXT_LINE_HEIGHT = 16
 ZOOM_NEUTRAL = 128  # PSX colour blending is texel * colour / 128, so 128 = unchanged
 
 # Unlock block metrics, from Menu_ItemMagazine_DrawPage (0x4FD6E0).
@@ -272,7 +275,8 @@ class PageRenderer:
             text = self.manager.get_overlay_text(entry, slot)
             if not text:
                 continue
-            self._draw_string(canvas, text, entry.window_x + slot.x, entry.window_y + slot.y)
+            self._draw_string(canvas, text, entry.window_x + slot.x, entry.window_y + slot.y,
+                              line_height=BOOK_TEXT_LINE_HEIGHT)
 
     def _draw_footer(self, canvas, entry):
         text = self.manager.get_footer_text()
@@ -283,9 +287,8 @@ class PageRenderer:
         # Menu_Magazine_Draw centres it: x = (336 - width) / 2 + 24
         self._draw_string(canvas, text, (336 - layout.max_width) // 2 + 24, FOOTER_Y)
 
-    def _draw_string(self, canvas, text, x, y, right_align=False):
-        layout = layout_text(text, self.manager.game_data, self.metrics,
-                             line_height=MENU_TEXT_LINE_HEIGHT)
+    def _draw_string(self, canvas, text, x, y, right_align=False, line_height=MENU_TEXT_LINE_HEIGHT):
+        layout = layout_text(text, self.manager.game_data, self.metrics, line_height=line_height)
         if right_align:
             x -= layout.max_width
         if self.atlas is not None:
@@ -295,5 +298,5 @@ class PageRenderer:
         # blocks are still placed and sized correctly.
         for glyph in layout.glyphs:
             self._blend(canvas, (x + glyph.x, y + glyph.y,
-                                 max(glyph.width - 1, 1), MENU_TEXT_LINE_HEIGHT - 3),
+                                 max(glyph.width - 1, 1), 10),
                         (210, 210, 210, 160))

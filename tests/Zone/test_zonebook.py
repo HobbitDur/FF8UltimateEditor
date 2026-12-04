@@ -268,3 +268,27 @@ def test_the_games_other_data_past_185_is_no_added_picture():
     assert manager.has_slot(188) and not manager.has_added_picture(188)
     assert not manager.can_replace_picture(200)
     assert manager.can_replace_picture(28)
+
+
+def test_book_text_lines_are_16_apart_as_in_game(manager, menu):
+    """The page text goes through sub_4A1200, which adds 16 per line break (menu_draw_text adds 13):
+    with 13 the preview fitted text that runs off the page in game."""
+    from FF8GameData.menu import pagerender
+    from Zone.zonerender import PageRenderer
+
+    entry = manager.entries[43]
+    slot = next(slot for slot in entry.text_overlays if not slot.unused)
+    manager.set_book_text(slot.id, "First line\nSecond line", entry.text_file_index)
+    heights = []
+    real = pagerender.layout_text
+
+    def spy(text, *args, **kwargs):
+        heights.append((text, kwargs.get("line_height")))
+        return real(text, *args, **kwargs)
+
+    pagerender.layout_text = spy
+    try:
+        PageRenderer(manager, str(menu)).render(entry)
+    finally:
+        pagerender.layout_text = real
+    assert (r"First line\nSecond line", 16) in heights  # the book text writes a line break as \n
