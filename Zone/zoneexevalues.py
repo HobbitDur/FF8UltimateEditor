@@ -15,11 +15,13 @@ from dataclasses import dataclass
 
 IMAGE_BASE = 0x400000
 
-GROUP_FOOTER = "Footer (scroll hint of the multi-page books, both readers)"
+# Each group is the values that work together: the form shows each in its own box
+GROUP_FOOTER = "Footer window (scroll hint of the multi-page books, both readers)"
+GROUP_FOOTER_TEXT = "Footer hint text (tkmnmes3.bin section / index, each reader its own)"
 GROUP_BOOK_TEXT = "Book text"
 GROUP_DUEL = "Zell Duel combo (Combat King)"
 GROUP_REMODEL = "Weapon remodel list (Weapons Monthly)"
-GROUPS = (GROUP_FOOTER, GROUP_BOOK_TEXT, GROUP_DUEL, GROUP_REMODEL)
+GROUPS = (GROUP_FOOTER, GROUP_FOOTER_TEXT, GROUP_BOOK_TEXT, GROUP_DUEL, GROUP_REMODEL)
 
 # Operand formats: struct format, signed
 BYTE = "<b"
@@ -48,7 +50,6 @@ class ExeValue:
     maximum: int
     operands: tuple
     tooltip: str = ""
-    new_row: bool = False  # the form starts a new row with it
 
 
 def _footer_pair(tutorial, item, fmt, what):
@@ -75,18 +76,18 @@ EXE_VALUES = (
     ExeValue("footer_text_y", "Hint Y", GROUP_FOOTER, 200, -0x8000, 0x7FFF,
              _footer_pair(0x4C952C, 0x4FCB32, DWORD, "push imm32 (y of menu_draw_text)"),
              "Where the hint's line starts (the window does not move with it)."),
-    ExeValue("tutorial_footer_section", "Tutorial hint: section", GROUP_FOOTER, 13, 0, 127,
+    ExeValue("tutorial_footer_section", "Tutorial books: section", GROUP_FOOTER_TEXT, 13, 0, 127,
              (Operand(0x4C9504, BYTE, "Menu_Magazine_Draw: push imm8 (getMenuString section)"),),
              "The Tutorial menu's books draw tkmnmes3.bin string section / index (vanilla 13 / 28, "
-             "\"... to go to Tutorial\").", new_row=True),
-    ExeValue("tutorial_footer_index", "Tutorial hint: index", GROUP_FOOTER, 28, 0, 127,
+             "\"... to go to Tutorial\")."),
+    ExeValue("tutorial_footer_index", "index", GROUP_FOOTER_TEXT, 28, 0, 127,
              (Operand(0x4C9502, BYTE, "Menu_Magazine_Draw: push imm8 (getMenuString index)"),),
              "The Tutorial menu's books draw tkmnmes3.bin string section / index (vanilla 13 / 28)."),
-    ExeValue("item_footer_section", "Item menu hint: section", GROUP_FOOTER, 9, 0, 127,
+    ExeValue("item_footer_section", "Item menu: section", GROUP_FOOTER_TEXT, 9, 0, 127,
              (Operand(0x4FCB04, BYTE, "Menu_ItemMagazine_Draw: push imm8 (getMenuString section)"),),
              "A magazine read from the Item menu draws tkmnmes3.bin string section / index (vanilla 9 / 22, "
              "\"... to go to Item screen\")."),
-    ExeValue("item_footer_index", "Item menu hint: index", GROUP_FOOTER, 22, 0, 127,
+    ExeValue("item_footer_index", "index", GROUP_FOOTER_TEXT, 22, 0, 127,
              (Operand(0x4FCB02, BYTE, "Menu_ItemMagazine_Draw: push imm8 (getMenuString index)"),),
              "A magazine read from the Item menu draws tkmnmes3.bin string section / index (vanilla 9 / 22)."),
     ExeValue("book_line_height", "Line height", GROUP_BOOK_TEXT, 16, 0, 127,

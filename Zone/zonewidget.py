@@ -408,14 +408,12 @@ class ZoneWidget(QWidget):
         fields_layout = QVBoxLayout()
         fields_layout.setContentsMargins(0, 0, 0, 0)
         self.exe_spins = {}
-        for group_name in GROUPS:
-            fields_layout.addWidget(QLabel(f"<b>{group_name}</b>"))
+        for group_name in GROUPS:  # one box per set of values that work together
+            box = QGroupBox(group_name)
             row = QGridLayout()
             specs = [spec for spec in EXE_VALUES if spec.group == group_name]
             position = 0
             for spec in specs:
-                if spec.new_row and position % 2:
-                    position += 1
                 spin = QSpinBox()
                 spin.setRange(spec.minimum, spec.maximum)
                 spin.setValue(spec.vanilla)
@@ -429,7 +427,8 @@ class ZoneWidget(QWidget):
                 row.addWidget(spin, position // 2, 2 * (position % 2) + 1)
                 position += 1
             row.setColumnStretch(4, 1)
-            fields_layout.addLayout(row)
+            box.setLayout(row)
+            fields_layout.addWidget(box)
         buttons = QHBoxLayout()
         open_button = QPushButton("Open .hext...")
         open_button.setToolTip("Apply the values a .hext made here sets over the exe's (its other lines are ignored).")
@@ -691,17 +690,23 @@ class ZoneWidget(QWidget):
         self.sprite_pick_buttons = []
         group = QGroupBox("Overlays (id 255 = unused slot)")
         layout = QVBoxLayout()
-        layout.addWidget(QLabel("<b>Picture overlays (SP2 sprite)</b>"))
-        self.pic_overlay_spins = self._build_overlay_rows(layout)
-        text_title = QHBoxLayout()
-        text_title.addWidget(QLabel("<b>Text overlays (book-text line, edited in place)</b>"))
-        text_title.addSpacing(16)
+        # One box per kind of overlay: the slots of a box are drawn together
+        picture_box = QGroupBox("Picture overlays (SP2 sprite)")
+        picture_layout = QVBoxLayout()
+        self.pic_overlay_spins = self._build_overlay_rows(picture_layout)
+        picture_box.setLayout(picture_layout)
+        layout.addWidget(picture_box)
+        text_box = QGroupBox("Text overlays (book-text line, edited in place)")
+        text_layout = QVBoxLayout()
         self.text_spacing_slot = QHBoxLayout()  # the line spacing, with the Cronos box ticked
         self.text_spacing_slot.setContentsMargins(0, 0, 0, 0)
-        text_title.addLayout(self.text_spacing_slot)
-        text_title.addStretch(1)
-        layout.addLayout(text_title)
-        self.text_overlay_spins = self._build_overlay_rows(layout, with_preview=True)
+        spacing_row = QHBoxLayout()
+        spacing_row.addLayout(self.text_spacing_slot)
+        spacing_row.addStretch(1)
+        text_layout.addLayout(spacing_row)
+        self.text_overlay_spins = self._build_overlay_rows(text_layout, with_preview=True)
+        text_box.setLayout(text_layout)
+        layout.addWidget(text_box)
         group.setLayout(layout)
         return group
 

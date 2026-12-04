@@ -111,7 +111,7 @@ def test_the_values_are_read_from_the_exe_and_another_exe_is_refused():
     values.load_exe(bytes(patched))
     assert values["footer_y"] == 190 and values.changed() == []
     values.set("footer_y", 196)
-    assert "#Footer (scroll hint of the multi-page books, both readers) - Window Y: 190 -> 196" in values.hext_text()
+    assert "#Footer window (scroll hint of the multi-page books, both readers) - Window Y: 190 -> 196" in values.hext_text()
 
     # Both readers must agree: one value cannot be two
     patched[virtual_to_file_offset(exe, 0x4FCB56)] = 180
