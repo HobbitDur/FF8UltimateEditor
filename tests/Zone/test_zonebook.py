@@ -112,8 +112,8 @@ def test_widget_edits_a_line_in_place_and_saves_both_files(menu):
 
 
 def test_a_copied_page_gets_its_own_lines(menu):
-    """Its used text overlays point at new lines holding the same text; editing the copy leaves the
-    page it came from alone. The unused slots stay unused."""
+    """Its used text overlays point at new empty lines, one each; editing the copy leaves the page it
+    came from alone. The unused slots stay unused."""
     QApplication.instance() or QApplication(sys.argv)
     from Zone.zonewidget import ZoneWidget
     zone = ZoneWidget()
@@ -131,11 +131,12 @@ def test_a_copied_page_gets_its_own_lines(menu):
     new_texts = zone.manager.get_book_texts(copy.text_file_index)
     for slot, (old, new) in enumerate(zip(source.text_overlays, copy.text_overlays)):
         if slot in used:
-            assert new.id >= count and new_texts[new.id] == texts[old.id]
+            assert new.id >= count and new_texts[new.id] == ""
         else:
             assert new.id == UNUSED_ID
+    assert len({copy.text_overlays[slot].id for slot in used}) == len(used)
     _x, _y, id_spin, editor = zone.text_overlay_spins[used[0]]
-    assert id_spin.value() == copy.text_overlays[used[0]].id
+    assert id_spin.value() == copy.text_overlays[used[0]].id and editor.toPlainText() == ""
     editor.setPlainText("Only the copy")
     assert zone.manager.get_book_texts(0)[source.text_overlays[used[0]].id] == texts[source.text_overlays[used[0]].id]
 

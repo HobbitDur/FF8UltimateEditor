@@ -329,8 +329,8 @@ class ZoneManager(MagPageManager):
         blank one (every overlay and unlock unused). Returns its index, None when the file is full.
 
         A magazine shows a range of consecutive pages (mitem.bin's first and last page), so a new
-        book's pages are added one after the other at the end. A copy's text overlays get their own
-        new lines (see copy_text_lines), so editing the new page never changes the page it came from."""
+        book's pages are added one after the other at the end. A copy's text overlays get new empty
+        lines (see new_text_lines), so editing the new page never changes the page it came from."""
         if not self.can_add_entry():
             return None
         index = len(self.entries)
@@ -339,28 +339,22 @@ class ZoneManager(MagPageManager):
         else:
             entry = MagPageEntry(index)
         self.entries.append(entry)
-        self.copy_text_lines(entry)
+        self.new_text_lines(entry)
         return index
 
-    def copy_text_lines(self, entry: MagPageEntry):
-        """Point each used text overlay of `entry` at a new line of its book text, holding a copy of
-        the line it pointed at (two slots showing the same line share the new one). The unused slots
-        stay unused. Returns the slots (0-3) left on their old line: mngrp.bin not loaded, or the
-        book text full."""
+    def new_text_lines(self, entry: MagPageEntry):
+        """Point each used text overlay of `entry` at a new empty line of its book text, so the page
+        shows at once which lines are its own. The unused slots stay unused. Returns the slots (0-3)
+        left on their old line: mngrp.bin not loaded, or the book text full."""
         kept = []
-        new_ids = {}
-        texts = self.get_book_texts(entry.text_file_index) if self.mngrp_loaded else []
         for slot, overlay in enumerate(entry.text_overlays):
             if overlay.id == UNUSED_ID:
                 continue
-            if overlay.id not in new_ids:
-                text = texts[overlay.id] if 0 <= overlay.id < len(texts) else ""
-                new_id = self.add_book_text(self.to_editor_text(text), entry.text_file_index)
-                if new_id is None or new_id == UNUSED_ID:  # 255 is the unused id, never a line
-                    kept.append(slot)
-                    continue
-                new_ids[overlay.id] = new_id
-            overlay.id = new_ids[overlay.id]
+            new_id = self.add_book_text("", entry.text_file_index)
+            if new_id is None or new_id == UNUSED_ID:  # 255 is the unused id, never a line
+                kept.append(slot)
+                continue
+            overlay.id = new_id
         return kept
 
     # Characters a word processor puts in copied text, for the ones the game's font draws.
