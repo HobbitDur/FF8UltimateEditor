@@ -645,7 +645,10 @@ class ZoneWidget(QWidget):
         self.duel_y = self._spin8()
 
         group = QGroupBox("Unlocks (item-menu reader only: reading the page unlocks these)")
-        layout = QFormLayout()
+        layout = QVBoxLayout()
+        # One box per unlock: each value in a box only works with that box's move or weapon
+        weapon_box = QGroupBox("Weapon: unlocked, and its remodel list drawn (mwepon.bin, Weapons Monthly)")
+        weapon_box_layout = QVBoxLayout()
         weapon_layout = QHBoxLayout()
         weapon_layout.addWidget(self.weapon_combo)
         weapon_layout.addWidget(QLabel("List X"))
@@ -665,8 +668,11 @@ class ZoneWidget(QWidget):
         self.weapon_spacing_slot.setContentsMargins(0, 0, 0, 0)
         weapon_layout.addLayout(self.weapon_spacing_slot)
         weapon_layout.addStretch(1)
-        layout.addRow("Weapon (mwepon line):", weapon_layout)
-        layout.addRow("", self.weapon_notice)
+        weapon_box_layout.addLayout(weapon_layout)
+        weapon_box_layout.addWidget(self.weapon_notice)
+        weapon_box.setLayout(weapon_box_layout)
+        layout.addWidget(weapon_box)
+        duel_box = QGroupBox("Zell Duel move: learnt, and its button combo drawn (kernel.bin, Combat King)")
         duel_layout = QHBoxLayout()
         duel_layout.addWidget(self.duel_combo)
         duel_layout.addWidget(QLabel("Combo X"))
@@ -674,11 +680,14 @@ class ZoneWidget(QWidget):
         duel_layout.addWidget(QLabel("Y"))
         duel_layout.addWidget(self.duel_y)
         duel_layout.addStretch(1)
-        layout.addRow("Zell Duel move:", duel_layout)
+        duel_box.setLayout(duel_layout)
+        layout.addWidget(duel_box)
+        angelo_box = QGroupBox("Angelo move: learnt, nothing drawn (Pet Pals)")
         angelo_layout = QHBoxLayout()
         angelo_layout.addWidget(self.angelo_combo)
         angelo_layout.addStretch(1)
-        layout.addRow("Angelo move:", angelo_layout)
+        angelo_box.setLayout(angelo_layout)
+        layout.addWidget(angelo_box)
         group.setLayout(layout)
         # Only now: the notice is shown while no kernel.bin is open, and a label shown before it
         # has a parent pops up as its own little window for an instant at start-up
@@ -724,9 +733,10 @@ class ZoneWidget(QWidget):
             id_spin.setToolTip("A book text line of the page's text file: its id and its start" if with_preview else
                                "A sprite of the SP2 table (Shiva, Sprites): a rectangle cropped out of the page's\n"
                                "picture, its id and its size. The size is the sprite's, not the page's: drawn 1:1.")
+            # One box per slot: its position, what it shows and (text) the line itself
+            slot_box = QGroupBox(f"Slot {slot + 1}")
+            slot_layout = QVBoxLayout()
             row = QHBoxLayout()
-            row.addWidget(QLabel(f"Slot {slot + 1}"))
-            row.addSpacing(8)
             row.addWidget(QLabel("X"))
             row.addWidget(x_spin)
             row.addWidget(QLabel("Y"))
@@ -749,7 +759,7 @@ class ZoneWidget(QWidget):
                 row.addWidget(pick)
                 self.sprite_pick_buttons.append(pick)
             row.addStretch(1)
-            layout.addLayout(row)
+            slot_layout.addLayout(row)
             if with_preview:
                 # The line itself, edited in place in mngrp.bin's book text, under its slot's fields
                 preview = BookLineEdit(self._clean_paste)
@@ -760,10 +770,11 @@ class ZoneWidget(QWidget):
                 preview.setToolTip(BOOK_LINE_TOOLTIP)
                 preview.textChanged.connect(lambda s=slot: self._text_edited(s))
                 editor_row = QHBoxLayout()
-                editor_row.addSpacing(48)
                 editor_row.addWidget(preview)
                 editor_row.addStretch(1)
-                layout.addLayout(editor_row)
+                slot_layout.addLayout(editor_row)
+            slot_box.setLayout(slot_layout)
+            layout.addWidget(slot_box)
             spins.append((x_spin, y_spin, id_spin, preview))
         return spins
 
