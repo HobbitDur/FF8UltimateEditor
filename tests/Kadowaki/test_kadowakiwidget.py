@@ -34,6 +34,11 @@ def test_the_flags_of_a_magazine_are_greyed_out_and_kept(qapp, tmp_path):
     tool.item_list.setCurrentRow(0)
     assert tool.flag_group.isEnabled() and tool.flag_group.title() == "Flags"
 
+    # A Quistis limit's flags are read (bit 0 cleared when Quistis cannot learn it): editable
+    tool.type_combo.setCurrentIndex(19)
+    tool.type_combo.activated.emit(19)
+    assert tool.flag_group.isEnabled()
+
     # Turning an item into a magazine greys its flags out too
     tool.type_combo.setCurrentIndex(MAGAZINE)
     tool.type_combo.activated.emit(MAGAZINE)

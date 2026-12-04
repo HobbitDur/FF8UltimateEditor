@@ -345,8 +345,9 @@ class KadowakiWidget(QWidget):
         self._update_flag_group(item_type_info)
 
     def _update_flag_group(self, item_type_info):
-        """Grey out the flags of a type the game never reads them for (magazines, the renaming
-        cards, Magical Lamp, Solomon Ring, Quistis limits): the byte stays as it is in the file."""
+        """Grey out the flags of a type the game never reads them for (magazines, Pet nametag,
+        Chocobo tag, Magical Lamp, Solomon Ring: Mitem_GetEffectiveFlags 0x4F7530 returns a constant
+        for them). The byte stays as it is in the file."""
         ignored = bool(item_type_info and item_type_info.get("flags_ignored"))
         self.flag_group.setEnabled(not ignored or self.unlock_check.isChecked())
         if ignored:
