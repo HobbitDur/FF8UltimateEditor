@@ -24,6 +24,10 @@ RARE_START_LOCATION_OFFSET = 123
 LOCATION_NO_RARE = 0
 LOCATION_QUEEN = 1
 LOCATION_PLAYER = 240
+# CARDGAME keeps only the low byte of the rare chance (256 would become 0). The roll is
+# rand % 100 < chance, and once a rare has joined the hand the later ones use chance >> 1:
+# 100 makes the first rare certain, 200 makes every rare certain; 201-255 act like 200.
+MAX_RARE_CHANCE = 200
 
 
 def is_rare_card(card_id: int):
@@ -73,11 +77,29 @@ def normal_card_pool(level_mask: int):
 
 
 def rare_pick_chances(nb_candidates: int, rare_chance: int):
-    """Chance (%) each rare candidate is tested with, assuming the previous ones were all picked:
-    the first at the full chance, every later one at half the original chance (not halved again)."""
+    """Overall chance (%) that each rare candidate (in card order) ends up in the NPC's hand.
+    The game tests each candidate at the full chance until one is picked, then every later one at
+    half the original chance (not halved again), and stops after 5 picks. So a later card's odds
+    depend on what happened before it: at 60 % with 3 cards it is 60, 42, 34.8, not 60, 30, 30."""
     rare_chance &= 0xFF
-    return [rare_chance if index == 0 else rare_chance >> 1
-            for index in range(min(nb_candidates, NB_CARDS_IN_HAND))]
+    full = min(rare_chance, 100) / 100  # the roll is rand % 100 < chance
+    half = min(rare_chance >> 1, 100) / 100
+    picked_count = [1.0] + [0.0] * NB_CARDS_IN_HAND  # probability of having picked k cards so far
+    chances = []
+    for _ in range(nb_candidates):
+        next_count = [0.0] * (NB_CARDS_IN_HAND + 1)
+        picked = 0.0
+        for count, probability in enumerate(picked_count):
+            if count >= NB_CARDS_IN_HAND:  # hand full of rares: no more tests
+                next_count[count] += probability
+                continue
+            pick = full if count == 0 else half
+            picked += probability * pick
+            next_count[count + 1] += probability * pick
+            next_count[count] += probability * (1 - pick)
+        picked_count = next_count
+        chances.append(picked * 100)
+    return chances
 
 
 def roll_opponent_hand(level_mask: int, rare_chance: int, rare_candidates, rng: random.Random = None):

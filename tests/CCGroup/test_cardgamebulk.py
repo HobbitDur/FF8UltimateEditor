@@ -43,9 +43,13 @@ def test_rare_chance_operations_clamp(manager):
     jokers = players_of(manager, "bgmon_4")
     assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [10, 30, 60]
     assert bulk.apply_to_players(jokers, bulk.multiply_rare_chance, 200) == (3, 0)
-    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [20, 60, 100]
+    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [20, 60, 120]
     bulk.apply_to_players(jokers, bulk.add_rare_chance, 50)
-    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [70, 100, 100]
+    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [70, 110, 170]
+    bulk.apply_to_players(jokers, bulk.add_rare_chance, 100)  # 200 = every rare certain, the cap
+    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [170, 200, 200]
+    bulk.apply_to_players(jokers, bulk.set_rare_chance, 255)
+    assert [player.params[PARAM_RARE_CHANCE].value for player in jokers] == [200, 200, 200]
 
 
 def test_ai_depth_keeps_the_no_guess_bit(manager):

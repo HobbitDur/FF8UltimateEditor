@@ -17,7 +17,7 @@ from CCGroup.jsmcardgame import (CardGamePlayer, GAME_RULE_BITS, TRADE_RULE_NAME
 LEVEL_MASK_ALL = (1 << cardlocation.NB_LEVELS) - 1
 AI_DEPTH_MASK = 0x07
 MAX_AI_DEPTH = 7
-MAX_RARE_CHANCE = 100
+MAX_RARE_CHANCE = cardlocation.MAX_RARE_CHANCE
 
 
 def clamp(value, minimum, maximum):

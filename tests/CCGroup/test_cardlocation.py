@@ -31,7 +31,23 @@ def test_card_47_is_never_in_the_pool():
 
 def test_later_rare_cards_use_half_the_original_chance():
     assert cardlocation.rare_pick_chances(3, 100) == [100, 50, 50]
-    assert cardlocation.rare_pick_chances(7, 60) == [60, 30, 30, 30, 30]
+    # a later card keeps the full chance while no earlier one was picked: 60, .6*.3+.4*.6, ...
+    assert [round(chance, 1) for chance in cardlocation.rare_pick_chances(3, 60)] == [60, 42, 34.8]
+    assert cardlocation.rare_pick_chances(2, 0) == [0, 0]
+    assert cardlocation.rare_pick_chances(7, 200) == [100] * 5 + [0, 0]  # 5 rares max in a hand
+
+
+def test_rare_pick_chances_match_the_rolled_hands():
+    rng = random.Random(3)
+    candidates = [85, 90, 95, 100, 105, 108]
+    expected = cardlocation.rare_pick_chances(len(candidates), 70)
+    rolls = 20000
+    hits = [0] * len(candidates)
+    for _ in range(rolls):
+        hand = cardlocation.roll_opponent_hand(0x7F, 70, candidates, rng)
+        for index, card_id in enumerate(candidates):
+            hits[index] += card_id in hand
+    assert all(abs(100 * hit / rolls - chance) < 1.5 for hit, chance in zip(hits, expected))
 
 
 def test_rolled_hand_follows_the_rules():

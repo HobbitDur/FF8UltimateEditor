@@ -75,11 +75,12 @@ TOOLTIP_TRADE_RULES = (
     "<b>All</b> (4): winner takes all 5")
 
 TOOLTIP_RARE_CHANCE = (
-    "<b>Rare card chance</b> (0-100)<br/>"
+    "<b>Rare card chance</b> (0-200)<br/>"
     "The rare cards (IDs 77-109) currently located at this NPC's Deck ID are tested in card order.<br/>"
-    "The first one joins the NPC's hand with this % chance; once one has joined, every<br/>"
+    "Each one is tested at this % chance until one joins the NPC's hand; after that, every<br/>"
     "following one is tested at <b>half</b> this chance (not halved again), up to 5 cards.<br/>"
-    "At 100 the first rare is guaranteed and each further one has 50%.<br/>"
+    "At 100 the first rare is guaranteed and each further one has 50%;<br/>"
+    "at 200 every rare is guaranteed (above 200 changes nothing, the game reads one byte).<br/>"
     "0 = the NPC never plays rare cards.")
 
 TOOLTIP_AI_SEARCH = (
@@ -296,7 +297,8 @@ class RareChanceParamRow(SpinParamRow):
     rare cards, so the chance does nothing)."""
 
     def __init__(self, param: CardGameParam):
-        SpinParamRow.__init__(self, param, "Rare card chance", TOOLTIP_RARE_CHANCE, 0, 100, suffix=" %")
+        SpinParamRow.__init__(self, param, "Rare card chance", TOOLTIP_RARE_CHANCE, 0,
+                              cardlocation.MAX_RARE_CHANCE, suffix=" %")
         self.unused_label = QLabel(cardlocation.RARE_CHANCE_UNUSED_TEXT)
         self.unused_label.setStyleSheet(f"color: {NO_CARD_GAME_COLOR.name()}")
         self.unused_label.setVisible(False)
@@ -1022,8 +1024,9 @@ class DeckPreviewGroup(QGroupBox):
         rare_param = player.params[PARAM_RARE_CHANCE]
         if rare_candidates:
             if rare_param.is_literal():
+                rare_candidates = sorted(rare_candidates)  # the game tests them in card order
                 chances = cardlocation.rare_pick_chances(len(rare_candidates), rare_param.value)
-                text = ", ".join(f"{self.card_images.names[card_id]} {chance}%"
+                text = ", ".join(f"{self.card_images.names[card_id]} {chance:.3g}%"
                                  for card_id, chance in zip(rare_candidates, chances))
                 self.__info_layout.addWidget(wrapped_label(f"<b>Rare cards</b> at the start: {text}"))
             else:

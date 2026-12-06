@@ -118,8 +118,8 @@ LEVEL_BITS = [(1 << level, f"Lv{level + 1}") for level in range(cardlocation.NB_
 # Bulk operations per parameter: (operation label, function, value input kind, input config)
 BULK_OPERATIONS = {
     "Rare card chance": [
-        ("Set to", bulk.set_rare_chance, "number", (0, 100, 50, " %")),
-        ("Add", bulk.add_rare_chance, "number", (-100, 100, 10, " %")),
+        ("Set to", bulk.set_rare_chance, "number", (0, bulk.MAX_RARE_CHANCE, 50, " %")),
+        ("Add", bulk.add_rare_chance, "number", (-bulk.MAX_RARE_CHANCE, bulk.MAX_RARE_CHANCE, 10, " %")),
         ("Multiply by", bulk.multiply_rare_chance, "number", (0, 1000, 200, " % of current")),
     ],
     "AI search depth": [
