@@ -11,7 +11,8 @@ back to the left margin, y += line height), code 0x05 draws an inline icon and
 advances past it, 0x0B records the pen position (the SeeD test reads those back
 as its choice cursor stops), 0x06 switches the text colour, the other control
 codes carry one parameter byte, and every printable glyph advances x by its
-width.
+width. A lead byte 0x19-0x1B makes the next byte a glyph of the extended tables 1-3
+(glyph 224 * table + code - 0x20, the Japanese font's); its width is in the same file.
 
 The line height is a caller decision because the engine has no single value:
 menu_draw_text adds 13 per line break, while Menu_SeedTest_ParseCursorStops
@@ -26,6 +27,8 @@ DEFAULT_COLOR = 7  # sysfnt colour index 7 = White, the engine's default text co
 
 # Control codes that consume one parameter byte after the code byte.
 _TWO_BYTE_CODES = (0x03, 0x04, 0x05, 0x06, 0x09, 0x0B, 0x0C, 0x0E, 0x19, 0x1A, 0x1B)
+_TABLE_LEADS = (0x19, 0x1A, 0x1B)  # lead byte 0x18 + table: the next byte is a glyph of that table
+TABLE_SIZE = 224
 
 _FALLBACK_WIDTH = 8  # Used per glyph when sysfnt.tdw is not available
 _ICON_WIDTH = 12  # Rough advance for an inline {Icon} whose sprite the caller cannot size
@@ -55,18 +58,30 @@ class FontMetrics:
 
     @classmethod
     def from_tdw_bytes(cls, data):
-        packed = data[cls.TDW_HEADER_SIZE:]
+        """The width tables: from offset 8 up to the picture (header u32 at 4), 224 glyphs per
+        table of 112 bytes, so a glyph's nibble index is its number (224 * table + cell)."""
+        picture = int.from_bytes(data[4:8], "little") if len(data) >= 8 else 0
+        if not cls.TDW_HEADER_SIZE < picture <= len(data):
+            picture = len(data)
+        packed = data[cls.TDW_HEADER_SIZE:picture]
         widths = []
         for glyph in range(len(packed) * 2):
             byte = packed[glyph >> 1]
             widths.append((byte >> 4) & 0xF if (glyph & 1) else byte & 0xF)
         return cls(widths=widths)
 
-    def glyph_width(self, code):
-        """Advance in pixels of the printable glyph with the given FF8 code byte."""
+    def has_glyph(self, code, table=0):
+        """Whether the width file has that glyph (False for a table it has not: the Latin font)."""
+        return self._widths is not None and 0 <= TABLE_SIZE * table + code - 0x20 < len(self._widths)
+
+    def glyph_width(self, code, table=0):
+        """Advance in pixels of the printable glyph with the given FF8 code byte (of that table)."""
         glyph = code - 0x20
         if glyph < 0:
             return 0
+        glyph += TABLE_SIZE * table
+        if table:
+            return self._widths[glyph] if self.has_glyph(code, table) else _FALLBACK_WIDTH
         if glyph == 173:  # Hardcoded in get_character_width
             return 9
         if glyph == 174:
@@ -81,13 +96,15 @@ class FontMetrics:
 class Glyph:
     """One printable character at its pen position.
 
-    `code` is the FF8 code byte (the atlas cell is code - 0x20), `char` the
-    display character for tools that draw with a system font instead."""
-    __slots__ = ("char", "code", "x", "y", "width", "color")
+    `code` is the FF8 code byte (the atlas cell is code - 0x20) of font table `table`
+    (0, or 1-3 after a lead byte 0x19-0x1B), `char` the display character for tools that
+    draw with a system font instead."""
+    __slots__ = ("char", "code", "x", "y", "width", "color", "table")
 
-    def __init__(self, char, code, x, y, width, color=DEFAULT_COLOR):
+    def __init__(self, char, code, x, y, width, color=DEFAULT_COLOR, table=0):
         self.char = char
         self.code = code
+        self.table = table
         self.x = x
         self.y = y
         self.width = width
@@ -142,8 +159,11 @@ class TextLayout:
         return self.max_width > max_width or self.line_count > max_lines
 
 
-def _glyph_char(game_data, code):
-    """The display character for a single-byte FF8 code (codes are not ASCII)."""
+def _glyph_char(game_data, code, font_table=0):
+    """The display character for an FF8 code (codes are not ASCII)."""
+    if game_data.jp_encoding or font_table:
+        char = game_data.table_char(font_table, code - 0x20)
+        return char if len(char) == 1 else "?"
     table = game_data.translate_hex_to_str_table
     if code < len(table):
         char = table[code]
@@ -192,6 +212,13 @@ def layout_text(text_str, game_data, metrics: FontMetrics,
         elif code == 0x06:  # Colour: param 0x20 + index, blink variants reuse the base colour
             if i + 1 < size:
                 color = (text_hex[i + 1] - 0x20) & 0x7
+            i += 2
+        elif code in _TABLE_LEADS and i + 1 < size and (game_data.jp_encoding
+                                                         or metrics.has_glyph(text_hex[i + 1], code - 0x18)):
+            table, glyph_code = code - 0x18, text_hex[i + 1]  # a glyph of an extended table
+            width = metrics.glyph_width(glyph_code, table)
+            glyphs.append(Glyph(_glyph_char(game_data, glyph_code, table), glyph_code, x, y, width, color, table))
+            x += width
             i += 2
         elif code in _TWO_BYTE_CODES:  # Wait/name/... : carry a param, no advance
             i += 2

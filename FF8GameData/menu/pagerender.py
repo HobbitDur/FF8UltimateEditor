@@ -117,7 +117,9 @@ class PageRenderer:
     def __init__(self, manager, menu_folder="", button_icon_style=BUTTON_STYLE_ICONS):
         self.manager = manager
         self.metrics = FontMetrics.from_folder(menu_folder)
-        self.atlas = FontAtlas.from_folder(menu_folder) if menu_folder else None
+        # The page is drawn at the game's 320 px: the 12 px glyphs (hi-res ones only when sysfnt.TEX is missing)
+        japanese = getattr(getattr(manager, "game_data", None), "jp_encoding", False)
+        self.atlas = FontAtlas.from_folder(menu_folder, japanese=japanese) if menu_folder else None
         self.button_icon_style = button_icon_style
         # Cronos's BookLineSpacing.dll: the page's byte 0x19 (the remodel list's line spacing) also spaces
         # its text lines, 0 = 16. Off: the game's fixed 16.

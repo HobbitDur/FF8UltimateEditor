@@ -343,3 +343,24 @@ class TestTimelineValueAndSoundLanes:
         sound_lane = [bar_list for kind, _l, bar_list in model.lane_list
                       if kind == EVENT_SOUND]
         assert sound_lane and sound_lane[0][0].nb_frame == 12
+
+
+def test_game_font_banner_uses_the_24px_glyphs(game_data, tmp_path):
+    """The banner is drawn at 2x: with menu/hires its glyphs are the 24 px ones, not the 12 px zoomed."""
+    from PyQt6.QtWidgets import QApplication
+    from FF8GameData.font.hiresfont import HiresFont
+    from Ifrit.IfritSeq.seqpreviewpanel import _GameFontBanner
+    from tests.FF8GameData.test_font import _lowres_tex
+    from tests.FF8GameData.test_hiresfont import make_latin
+    QApplication.instance() or QApplication([])
+    _lowres_tex(tmp_path / "sysfnt.TEX", 256, 128, 8)
+    (tmp_path / "hires").mkdir()
+    make_latin(tmp_path / "hires")
+    glyph = game_data.translate_hex_to_str_table.index("A") - 0x20
+    hires = HiresFont.from_path(str(tmp_path / "hires" / "sysfld00.TEX"))
+    hires.set_level(glyph, 1, 0, 1)  # one 24 px pixel: odd column, impossible in a 12 px glyph zoomed 2x
+    hires.write()
+    pixmap = _GameFontBanner(game_data).render("A", str(tmp_path))
+    image = pixmap.toImage()
+    x, y = _GameFontBanner._PAD_X * 2 + 1, _GameFontBanner._PAD_Y * 2
+    assert image.pixelColor(x, y).green() == 1 and image.pixelColor(x - 1, y).green() != 1

@@ -386,7 +386,8 @@ class _GameFontBanner:
     (the panel derives it from a registry-opened file, never from a guessed layout);
     without one, render() returns None and the overlay stays a plain label."""
 
-    _SCALE = 2            # sysfnt glyphs are 12px, tiny at modern sizes
+    _SCALE = 2            # 12 px glyphs are tiny at modern sizes: drawn at 2x, with the 24 px
+                          # high-resolution glyphs (menu/hires) when they are there
     _PAD_X, _PAD_Y = 10, 6
 
     def __init__(self, game_data):
@@ -400,7 +401,8 @@ class _GameFontBanner:
             try:
                 from FF8GameData.font.atlas import FontAtlas
                 from FF8GameData.font.textlayout import FontMetrics
-                self._atlas_by_folder[folder] = FontAtlas.from_folder(folder)
+                self._atlas_by_folder[folder] = FontAtlas.from_folder(
+                    folder, japanese=self._game_data.jp_encoding)
                 self._metrics = FontMetrics.from_folder(folder)
             except Exception:
                 self._atlas_by_folder[folder] = None
@@ -428,8 +430,9 @@ class _GameFontBanner:
         from PyQt6.QtGui import QImage, QPixmap
         from FF8GameData.font.textlayout import layout_text
         layout = layout_text(text, self._game_data, self._metrics)
-        width = max(layout.max_width, 1) + 2 * self._PAD_X
-        height = layout.height + 2 * self._PAD_Y
+        scale = self._SCALE
+        width = (max(layout.max_width, 1) + 2 * self._PAD_X) * scale
+        height = (layout.height + 2 * self._PAD_Y) * scale
         image = Image.new("RGBA", (width, height))
         # The menu window look: a vertical dark blue-gray gradient under a light border.
         for row in range(height):
@@ -437,14 +440,12 @@ class _GameFontBanner:
             image.paste((int(24 * shade + 8), int(24 * shade + 8),
                          int(64 * shade + 24), 235), (0, row, width, row + 1))
         border = (140, 140, 168, 255)
-        image.paste(border, (0, 0, width, 1))
-        image.paste(border, (0, height - 1, width, height))
-        image.paste(border, (0, 0, 1, height))
-        image.paste(border, (width - 1, 0, width, height))
+        image.paste(border, (0, 0, width, scale))
+        image.paste(border, (0, height - scale, width, height))
+        image.paste(border, (0, 0, scale, height))
+        image.paste(border, (width - scale, 0, width, height))
         self._atlas.draw_layout(image, layout, origin_x=self._PAD_X,
-                                origin_y=self._PAD_Y)
-        image = image.resize((width * self._SCALE, height * self._SCALE),
-                             Image.Resampling.NEAREST)
+                                origin_y=self._PAD_Y, scale=scale)
         qt_image = QImage(image.tobytes("raw", "RGBA"), image.width, image.height,
                           QImage.Format.Format_RGBA8888)
         return QPixmap.fromImage(qt_image.copy())

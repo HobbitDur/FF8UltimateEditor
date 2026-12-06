@@ -122,3 +122,99 @@ def test_atlas_glyphs_are_real_and_coloured(game_data):
     blue = brightest(5)
     assert red[0] > red[1] and red[0] > red[2], f"palette 3 must be red, got {red}"
     assert blue[2] > blue[0], f"palette 5 must be blue, got {blue}"
+
+
+# -- the font tab's decoders behind the atlas: high resolution, Japanese tables ----------------------
+def _lowres_tex(path, width, height, palettes, levels=None):
+    """A 4 bpp texture whose palette c maps level l to (l, l, c, 255 if l else 0)."""
+    from FF8GameData.tex.texfile import TexFile
+    palette = bytes(b for p in range(palettes) for i in range(16) for b in (i * 16, i * 16, p, 255 if i else 0))
+    pixels = bytearray(width * height)
+    for offset, level in (levels or {}).items():
+        pixels[offset] = level
+    TexFile(bytes(240), palette, pixels, palettes, 16, 4, width, height).write(str(path))
+
+
+def test_atlas_takes_the_hires_glyph_at_scale_2(tmp_path, game_data):
+    from FF8GameData.font.hiresfont import HiresFont
+    from tests.FF8GameData.test_hiresfont import make_latin
+    code = game_data.translate_hex_to_str_table.index("A")
+    glyph = code - 0x20
+    x, y = (glyph % ATLAS_COLUMNS) * GLYPH_SIZE, (glyph // ATLAS_COLUMNS) * GLYPH_SIZE
+    _lowres_tex(tmp_path / "sysfnt.TEX", 256, 128, 8, {(y + 3) * 256 + x + 2: 5})
+    (tmp_path / "hires").mkdir()
+    make_latin(tmp_path / "hires")
+    hires = HiresFont.from_path(str(tmp_path / "hires" / "sysfld00.TEX"))
+    hires.set_level(glyph, 7, 9, 200)
+    hires.write()
+
+    atlas = FontAtlas.from_folder(str(tmp_path))
+    assert atlas.has_hires and not atlas.japanese
+    low = atlas.glyph(code, 7)
+    assert low.size == (12, 12) and low.getpixel((2, 3))[3] == 255 and low.getpixel((0, 0))[3] == 0
+    high = atlas.glyph(code, 7, scale=2)
+    assert high.size == (24, 24) and high.getpixel((7, 9))[1] == 200  # the 24 px picture, not the 12 px zoomed
+    assert FontAtlas.from_folder(str(tmp_path), hires=False).glyph(code, 7, scale=2).getpixel((4, 6))[3] == 255
+
+    metrics = FontMetrics(widths=None)  # 8 px
+    from PIL import Image
+    target = Image.new("RGBA", (64, 32))
+    assert atlas.draw_layout(target, layout_text("AA", game_data, metrics), 1, 0, scale=2) == 0
+    assert target.getpixel(((1 + 8) * 2 + 7, 9))[1] == 200  # pen and origin doubled
+
+
+def test_japanese_glyphs_of_the_extended_tables(tmp_path):
+    from tests.FF8GameData.test_tdwfile import make_tdw
+    japanese = GameData(str(PROJECT_ROOT / "FF8GameData"))
+    japanese.load_sysfnt_data()
+    japanese.set_character_table("japanese")
+    widths = bytearray(3 * 112 + 108)
+    widths[(2 * 224 + 0xc8 - 0x20) // 2] = 0x07  # 記 = 0x1a 0xc8: glyph 616, an even (low) nibble
+    (tmp_path / "sysfnt.tdw").write_bytes(make_tdw(bytes(widths), palettes=32, height=252))
+    metrics = FontMetrics.from_folder(str(tmp_path))
+    assert metrics.has_glyph(0xc8, 2) and metrics.glyph_width(0xc8, 2) == 7
+    assert len(metrics._widths) == 2 * len(widths)  # the widths stop where the picture starts
+
+    layout = layout_text("記記", japanese, metrics)
+    assert [(g.char, g.table, g.code, g.x) for g in layout.glyphs] == [("記", 2, 0xc8, 0), ("記", 2, 0xc8, 7)]
+
+    cell = 616 // 2  # two glyphs a cell, glyph 616 (even) in the low 2 bits, palette 2c
+    x, y = (cell % ATLAS_COLUMNS) * GLYPH_SIZE, (cell // ATLAS_COLUMNS) * GLYPH_SIZE
+    _lowres_tex(tmp_path / "sysfnt.TEX", 256, 256, 32, {(y + 1) * 256 + x + 4: 0b0011})
+    assert FontAtlas.from_folder(str(tmp_path)) is not None  # Latin asked: read as Latin, not guessed
+    atlas = FontAtlas.from_folder(str(tmp_path), japanese=True)
+    assert atlas.japanese
+    image = atlas.glyph(0xc8, 7, table=2)
+    assert image.getpixel((4, 1))[3] == 255 and image.getpixel((5, 1))[3] == 0
+    assert atlas.glyph(0xc8, 7, table=2) is image  # cached
+
+
+def test_latin_text_ignores_a_table_the_font_has_not():
+    """A Latin width file has one table: 0x19-0x1B + byte stay a no-advance pair, as before; a
+    Japanese table makes them a glyph."""
+    class _Text:
+        jp_encoding = False
+        translate_hex_to_str_table = ["?"] * 256
+
+        def translate_str_to_hex(self, _text):
+            return [0x41, 0x1a, 0x42, 0x43]
+
+        def table_char(self, table, index):
+            return "x"
+
+    text = _Text()
+    latin = layout_text("", text, FontMetrics(widths=[5] * 224))
+    assert [(g.code, g.table, g.x) for g in latin.glyphs] == [(0x41, 0, 0), (0x43, 0, 5)]
+    four_tables = layout_text("", text, FontMetrics(widths=[5] * (3 * 224 + 216)))
+    assert [(g.code, g.table, g.x) for g in four_tables.glyphs] == [(0x41, 0, 0), (0x42, 2, 5), (0x43, 0, 10)]
+
+
+@pytest.mark.ff8data("extracted_files/menu/hires/sysfld00.TEX", "extracted_files/menu/sysfnt.TEX")
+def test_real_hires_glyphs(game_data):
+    atlas = FontAtlas.from_folder(str(MENU_DIR))
+    assert atlas.has_hires
+    code = game_data.translate_hex_to_str_table.index("A")
+    high = atlas.glyph(code, 7, scale=2)
+    assert high.size == (24, 24)
+    opaque = sum(1 for pixel in high.get_flattened_data() if pixel[3])
+    assert opaque > 4 * sum(1 for pixel in atlas.glyph(code, 7).get_flattened_data() if pixel[3]) / 2
