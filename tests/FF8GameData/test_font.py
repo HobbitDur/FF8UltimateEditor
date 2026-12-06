@@ -189,24 +189,55 @@ def test_japanese_glyphs_of_the_extended_tables(tmp_path):
     assert atlas.glyph(0xc8, 7, table=2) is image  # cached
 
 
-def test_latin_text_ignores_a_table_the_font_has_not():
-    """A Latin width file has one table: 0x19-0x1B + byte stay a no-advance pair, as before; a
-    Japanese table makes them a glyph."""
-    class _Text:
-        jp_encoding = False
-        translate_hex_to_str_table = ["?"] * 256
+class _LeadText:
+    """A Latin character table and the codes A, lead, B, C."""
+    jp_encoding = False
+    translate_hex_to_str_table = ["?"] * 256
 
-        def translate_str_to_hex(self, _text):
-            return [0x41, 0x1a, 0x42, 0x43]
+    def __init__(self, lead):
+        self.lead = lead
 
-        def table_char(self, table, index):
-            return "x"
+    def translate_str_to_hex(self, _text):
+        return [0x41, self.lead, 0x42, 0x43]
 
-    text = _Text()
-    latin = layout_text("", text, FontMetrics(widths=[5] * 224))
-    assert [(g.code, g.table, g.x) for g in latin.glyphs] == [(0x41, 0, 0), (0x43, 0, 5)]
-    four_tables = layout_text("", text, FontMetrics(widths=[5] * (3 * 224 + 216)))
-    assert [(g.code, g.table, g.x) for g in four_tables.glyphs] == [(0x41, 0, 0), (0x42, 2, 5), (0x43, 0, 10)]
+    def table_char(self, table, index):
+        return "x"
+
+
+def test_two_byte_glyphs_advance_as_the_game_reads_them():
+    """Every lead 0x19-0x1F + byte is one glyph (Text_RenderGlyphs, calculateTextDimension). A Latin
+    width file has one table: 0x19-0x1B + byte advance by the bytes the game copied there (its
+    picture's) and show nothing, a Japanese table makes them a glyph; 0x1C-0x1F are glyphs of a second
+    sheet the game loads no width for (0 here), never the next byte drawn as a letter of its own."""
+    def glyphs(lead, metrics):
+        return [(g.code, g.table, g.x) for g in layout_text("", _LeadText(lead), metrics).glyphs]
+
+    latin = FontMetrics(widths=[5] * 224, game_widths=[5] * 224 + [3] * 680)
+    four_tables = FontMetrics(widths=[5] * (3 * 224 + 216))
+    for lead in (0x19, 0x1A, 0x1B):
+        assert glyphs(lead, latin) == [(0x41, 0, 0), (0x43, 0, 5 + 3)]
+    assert glyphs(0x1A, four_tables) == [(0x41, 0, 0), (0x42, 2, 5), (0x43, 0, 10)]
+    for lead in (0x1C, 0x1D, 0x1E, 0x1F):
+        assert glyphs(lead, latin) == [(0x41, 0, 0), (0x43, 0, 5)]
+        assert glyphs(lead, four_tables) == [(0x41, 0, 0), (0x43, 0, 5)]
+    assert glyphs(0x1C, FontMetrics(widths=None)) == [(0x41, 0, 0), (0x43, 0, 16)]  # no file: about a glyph
+
+
+def test_widths_read_as_the_game_reads_them():
+    """sub_49F600: 452 bytes from the offset in the header's u32 at 0, picture bytes included,
+    nothing past them; a picture offset of 0 leaves the file unread."""
+    import struct
+    data = struct.pack("<II", 12, 12 + 112) + b"\xff" * 4 + bytes([0x21] * 112) + bytes([0x43] * 400)
+    metrics = FontMetrics.from_tdw_bytes(data)
+    assert metrics.exact and len(metrics._widths) == 224
+    assert (metrics.glyph_width(0x20), metrics.glyph_width(0x21)) == (1, 2)
+    assert not metrics.has_glyph(0x20, 1)
+    assert (metrics.glyph_width(0x20, 1), metrics.glyph_width(0x21, 1)) == (3, 4)  # the picture's bytes
+    assert metrics.glyph_width(0x20 + 7, 4) == 4 and metrics.glyph_width(0x20 + 8, 4) == 0  # glyph 903, 904
+    assert metrics.second_sheet_width(0x20) == 0
+    assert not FontMetrics.from_tdw_bytes(struct.pack("<II", 8, 0) + bytes(200)).exact
+    short = FontMetrics.from_tdw_bytes(struct.pack("<II", 8, 8 + 2) + bytes([0x65, 0x87]))
+    assert [short.glyph_width(0x20 + g) for g in range(5)] == [5, 6, 7, 8, 0]  # past the file: 0
 
 
 @pytest.mark.ff8data("extracted_files/menu/hires/sysfld00.TEX", "extracted_files/menu/sysfnt.TEX")

@@ -25,6 +25,20 @@ def make_tdw(width_bytes: bytes, palettes: int, height: int, clut_rows_in_header
     return struct.pack("<II", 8, 8 + len(width_bytes)) + width_bytes + tim
 
 
+def test_width_block_at_the_header_offset():
+    """The width block starts where the header's u32 at 0 says (as the game reads it), not always at 8."""
+    widths = bytes([0x58, 0x07]) + bytes(98)
+    tim = make_tdw(widths, palettes=8, height=120)[8 + len(widths):]
+    data = struct.pack("<II", 12, 12 + len(widths)) + b"\xff" * 4 + widths + tim
+    tdw = TdwFile(data)
+    assert [tdw.char_width(0, i) for i in range(3)] == [8, 5, 7]
+    assert tdw.width_data == widths and tdw.to_bytes() == data
+    tdw.set_char_width(0, 1, 12)
+    assert TdwFile(tdw.to_bytes()).char_width(0, 1) == 12
+    with pytest.raises(ValueError):
+        TdwFile(struct.pack("<II", 4, 12 + len(widths)) + data[8:])
+
+
 def test_latin_widths_and_levels_round_trip():
     data = make_tdw(bytes([0x58, 0x07]) + bytes(98), palettes=8, height=120)
     tdw = TdwFile(data)

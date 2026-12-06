@@ -183,6 +183,22 @@ def test_hud_icon_advance(game_data):
     assert image.size == (320, 240) and image.getbbox()[1] >= 180
 
 
+def test_hud_two_byte_glyphs(game_data):
+    """A lead 0x19-0x1F + byte is one glyph: of a table the font has not, or of the second sheet
+    (0x1C-0x1F, no width loaded: 0), it shows nothing."""
+    from Xu.xuhud import ScanHud
+    from FF8GameData.font.textlayout import FontMetrics
+
+    hud = ScanHud(game_data)
+    hud.metrics = FontMetrics(widths=[5] * 224, game_widths=[5] * 224 + [3] * 680)
+    for lead, gap in ((0x19, 3), (0x1B, 3), (0x1C, 0), (0x1F, 0)):
+        items = hud.battle_text_items(bytes((0x45, lead, 0x42, 0x46)))
+        assert [(kind, value, x) for kind, value, x, _w, _c in items] == [("glyph", 0x45, 0), ("glyph", 0x46, 5 + gap)]
+    hud.metrics = FontMetrics(widths=[5] * (3 * 224 + 216))
+    items = hud.battle_text_items(bytes((0x45, 0x1A, 0x42, 0x46)))
+    assert [(value, x) for _kind, value, x, _w, _c in items] == [(0x45, 0), (0x42 + 512, 5), (0x46, 10)]
+
+
 @pytest.mark.ff8data(KERNEL, EXE, ICON_SP1)
 def test_real_files(game_data):
     """The vanilla files: kernel misc texts by FF8KernelMiscText index, element icons 288-295."""

@@ -12,7 +12,8 @@ info bar (layer 1: level/HP, element affinities, the AI's setScanText line), not
 The info bar is a battle text, drawn by Text_RenderGlyphs (0x4A1570): a byte >= 0x20 is a glyph,
 0x05 + code an icon.sp1 sprite (the element names are icons), which advances the pen by the
 sprite's width (Menu_GetSp1IconSize: max of quad dx + width) + 1, 0x06 + colour sets the colour,
-0x03-0x0F carry one parameter byte, 0x10-0x18 none, 0x19-0x1F lead a 2-byte glyph.
+0x03-0x0F carry one parameter byte, 0x10-0x18 none, 0x19-0x1F lead a 2-byte glyph (0x1C-0x1F: of a
+second font sheet the game loads no width for: 0 here).
 
 With the high-resolution font (menu/hires next to sysfnt.TEX) the overlay is drawn at twice the
 size (640x480) with its 24 px glyphs, as FF8 Steam shows them; the positions stay the game's.
@@ -21,7 +22,7 @@ import os
 
 from PIL import Image, ImageDraw
 
-from FF8GameData.font.textlayout import layout_text, FontMetrics, DEFAULT_COLOR
+from FF8GameData.font.textlayout import layout_text, lead_glyph, FontMetrics, DEFAULT_COLOR, LEAD_BYTES
 from Xu.xuinfobar import icon_sprite_id
 
 SCREEN_SIZE = (320, 240)
@@ -149,14 +150,12 @@ class ScanHud:
                 items.append(("glyph", code, x, width, color))
                 x += width
                 i += 1
-            elif 0x19 <= code <= 0x1B and i + 1 < len(data) and (
-                    self.game_data.jp_encoding or self.metrics.has_glyph(data[i + 1], code - 0x18)):
-                table = code - 0x18  # a glyph of the extended tables (the Japanese font's)
-                width = self.metrics.glyph_width(data[i + 1], table)
-                items.append(("glyph", data[i + 1] + 256 * table, x, width, color))
-                x += width
-                i += 2
-            elif code >= 0x19:  # 2-byte glyph this font has no table for
+            elif code in LEAD_BYTES:  # 2-byte glyph (see lead_glyph)
+                if i + 1 < len(data):
+                    table, width = lead_glyph(code, data[i + 1], self.game_data, self.metrics)
+                    if table is not None:  # a glyph of the extended tables (the Japanese font's)
+                        items.append(("glyph", data[i + 1] + 256 * table, x, width, color))
+                    x += width
                 i += 2
             elif code == 0x05:
                 icon_id = icon_sprite_id(data[i + 1], self.icon_table) if i + 1 < len(data) else None

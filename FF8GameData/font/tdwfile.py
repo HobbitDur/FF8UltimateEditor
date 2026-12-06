@@ -8,10 +8,12 @@ is the PlayStation one, the same glyphs as menu/sysfnt.TEX.
 
 Layout::
 
-    0x00  u32 width block offset (always 8)
+    0x00  u32 width block offset (8 in every game file; the game reads its widths from there)
     0x04  u32 TIM offset
     0x08  width block: one byte per 2 glyphs (low nibble = even glyph, high nibble = odd glyph),
-          112 bytes per table of 224 glyphs. The last table may be shorter.
+          112 bytes per table of 224 glyphs. The last table may be shorter. The game copies 452
+          bytes (904 glyphs: 4 tables + 8) from the width offset, so it never reads the widths of
+          glyphs past those.
     TIM   4bpp, 256 px wide, 21 glyph columns of 12x12 px.
 
 Two image kinds exist:
@@ -56,10 +58,10 @@ class TdwFile:
         if len(data) <= 8:
             raise ValueError("tdw too short")
         self._data = bytearray(data)
-        width_offset, self._tim_offset = struct.unpack_from("<II", data, 0)
-        if width_offset != 8 or self._tim_offset > len(data):
-            raise ValueError(f"not a tdw file (width offset {width_offset}, TIM offset {self._tim_offset})")
-        width_size = self._tim_offset - 8
+        self._width_offset, self._tim_offset = struct.unpack_from("<II", data, 0)
+        if not 8 <= self._width_offset <= self._tim_offset <= len(data):
+            raise ValueError(f"not a tdw file (width offset {self._width_offset}, TIM offset {self._tim_offset})")
+        width_size = self._tim_offset - self._width_offset
         self._table_count = width_size // WIDTH_BYTES_PER_TABLE + int(width_size % WIDTH_BYTES_PER_TABLE != 0)
         self._char_counts = [min((width_size - t * WIDTH_BYTES_PER_TABLE) * 2, TABLE_SIZE)
                              for t in range(self._table_count)]
@@ -96,13 +98,13 @@ class TdwFile:
     @property
     def width_data(self) -> bytes:
         """The width tables as stored (a copy, to compare or put back)."""
-        return bytes(self._data[8:self._tim_offset])
+        return bytes(self._data[self._width_offset:self._tim_offset])
 
     @width_data.setter
     def width_data(self, data: bytes):
-        if len(data) != self._tim_offset - 8:
+        if len(data) != self._tim_offset - self._width_offset:
             raise ValueError("width data of another size")
-        self._data[8:self._tim_offset] = data
+        self._data[self._width_offset:self._tim_offset] = data
 
     def to_bytes(self) -> bytes:
         data = bytearray(self._data)
@@ -138,7 +140,7 @@ class TdwFile:
     def _width_position(self, table: int, char: int) -> Optional[int]:
         if not 0 <= char < self.char_count(table):
             return None
-        position = 8 + table * WIDTH_BYTES_PER_TABLE + char // 2
+        position = self._width_offset + table * WIDTH_BYTES_PER_TABLE + char // 2
         return position if position < self._tim_offset else None
 
     def char_width(self, table: int, char: int) -> int:
