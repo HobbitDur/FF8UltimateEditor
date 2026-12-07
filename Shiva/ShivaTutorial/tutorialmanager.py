@@ -50,8 +50,9 @@ DEMO_OPCODES_WITH_OPERAND = {0x1, 0x5, 0x6, 0x7, 0x9}
 # HOLD_BUTTON operand = bit index ORed into the engine pad word
 # (PAD_PRESSED/PAD_REPEAT). Bits 0-11 are the physical button slots consumed
 # through the button-config remap (sub_4A2D60, identity with default config),
-# bits 12-15 the D-pad (passed through unchanged; order confirmed from the
-# mouse-to-direction synthesizer sub_49EFE0 angle math).
+# bits 12-15 the D-pad (passed through unchanged), in the order up, right, down,
+# left: seen in game on the vanilla demos ("By moving the cursor down," presses 14,
+# the D-pad left icon 15), and the same bits as Zell's Duel inputs in kernel.bin.
 PAD_BIT_NAMES = {
     0: "L2",
     1: "R2",
@@ -63,10 +64,10 @@ PAD_BIT_NAMES = {
     7: "Square (Examine)",
     8: "Select",
     11: "Start",
-    12: "Left",
-    13: "Down",
-    14: "Right",
-    15: "Up",
+    12: "Up",
+    13: "Right",
+    14: "Down",
+    15: "Left",
 }
 
 # Demo record table (Menu_TutorialDemoRecords @0xB88360): script slot ->
