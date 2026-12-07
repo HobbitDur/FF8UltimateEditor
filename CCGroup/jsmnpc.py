@@ -17,11 +17,11 @@ other button:
         else:        REQEW cardgamemaster.<region>_shori0   (the Queen's rule spreading)
     var 292 = 0; UCON; RET
 
-Adding a card game appends that recipe at the end of the script data and points the NPC's talk
-entry at it (append-only: no existing byte moves, so no other script or jump can break) - on the card
-button, it jumps into the untouched original talk for the other one - or, after the NPC's talk,
-inserts it without its LBL/RET/turn right before the final RET of the NPC's own talk script (jsmedit
-re-aims every jump and entry), so the talk keeps what it does. In the
+Adding a card game puts that recipe inside the NPC's own talk script (jsmedit re-aims every jump and
+entry): right after its LBL - on the card button, the original talk follows untouched for the other
+one - or, after the NPC's talk, without its RET/turn right before the final RET, so the talk keeps what
+it does. Never at the end of the file: the game loads a script up to the next entry of the script table,
+so one that is not at its place in the file is cut after its first instruction (see jsmedit). In the
 maps that have the cardgamemaster entity (every map with a vanilla card player), its two calls are
 copied from an existing card player of the same map. In the other maps the rules are read straight
 from the region's savemap variables (272 + region / 280 + region): same rules, but without the
@@ -66,8 +66,8 @@ ON_NO_NOTHING = "nothing"
 ON_NO_ORIGINAL = "original"
 
 # Where the card question goes. PLACEMENT_CARD_BUTTON: the vanilla card players' way - the card button
-# asks it, the talk button runs the NPC's own talk untouched. PLACEMENT_REPLACE: the NPC's talk entry
-# points at an appended card game talk (on_no: what "No" does). PLACEMENT_AFTER_TALK: the NPC's own talk
+# asks it, the talk button runs the NPC's own talk untouched. PLACEMENT_REPLACE: the NPC's talk is the
+# card game (on_no: "No" ends it, or goes on with the original talk). PLACEMENT_AFTER_TALK: the NPC's own talk
 # runs as before and asks right before its final RET. Skipping an NPC's own talk is not always harmless:
 # it is often tied to its other scripts (the bcgate_1 mechanic gets up from under the car in it).
 PLACEMENT_CARD_BUTTON = "card_button"
@@ -289,14 +289,13 @@ def _add_end(code: _Code, calls):
     code.add(OPCODE_UCON)
 
 
-def build_card_game_block(label: int, question_id: int, not_enough_id: int, card_game: list, calls=None,
-                          region: int = 0, original_talk_index: int = None, block_start: int = 0, turn: bool = True):
-    """Instructions (bytes) of an added card game talk script. card_game = the 7 CARDGAME values
-    (the rules / trade ones are replaced by the region's). original_talk_index = where the
-    player's "No" jumps (the original talk code, after its LBL), None = end silently. turn: face the
+def build_card_game_block(question_id: int, not_enough_id: int, card_game: list, calls=None, region: int = 0,
+                          then_original: bool = False, turn: bool = True):
+    """Instructions (bytes) that follow the LBL of a talk script asking for cards first. card_game = the 7
+    CARDGAME values (the rules / trade ones are replaced by the region's). then_original: the player's
+    "No" runs into the code that comes after (the original talk), else it ends silently. turn: face the
     player first."""
     code = _Code()
-    code.add(OPCODE_LBL, label)
     code.add(OPCODE_UCOFF)
     if turn:
         _add_turn(code)
@@ -305,20 +304,16 @@ def build_card_game_block(label: int, question_id: int, not_enough_id: int, card
     code.add(OPCODE_RET, 8)
     code.patch_jump(jump_no, code.here())
     _add_end(code, calls)
-    if original_talk_index is None:
+    if not then_original:
         code.add(OPCODE_RET, 8)
-    else:
-        jump = code.add(OPCODE_JMP)
-        code.words[jump] = encode(OPCODE_JMP, original_talk_index - (block_start + jump))
     return code.to_bytes()
 
 
-def build_card_button_block(label: int, question_id: int, not_enough_id: int, card_game: list, calls=None,
-                            region: int = 0, original_talk_index: int = 0, block_start: int = 0, turn: bool = True):
-    """Instructions (bytes) of an added talk script that plays cards on the card button (I[0] == 1, set
-    by its LBL) and otherwise jumps to original_talk_index (the original talk code, after its LBL)."""
+def build_card_button_block(question_id: int, not_enough_id: int, card_game: list, calls=None, region: int = 0,
+                            turn: bool = True):
+    """Instructions (bytes) put between the LBL of a talk script and its original code: they play cards on
+    the card button (I[0] == 1, set by the LBL) and otherwise go on with the original code after them."""
     code = _Code()
-    code.add(OPCODE_LBL, label)
     code.add(OPCODE_PSHI_L, 0)
     code.add(OPCODE_PSHN_L, CARD_BUTTON_TEMP)
     code.add(OPCODE_CAL, CAL_EQ)
@@ -331,8 +326,6 @@ def build_card_button_block(label: int, question_id: int, not_enough_id: int, ca
     _add_end(code, calls)
     code.add(OPCODE_RET, 8)
     code.patch_jump(jump_talk, code.here())
-    jump = code.add(OPCODE_JMP)
-    code.words[jump] = encode(OPCODE_JMP, original_talk_index - (block_start + jump))
     return code.to_bytes()
 
 
@@ -349,15 +342,6 @@ def build_after_talk_block(question_id: int, not_enough_id: int, card_game: list
     code.patch_jump(jump_no, code.here())
     _add_end(code, calls)
     return code.to_bytes()
-
-
-def end_entry_index(jsm_file: JsmCardGameFile):
-    """Index of the end-of-script entry: the script entry table holds one entry per script
-    (entities' count + 1 each), then the end of the script data, then a 0 padding entry when
-    needed to keep the table 4-byte aligned (checked on the vanilla fields: 424 without, 442 with)."""
-    nb_entity = sum(jsm_file.data[0:4])
-    return sum((struct.unpack_from("<H", jsm_file.data, 8 + 2 * index)[0] & 0x7F) + 1
-               for index in range(nb_entity))
 
 
 def talk_bounds(jsm_file: JsmCardGameFile, npc: NpcEntity):
@@ -422,35 +406,37 @@ def add_card_game(jsm_file: JsmCardGameFile, npc: NpcEntity, question_id: int, n
     card_game = list(card_game or DEFAULT_CARD_GAME)
     if placement == PLACEMENT_AFTER_TALK:
         return _add_after_talk(jsm_file, npc, question_id, not_enough_id, region, card_game, calls)
-    data = jsm_file.data
-    offset_section1, offset_script = struct.unpack_from("<HH", data, 4)
-    eof_entry = offset_section1 + end_entry_index(jsm_file) * 2
-    (eof_value,) = struct.unpack_from("<H", data, eof_entry)
-    if (eof_value & 0x7FFF) * 4 != len(data) - offset_script:
-        raise ValueError("Unexpected script table layout (no end-of-script entry after the last script):"
-                         " the card game cannot be added safely to this map")
-    talk_entry = offset_section1 + npc.talk_script * 2
-    (talk_value,) = struct.unpack_from("<H", data, talk_entry)
-    original_talk_start = talk_value & 0x7FFF
-    block_start = (len(data) - offset_script) // 4
+    start, end = talk_bounds(jsm_file, npc)
+    if jsm_file.instructions()[start][0] != OPCODE_LBL or end - start < 2:
+        raise ValueError(f"{npc.entity_name}'s talk script does not start with a LBL")
+    first = start + 1
     if placement == PLACEMENT_CARD_BUTTON:
-        block = build_card_button_block(npc.talk_script, question_id, not_enough_id, card_game, calls, region,
-                                        original_talk_start + 1, block_start, turn)
+        block = build_card_button_block(question_id, not_enough_id, card_game, calls, region, turn)
     else:
-        block = build_card_game_block(npc.talk_script, question_id, not_enough_id, card_game, calls, region,
-                                      original_talk_start + 1 if on_no == ON_NO_ORIGINAL else None, block_start,
-                                      turn)
-    new_eof = block_start + len(block) // 4
-    if new_eof > 0x7FFF:
-        raise ValueError("The script data would exceed the 128 KB the entry table can address")
-    data.extend(block)
-    struct.pack_into("<H", data, talk_entry, (talk_value & 0x8000) | block_start)
-    struct.pack_into("<H", data, eof_entry, (eof_value & 0x8000) | new_eof)
-    jsm_file.reanalyze()
+        block = build_card_game_block(question_id, not_enough_id, card_game, calls, region,
+                                      on_no == ON_NO_ORIGINAL, turn)
+    if placement == PLACEMENT_REPLACE and on_no != ON_NO_ORIGINAL:
+        data = jsmedit.replace_instructions(bytes(jsm_file.data), first, end, _words(block))
+        return _edited(jsm_file, data, first, len(block), moved_from=end, moved_by=len(block) - (end - first) * 4)
+    # A jump of the original talk back to its beginning stays in the original talk
+    data = jsmedit.insert_instructions(bytes(jsm_file.data), first, _words(block), jumps_run_them=False)
+    return _edited(jsm_file, data, first, len(block), moved_from=first, moved_by=len(block))
+
+
+def _words(block: bytes):
+    return [struct.unpack_from("<I", block, offset)[0] for offset in range(0, len(block), 4)]
+
+
+def _edited(jsm_file, data, block_index, block_size, moved_from, moved_by):
+    """Take the new data, with a card game of block_size bytes at block_index; what was at the instruction
+    moved_from and after it moved by moved_by bytes. Returns the new player."""
+    block_offset = jsm_file.offset_script + block_index * 4
+    jsm_file.data = bytearray(data)
+    jsm_file.reanalyze(moved_from=jsm_file.offset_script + moved_from * 4, moved_by=moved_by)
     jsm_file.structure_modified = True
     # found by place, not by name: maps without a matching .sym can give several entities one name
     return next(player for player in jsm_file.players
-                if (player.cardgame_file_offset - offset_script) // 4 >= block_start)
+                if block_offset <= player.cardgame_file_offset < block_offset + block_size)
 
 
 def _add_after_talk(jsm_file, npc, question_id, not_enough_id, region, card_game, calls):
@@ -461,13 +447,7 @@ def _add_after_talk(jsm_file, npc, question_id, not_enough_id, region, card_game
     final_return = end - 1
     block = build_after_talk_block(question_id, not_enough_id, card_game, calls, region,
                                    turn=is_empty_talk(jsm_file, npc))
-    words = [struct.unpack_from("<I", block, offset)[0] for offset in range(0, len(block), 4)]
     # Every jump to the final RET now lands on the question (jsmedit: inserted code belongs to the
     # instruction it is put before), so each way through the talk asks it.
-    data = jsmedit.insert_instructions(bytes(jsm_file.data), final_return, words)
-    insert_offset = jsm_file.offset_script + final_return * 4
-    jsm_file.data = bytearray(data)
-    jsm_file.reanalyze(moved_from=insert_offset, moved_by=len(block))
-    jsm_file.structure_modified = True
-    return next(player for player in jsm_file.players
-                if insert_offset <= player.cardgame_file_offset < insert_offset + len(block))
+    data = jsmedit.insert_instructions(bytes(jsm_file.data), final_return, _words(block))
+    return _edited(jsm_file, data, final_return, len(block), moved_from=final_return, moved_by=len(block))

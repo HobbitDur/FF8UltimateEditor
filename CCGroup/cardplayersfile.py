@@ -92,6 +92,16 @@ def _recipe_turns(instructions, ucoff_index):
     return False, False
 
 
+def _no_goes_on(instructions, start, cardgame_index, end):
+    """Whether the player's "No" to a card game talk goes on with more code (the NPC's original talk)
+    after giving the control back (UCON), instead of ending there (RET)."""
+    question = max(index for index in range(start, cardgame_index) if instructions[index][0] == jsmnpc.OPCODE_AASK)
+    jump_no = next(index for index in range(question, cardgame_index) if instructions[index][0] == jsmnpc.OPCODE_JPF)
+    ucon = next((index for index in range(jump_no + instructions[jump_no][1], end)
+                 if instructions[index][0] == jsmnpc.OPCODE_UCON), end - 1)
+    return [opcode for opcode, _ in instructions[ucon + 1:end]] != [jsmnpc.OPCODE_RET]
+
+
 def _added_card_game(jsm_file, player):
     """How the card game was given to the NPC (jsmnpc.add_card_game's region, placement, 'on no' and
     turn choices), read back from its code: a talk of its own starts with the card button test or
@@ -117,8 +127,8 @@ def _added_card_game(jsm_file, player):
     if not (len(instructions) > 1 and instructions[0][0] == jsmnpc.OPCODE_LBL
             and instructions[1][0] == jsmnpc.OPCODE_UCOFF and is_recipe):
         return {"region": region, "on_no": jsmnpc.ON_NO_NOTHING, "placement": jsmnpc.PLACEMENT_AFTER_TALK}
-    last_opcode = jsm_file.instructions()[end - 1][0]
-    on_no = jsmnpc.ON_NO_ORIGINAL if last_opcode == jsmnpc.OPCODE_JMP else jsmnpc.ON_NO_NOTHING
+    on_no = jsmnpc.ON_NO_ORIGINAL if _no_goes_on(jsm_file.instructions(), start, cardgame_index, end) \
+        else jsmnpc.ON_NO_NOTHING
     return {"region": region, "on_no": on_no, "placement": jsmnpc.PLACEMENT_REPLACE, "turn": turn}
 
 

@@ -1470,6 +1470,10 @@ class NpcCardGameWidget(QWidget):
                 text += (f" <span style='color:{NO_CARD_MASTER_COLOR.name()}'>Only {len(self.manager.all_files)}"
                          f" map(s) here: also open the vanilla field folder (Import complementary) to list every"
                          f" NPC of the game.</span>")
+        repaired = [jsm_file.map_name for jsm_file in self.manager.repaired_files()]
+        if repaired:
+            text += (f" <span style='color:{NO_CARD_MASTER_COLOR.name()}'>{', '.join(repaired)}: a card game added by"
+                     f" an older version did not work in the game. It is repaired here: Save to write it.</span>")
         self.__info_label.setText(text)
 
     def __file_dialog_folder(self):

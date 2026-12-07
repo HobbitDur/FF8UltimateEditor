@@ -99,8 +99,8 @@ def test_export_then_apply_onto_another_folder(npc_tab, game_data, qapp, tmp_pat
     assert player(other, "bghall_1", "seito6").params[PARAM_RARE_CHANCE].value == 99
     added = player(other, "bghall_1", "seito5")
     msd = other.manager.msd(file_of(other, "bghall_1"))
-    assert [msd.text(use.message_id) for use in jsmnpc.player_messages(file_of(other, "bghall_1"), added)] == \
-        ["Cards, maybe?\nYes\nNo", "Come back with 5 cards."]
+    assert [msd.text(use.message_id) for use in jsmnpc.player_messages(file_of(other, "bghall_1"), added)
+            if use.role != jsmnpc.ROLE_DIALOGUE] == ["Cards, maybe?\nYes\nNo", "Come back with 5 cards."]
     assert other.manager.has_unsaved_changes(file_of(other, "bghall_1"))
     assert not other.manager.has_unsaved_changes(file_of(other, "bggate_2"))
 

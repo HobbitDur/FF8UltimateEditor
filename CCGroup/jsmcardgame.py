@@ -262,12 +262,27 @@ class JsmCardGameFile:
         with open(jsm_path, "rb") as jsm_file:
             self.data = bytearray(jsm_file.read())
         self.structure_modified = False  # code added (e.g. a card game given to an NPC): save the file
+        # Scripts the game could not load, put back at their place (jsmedit): an unsaved change of the file
+        self.nb_repaired_scripts = 0
+        self.__repair_script_order()
         self.reanalyze()
+
+    def __repair_script_order(self):
+        misplaced = jsmedit.out_of_order_scripts(self.data)
+        if not misplaced:
+            return
+        try:
+            self.data = bytearray(jsmedit.put_scripts_in_order(self.data))
+        except ValueError as error:
+            print(f"CCGroup: {self.jsm_path}: {error}")
+            return
+        self.nb_repaired_scripts = len(misplaced)
+        self.structure_modified = True
 
     def reanalyze(self, moved_from: int = None, moved_by: int = 0):
         """(Re)build the card players, names and variants from self.data (after code was added). Edits
-        not saved yet - values, clocks, variant literals - stay on the calls they were on: code appended
-        moves nothing, code inserted moves every file offset >= moved_from by moved_by bytes."""
+        not saved yet - values, clocks, variant literals - stay on the calls they were on: code inserted
+        or removed moves every file offset >= moved_from by moved_by bytes."""
         def moved(offset):
             return offset + moved_by if moved_from is not None and offset >= moved_from else offset
 
@@ -878,6 +893,10 @@ class CardGameFolderManager:
     def has_modifications(self):
         return any(jsm_file.is_modified() for jsm_file in self.all_files or self.jsm_files) or any(
             msd_file is not None and msd_file.is_modified() for msd_file in self.__msd_files.values())
+
+    def repaired_files(self):
+        """The maps whose scripts were put back in order when they were read and are not saved yet."""
+        return [jsm_file for jsm_file in self.all_files if jsm_file.nb_repaired_scripts and jsm_file.structure_modified]
 
     def nb_from_modified_folder(self):
         return sum(1 for jsm_file in self.jsm_files if jsm_file.modified_path)
