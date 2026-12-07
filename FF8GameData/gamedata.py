@@ -44,6 +44,7 @@ class FileType(Enum):
     FONT = 10  # a .tdw font file (ShumiTranslator's font tab)
     MWEPON_MSG = 11  # menu/mwepon.msg, the Junk Shop text per upgrade (with mwepon.bin beside it)
     AREAMES = 12  # menu/areames.dc1, the location names
+    PET_EXP = 13  # menu/pet_exp.msg, Angelo's moves in the Status menu (with pet_exp.bin beside it)
 
 
 class SectionType(Enum):

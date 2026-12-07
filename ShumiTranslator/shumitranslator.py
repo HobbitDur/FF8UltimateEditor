@@ -14,13 +14,15 @@ from Common.fileregistry import FileRegistry
 from FF8GameData.gamedata import GameData, FileType
 from .shumifilepane import ShumiFilePane
 from FF8GameData.font.hiresfont import HiresFont
+from FF8GameData.menu.petexp import PetExp, bin_path_of
 from .view.fontpane import FontPane
 from .view.translatorwidget import TranslatorWidget
 
 
 class ShumiTranslator(QWidget):
-    """All-text editor for ten FF8 file kinds (kernel.bin, namedic.bin, mngrp.bin, areames.dc1 (location
-    names), mwepon.msg + mwepon.bin, the FF8 exe, the remaster's card-name .dat, field.fs, world.fs) plus c0mxx.dat battle text, and the font
+    """All-text editor for eleven FF8 file kinds (kernel.bin, namedic.bin, mngrp.bin, areames.dc1 (location
+    names), pet_exp.msg + pet_exp.bin (Angelo's moves), mwepon.msg + mwepon.bin, the FF8 exe, the remaster's
+    card-name .dat, field.fs, world.fs) plus c0mxx.dat battle text, and the font
     (.tdw). The header's Import lists each kind; each file opens its own closable tab (a
     ShumiFilePane with its own manager). Several c0mxx.dat, picked together, collapse into one
     battle-text tab. The font is a secondary file, under Import complementary: it opens a font tab
@@ -135,6 +137,8 @@ class ShumiTranslator(QWidget):
                                          load_callback=self._load_mngrp, file_filter="mngrp.bin")
         self.areames_binding = FileBinding("areames.dc1", file_registry,
                                            load_callback=self._load_areames, file_filter="areames*.dc1")
+        self.petexp_binding = FileBinding("pet_exp.msg", file_registry,
+                                          load_callback=self._load_pet_exp, file_filter="pet_exp*.msg")
         self.exe_binding = FileBinding("FF8 exe", file_registry,
                                        load_callback=self._load_exe, file_filter="*.exe")
         self.remaster_binding = FileBinding("remaster card names (.dat)", file_registry,
@@ -165,8 +169,8 @@ class ShumiTranslator(QWidget):
                                               file_filter="sysfld0*.tex sysevn0*.tex sysodd0*.tex",
                                               complementary=True)
         self._bindings = [self.kernel_binding, self.namedic_binding, self.mngrp_binding,
-                          self.areames_binding, self.mwepon_msg_binding, self.mwepon_bin_binding, self.exe_binding,
-                          self.remaster_binding, self.field_fs_binding, self.world_fs_binding,
+                          self.areames_binding, self.petexp_binding, self.mwepon_msg_binding,
+                          self.mwepon_bin_binding, self.exe_binding, self.remaster_binding, self.field_fs_binding, self.world_fs_binding,
                           self.font_binding, self.font_texture_binding,
                           self.font_hires_binding]
 
@@ -342,6 +346,18 @@ class ShumiTranslator(QWidget):
 
     def _load_areames(self, file_name):
         self.__add_pane(FileType.AREAMES, file_name)
+
+    def _load_pet_exp(self, file_name):
+        """pet_exp.msg needs pet_exp.bin (where each text starts) beside it, as mngrp.bin needs mngrphd.bin."""
+        bin_path = bin_path_of(file_name)
+        try:
+            PetExp.from_files(self.game_data, file_name, bin_path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "ShumiTranslator - pet_exp.bin",
+                                f"pet_exp.msg is edited with the pet_exp.bin of the same game files, beside it:\n"
+                                f"{bin_path}\n\n{error}")
+            return
+        self.__add_pane(FileType.PET_EXP, file_name, bin_path)
 
     def _load_mwepon_msg(self, file_name):
         """mwepon.msg opens its tab; the texts are editable once mwepon.bin is opened too (its upgrade

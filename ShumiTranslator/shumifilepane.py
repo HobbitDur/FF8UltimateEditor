@@ -14,6 +14,7 @@ from FF8GameData.gamedata import GameData, FileType, SectionType, RemasterCardTy
 from FF8GameData.menu.areames import load_areames
 from FF8GameData.menu.mngrp.mngrpmanager import MngrpManager
 from FF8GameData.menu.mweponmsg import MweponMsg
+from FF8GameData.menu.petexp import PetExp
 from FF8GameData.menu.mngrp.string.sectionstring import SectionString
 from .model.battle.battlemanager import BattleManager
 from .model.exe.exemanager import ExeManager
@@ -49,6 +50,12 @@ _WARNINGS = {
         "The order is the location id.<br/>"
         "Value between {} are place names kept in namedic.bin, or codes: {x0e3e} is \"Garden\" in the English files. "
         "Pls don't remove bracket around.<br/>"),
+    FileType.PET_EXP: (
+        "Angelo's moves and Angel Wing as Rinoa's Status menu shows them: for each move its name, then its "
+        "description.<br/>"
+        "Battle shows the names of kernel.bin instead: write a changed name there too (\"Non-junctionable GF attack "
+        "name\" for Rush, Recover, Reverse and Search, \"Rinoa limit break (part 2)\" for the others).<br/>"
+        "Save also updates pet_exp.bin, beside this file, which holds where each text starts."),
     FileType.EXE: (
         "/!\\ Only compatible with FFNx (2000 and 2013 version)<br/>"
         "When saving, this tool produce<br/>"
@@ -114,6 +121,7 @@ class ShumiFilePane(QWidget):
             FileType.KERNEL: self._build_kernel,
             FileType.NAMEDIC: self._build_namedic,
             FileType.AREAMES: self._build_areames,
+            FileType.PET_EXP: self._build_pet_exp,
             FileType.MNGRP: self._build_mngrp,
             FileType.MWEPON_MSG: self._build_mwepon_msg,
             FileType.EXE: self._build_exe,
@@ -183,6 +191,12 @@ class ShumiFilePane(QWidget):
         self.manager = load_areames(self.game_data, self.file_loaded)
         self._begin_progress(1)
         # Numbered from 0: a line's number is the location id
+        self._add_section(SectionWidget(self.manager.get_text_section(), 0))
+        self._add_scroll(outer)
+
+    def _build_pet_exp(self, outer):
+        self.manager = PetExp.from_files(self.game_data, self.file_loaded, self.file_mngrphd_loaded)
+        self._begin_progress(1)
         self._add_section(SectionWidget(self.manager.get_text_section(), 0))
         self._add_scroll(outer)
 
@@ -337,6 +351,10 @@ class ShumiFilePane(QWidget):
         if self.file_type == FileType.MNGRP:
             self.manager.save_file(self.file_loaded, self.file_mngrphd_loaded)
             return f"Data saved to file <b>{pathlib.Path(self.file_loaded).name}</b>"
+        if self.file_type == FileType.PET_EXP:
+            self.manager.save_file(self.file_loaded, self.file_mngrphd_loaded)
+            return (f"Data saved to files <b>{pathlib.Path(self.file_loaded).name}</b> and "
+                    f"<b>{pathlib.Path(self.file_mngrphd_loaded).name}</b>")
         if self.file_type == FileType.MWEPON_MSG:
             if self.manager is None:
                 return None  # waiting for mwepon.bin (Save is disabled meanwhile)

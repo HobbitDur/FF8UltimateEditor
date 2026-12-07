@@ -504,6 +504,15 @@ def test_shumi_areames_csv_roundtrip(tmp_path):
     assert work.read_bytes() == (EXTRACTED / "menu" / "areames.dc1").read_bytes()
 
 
+@pytest.mark.ff8data("extracted_files/menu/pet_exp.msg", "extracted_files/menu/pet_exp.bin")
+def test_shumi_petexp_csv_roundtrip(tmp_path):
+    for name in ("pet_exp.msg", "pet_exp.bin"):
+        shutil.copy(EXTRACTED / "menu" / name, tmp_path / name)
+    _shumi_csv_stable([], [tmp_path / "pet_exp.msg"], tmp_path)
+    for name in ("pet_exp.msg", "pet_exp.bin"):
+        assert (tmp_path / name).read_bytes() == (EXTRACTED / "menu" / name).read_bytes()
+
+
 @pytest.mark.ff8data("extracted_files/menu/mngrp.bin", "extracted_files/menu/mngrphd.bin")
 def test_shumi_mngrp_csv_roundtrip(tmp_path):
     work = tmp_path / "mngrp.bin"

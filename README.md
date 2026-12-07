@@ -293,7 +293,7 @@ reference data load it automatically from `FF8GameData/`.
 
 | Tool | Edits | Commands |
 | --- | --- | --- |
-| `shumi-translator` | all in-game text (`kernel.bin`, `mngrp.bin`, `namedic.bin`, `areames.dc1` location names, field/world/battle, exe) | `export-csv`, `import-csv`, `export-all`, `export-all-{field,battle,kernel,namedic,areames,mngrp,exe,world}`, `compress`, `uncompress` |
+| `shumi-translator` | all in-game text (`kernel.bin`, `mngrp.bin`, `namedic.bin`, `areames.dc1` location names, `pet_exp.msg` Angelo's moves, field/world/battle, exe) | `export-csv`, `import-csv`, `export-all`, `export-all-{field,battle,kernel,namedic,areames,petexp,mngrp,exe,world}`, `compress`, `uncompress` |
 | `ifrit` | monster/summon `c0m*.dat` (stats, model, animation seq) | `export-xlsx`, `import-xlsx`, `export-gltf`, `import-gltf`, `export-seq-xml`, `import-seq-xml`, `export-sections`, `apply-sections` |
 | `ifrit-ai` | monster AI scripts in `c0m*.dat` | `export-md`, `compile-md` |
 | `solomon-ring` | `kernel.bin` (all data sections, field-level) | `list-sections`, `list-fields`, `get`, `set`, `export-csv`, `import-csv` |
