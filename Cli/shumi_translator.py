@@ -62,6 +62,8 @@ def _detect_type(input_files: List[str]) -> str:
         return "kernel"
     if "namedic" in name and name.endswith(".bin"):
         return "namedic"
+    if "areames" in name and name.endswith(".dc1"):
+        return "areames"
     if "mngrp" in name and name.endswith(".bin"):
         return "mngrp"
     if name.endswith(".exe"):
@@ -108,7 +110,7 @@ def _iter_sections(gd, file_type: str, manager):
                 yield idx, section
                 idx += 1
 
-    elif file_type == "namedic":
+    elif file_type in ("namedic", "areames"):
         yield 0, manager.get_text_section()
 
     elif file_type == "mngrp":
@@ -175,6 +177,12 @@ def _export_namedic_csv(gd, input_file: str, output_file: str):
     mgr = SectionString(game_data=gd)
     mgr.load_file(input_file)
     _write_csv(pathlib.Path(output_file), DEFAULT_DELIMITER, "namedic", gd, mgr)
+
+
+def _export_areames_csv(gd, input_file: str, output_file: str):
+    """Export areames.dc1 (location names) to CSV."""
+    from FF8GameData.menu.areames import load_areames
+    _write_csv(pathlib.Path(output_file), DEFAULT_DELIMITER, "areames", gd, load_areames(gd, input_file))
 
 
 def _export_mngrp_csv(gd, input_file: str, mngrphd_file: str, output_file: str):
@@ -287,6 +295,17 @@ def _import_namedic_csv(gd, input_file: str, csv_file: str, output_file: str = N
     return out
 
 
+def _import_areames_csv(gd, input_file: str, csv_file: str, output_file: str = None):
+    """Import CSV into areames.dc1 (location names)."""
+    from FF8GameData.menu.areames import load_areames
+    mgr = load_areames(gd, input_file)
+    sections = list(_iter_sections(gd, "areames", mgr))
+    _apply_csv_to_sections(csv_file, _get_csv_delimiter(csv_file), sections)
+    out = output_file or input_file
+    mgr.save_file(out)
+    return out
+
+
 def _import_mngrp_csv(gd, input_file: str, mngrphd_file: str, csv_file: str, output_file: str = None):
     """Import CSV into mngrp.bin."""
     from FF8GameData.menu.mngrp.mngrpmanager import MngrpManager
@@ -392,6 +411,8 @@ def _cmd_export_csv(args):
         _export_kernel_csv(gd, args.input[0], output_file)
     elif file_type == "namedic":
         _export_namedic_csv(gd, args.input[0], output_file)
+    elif file_type == "areames":
+        _export_areames_csv(gd, args.input[0], output_file)
     elif file_type == "mngrp":
         if not args.mngrphd:
             print("[error] --mngrphd is required for mngrp files.", file=sys.stderr)
@@ -425,6 +446,9 @@ def _cmd_import_csv(args):
         print(f"[import-csv] Saved → {out}")
     elif file_type == "namedic":
         out = _import_namedic_csv(gd, args.input[0], csv_file, args.output)
+        print(f"[import-csv] Saved → {out}")
+    elif file_type == "areames":
+        out = _import_areames_csv(gd, args.input[0], csv_file, args.output)
         print(f"[import-csv] Saved → {out}")
     elif file_type == "mngrp":
         if not args.mngrphd:
@@ -543,6 +567,28 @@ def _cmd_export_all_namedic(args):
         _export_namedic_csv(gd, str(namedic_file), str(output_file))
 
     print(f"[export-all-namedic] Done! CSV files saved to {output_dir}")
+
+
+def _cmd_export_all_areames(args):
+    """Export all areames.dc1 text (location names) from all languages."""
+    gd = _load_game_data()
+    input_dir = pathlib.Path(args.input_dir)
+    output_dir = pathlib.Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for folder, lang_code in LANGUAGES.items():
+        areames_file = input_dir / folder / "extracted_files" / "menu" / "areames.dc1"
+
+        if not areames_file.exists():
+            print(f"[warning] File not found: {areames_file}")
+            continue
+
+        output_file = output_dir / f"Default_all_areames_text_{lang_code}.csv"
+        print(f"[export-all-areames] Exporting {folder} ({lang_code}) -> {output_file}")
+
+        _export_areames_csv(gd, str(areames_file), str(output_file))
+
+    print(f"[export-all-areames] Done! CSV files saved to {output_dir}")
 
 
 def _cmd_export_all_mngrp(args):
@@ -677,32 +723,36 @@ def _cmd_export_all(args):
     print("=" * 60)
 
     # Export all field files
-    print("\n[1/7] Exporting field files...")
+    print("\n[1/8] Exporting field files...")
     _cmd_export_all_field(args)
 
     # Export all battle files
-    print("\n[2/7] Exporting battle files...")
+    print("\n[2/8] Exporting battle files...")
     _cmd_export_all_battle(args)
 
     # Export all kernel files
-    print("\n[3/7] Exporting kernel files...")
+    print("\n[3/8] Exporting kernel files...")
     _cmd_export_all_kernel(args)
 
     # Export all namedic files
-    print("\n[4/7] Exporting namedic files...")
+    print("\n[4/8] Exporting namedic files...")
     _cmd_export_all_namedic(args)
 
     # Export all mngrp files (mngrphd.bin expected in same folder)
-    print("\n[5/7] Exporting mngrp files...")
+    print("\n[5/8] Exporting mngrp files...")
     _cmd_export_all_mngrp(args)
 
     # Export all exe files
-    print("\n[6/7] Exporting exe files...")
+    print("\n[6/8] Exporting exe files...")
     _cmd_export_all_exe(args)
 
     # Export all world files
-    print("\n[7/7] Exporting world files...")
+    print("\n[7/8] Exporting world files...")
     _cmd_export_all_world(args)
+
+    # Export all areames files
+    print("\n[8/8] Exporting areames files...")
+    _cmd_export_all_areames(args)
 
     print("\n" + "=" * 60)
     print(f"[export-all] Complete! All CSV files saved to {output_dir}")
@@ -738,7 +788,7 @@ class ShumiTranslatorCliTool(BaseCliTool):
         p_export = sub.add_parser("export-csv", help="Load a binary file and export its text to CSV")
         p_export.add_argument("--input", "-i", nargs="+", required=True, help="Input file(s).")
         p_export.add_argument("--output", "-o", required=True, help="Output CSV file path.")
-        p_export.add_argument("--type", "-t", choices=["kernel", "namedic", "mngrp", "exe", "dat", "remaster", "field", "world"],
+        p_export.add_argument("--type", "-t", choices=["kernel", "namedic", "areames", "mngrp", "exe", "dat", "remaster", "field", "world"],
                               help="File type. Auto-detected from filename if omitted.")
         p_export.add_argument("--mngrphd", help="Path to mngrphd.bin (required when --type=mngrp).")
         p_export.add_argument("--jp", action="store_true",
@@ -754,7 +804,7 @@ class ShumiTranslatorCliTool(BaseCliTool):
         p_import.add_argument("--csv", "-c", required=True, help="CSV file previously produced by export-csv.")
         p_import.add_argument("--output", "-o", help="Output file path (overwrites input if omitted).")
         p_import.add_argument("--output-dir", help="Output directory (exe, field, world, dat).")
-        p_import.add_argument("--type", "-t", choices=["kernel", "namedic", "mngrp", "exe", "dat", "remaster", "field", "world"],
+        p_import.add_argument("--type", "-t", choices=["kernel", "namedic", "areames", "mngrp", "exe", "dat", "remaster", "field", "world"],
                               help="File type. Auto-detected if omitted.")
         p_import.add_argument("--mngrphd", help="Path to mngrphd.bin (required when --type=mngrp).")
         p_import.add_argument("--jp", action="store_true",
@@ -787,6 +837,12 @@ class ShumiTranslatorCliTool(BaseCliTool):
         p_export_namedic.add_argument("--input-dir", "-i", required=True, help="Root directory containing lang subfolders (eng/, ger/, spa/, fre/, ita/).")
         p_export_namedic.add_argument("--output-dir", "-o", required=True, help="Directory where CSV files will be saved.")
         p_export_namedic.set_defaults(func=_cmd_export_all_namedic)
+
+        # export-all-areames
+        p_export_areames = sub.add_parser("export-all-areames", help="Export all areames.dc1 text (location names) from all languages")
+        p_export_areames.add_argument("--input-dir", "-i", required=True, help="Root directory containing lang subfolders (eng/, ger/, spa/, fre/, ita/).")
+        p_export_areames.add_argument("--output-dir", "-o", required=True, help="Directory where CSV files will be saved.")
+        p_export_areames.set_defaults(func=_cmd_export_all_areames)
 
         # export-all-mngrp
         p_export_mngrp = sub.add_parser("export-all-mngrp", help="Export all mngrp.bin text from all languages")

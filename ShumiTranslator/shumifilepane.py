@@ -11,6 +11,7 @@ import pathlib
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QLabel, QFileDialog
 
 from FF8GameData.gamedata import GameData, FileType, SectionType, RemasterCardType
+from FF8GameData.menu.areames import load_areames
 from FF8GameData.menu.mngrp.mngrpmanager import MngrpManager
 from FF8GameData.menu.mweponmsg import MweponMsg
 from FF8GameData.menu.mngrp.string.sectionstring import SectionString
@@ -43,6 +44,11 @@ _WARNINGS = {
         "One line only, cut at the bar's edge (about 50 characters); a colour code ends the text.<br/>"
         "mwepon.bin (open it too, Import > mwepon.bin) holds where each text starts: Save updates "
         "those offsets too (bytes 0-1 of each upgrade, nothing else; Junkshop keeps them as saved here)."),
+    FileType.AREAMES: (
+        "The location names: main menu, Save/Load screens, and where a rare card is in the Card menu. "
+        "The order is the location id.<br/>"
+        "Value between {} are place names kept in namedic.bin, or codes: {x0e3e} is \"Garden\" in the English files. "
+        "Pls don't remove bracket around.<br/>"),
     FileType.EXE: (
         "/!\\ Only compatible with FFNx (2000 and 2013 version)<br/>"
         "When saving, this tool produce<br/>"
@@ -107,6 +113,7 @@ class ShumiFilePane(QWidget):
         builder = {
             FileType.KERNEL: self._build_kernel,
             FileType.NAMEDIC: self._build_namedic,
+            FileType.AREAMES: self._build_areames,
             FileType.MNGRP: self._build_mngrp,
             FileType.MWEPON_MSG: self._build_mwepon_msg,
             FileType.EXE: self._build_exe,
@@ -170,6 +177,13 @@ class ShumiFilePane(QWidget):
         self.manager.load_file(self.file_loaded)
         self._begin_progress(1)
         self._add_section(SectionWidget(self.manager.get_text_section(), 2))  # only one section
+        self._add_scroll(outer)
+
+    def _build_areames(self, outer):
+        self.manager = load_areames(self.game_data, self.file_loaded)
+        self._begin_progress(1)
+        # Numbered from 0: a line's number is the location id
+        self._add_section(SectionWidget(self.manager.get_text_section(), 0))
         self._add_scroll(outer)
 
     def _build_mngrp(self, outer):
@@ -317,7 +331,7 @@ class ShumiFilePane(QWidget):
         if self.file_type == FileType.KERNEL:
             self.manager.save_file(self.file_loaded)
             return f"Data saved to file <b>{pathlib.Path(self.file_loaded).name}</b>"
-        if self.file_type == FileType.NAMEDIC:
+        if self.file_type in (FileType.NAMEDIC, FileType.AREAMES):
             self.manager.save_file(self.file_loaded)
             return f"Data saved to file <b>{pathlib.Path(self.file_loaded).name}</b>"
         if self.file_type == FileType.MNGRP:

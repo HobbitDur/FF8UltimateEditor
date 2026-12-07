@@ -496,6 +496,14 @@ def test_shumi_namedic_csv_roundtrip(tmp_path):
     _shumi_csv_stable([], [work], tmp_path)
 
 
+@pytest.mark.ff8data("extracted_files/menu/areames.dc1")
+def test_shumi_areames_csv_roundtrip(tmp_path):
+    work = tmp_path / "areames.dc1"
+    shutil.copy(EXTRACTED / "menu" / "areames.dc1", work)
+    _shumi_csv_stable([], [work], tmp_path)
+    assert work.read_bytes() == (EXTRACTED / "menu" / "areames.dc1").read_bytes()
+
+
 @pytest.mark.ff8data("extracted_files/menu/mngrp.bin", "extracted_files/menu/mngrphd.bin")
 def test_shumi_mngrp_csv_roundtrip(tmp_path):
     work = tmp_path / "mngrp.bin"

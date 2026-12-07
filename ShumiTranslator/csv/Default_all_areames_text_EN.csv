@@ -1,0 +1,252 @@
+Section data name|Section Widget id|Text Sub id|Text
+Location names|0|0|???
+Location names|0|1|{Balamb}- Alcauld Plains
+Location names|0|2|{Balamb}- Gaulg Mountains
+Location names|0|3|{Balamb}- Rinaul Coast
+Location names|0|4|{Balamb}- Raha Cape
+Location names|0|5|{Timber}- Roshfall Forest
+Location names|0|6|{Timber}- Mandy Beach
+Location names|0|7|{Timber}- Obel Lake
+Location names|0|8|{Timber}- Lanker Plains
+Location names|0|9|{Timber}- Nanchucket Island
+Location names|0|10|{Timber}- Yaulny Canyon
+Location names|0|11|{Dollet}- Hasberry Plains
+Location names|0|12|{Dollet}- Holy Glory Cape
+Location names|0|13|{Dollet}- Long Horn Island
+Location names|0|14|{Dollet}- Malgo Peninsula
+Location names|0|15|{Galbadia}- Monterosa Plateau
+Location names|0|16|{Galbadia}- Lallapalooza Canyon
+Location names|0|17|{Timber}- Shenand Hill
+Location names|0|18|{Galbadia}- Gotland Peninsula
+Location names|0|19|Island Closest to Hell
+Location names|0|20|Great Plains of {Galbadia}
+Location names|0|21|{Galbadia}- Wilburn Hill
+Location names|0|22|{Galbadia}- Rem Archipelago
+Location names|0|23|{Galbadia}- Dingo Desert
+Location names|0|24|Winhill- Winhill Bluffs
+Location names|0|25|Winhill- Humphrey Archipelago
+Location names|0|26|{Trabia}- Winter Island
+Location names|0|27|{Trabia}- Sorbald Snowfield
+Location names|0|28|{Trabia}- Eldbeak Peninsula
+Location names|0|29|               
+Location names|0|30|{Trabia}- Hawkwind Plains
+Location names|0|31|{Trabia}- Albatross Archipelago
+Location names|0|32|{Trabia}- Bika Snowfield
+Location names|0|33|{Trabia}- Thor Peninsula
+Location names|0|34|               
+Location names|0|35|{Trabia}- Heath Peninsula
+Location names|0|36|{Trabia}- {Trabia} Crater
+Location names|0|37|{Trabia}- Vienne Mountains
+Location names|0|38|{Esthar}- Mordred Plains
+Location names|0|39|{Esthar}- Nortes Mountains
+Location names|0|40|{Esthar}- Fulcura Archipelago
+Location names|0|41|{Esthar}- Grandidi Forest
+Location names|0|42|{Esthar}- Millefeuille Archipelago
+Location names|0|43|Great Plains of {Esthar}
+Location names|0|44|{Esthar} City
+Location names|0|45|{Esthar}- Great Salt Lake
+Location names|0|46|{Esthar}- West Coast
+Location names|0|47|{Esthar}- Sollet Mountains
+Location names|0|48|{Esthar}- Abadan Plains
+Location names|0|49|{Esthar}- Minde Island
+Location names|0|50|{Esthar}- Kashkabald Desert
+Location names|0|51|Island Closest to Heaven
+Location names|0|52|{Esthar}- Talle Mountains
+Location names|0|53|{Esthar}- Shalmal Peninsula
+Location names|0|54|{Centra}- Lolestern Plains
+Location names|0|55|{Centra}- Almaj Mountains
+Location names|0|56|{Centra}- Lenown Plains
+Location names|0|57|{Centra}- Cape of Good Hope
+Location names|0|58|{Centra}- Yorn Mountains
+Location names|0|59|{Esthar}- Cactuar Island
+Location names|0|60|{Centra}- Serengetti Plains
+Location names|0|61|{Centra}- Nectar Peninsula
+Location names|0|62|{Centra}- {Centra} Crater
+Location names|0|63|{Centra}- Poccarahi Island
+Location names|0|64|B-{x0e3e}- Library
+Location names|0|65|B-{x0e3e}- Front Gate
+Location names|0|66|B-{x0e3e}- Classroom
+Location names|0|67|B-{x0e3e}- Cafeteria
+Location names|0|68|B-{x0e3e}- MD Level
+Location names|0|69|B-{x0e3e}- 2F Hallway
+Location names|0|70|B-{x0e3e}- Hall
+Location names|0|71|B-{x0e3e}- Infirmary
+Location names|0|72|B-{x0e3e}- Dormitory Double
+Location names|0|73|B-{x0e3e}- Dormitory Single
+Location names|0|74|B-{x0e3e}- Headmaster's Office
+Location names|0|75|B-{x0e3e}- Parking Lot
+Location names|0|76|B-{x0e3e}- Ballroom
+Location names|0|77|B-{x0e3e}- Quad
+Location names|0|78|B-{x0e3e}- Training Center
+Location names|0|79|B-{x0e3e}- Secret Area
+Location names|0|80|B-{x0e3e}- Hallway
+Location names|0|81|B-{x0e3e}- Master Room
+Location names|0|82|B-{x0e3e}- Deck
+Location names|0|83|{Balamb}- The Dincht's
+Location names|0|84|{Balamb} Hotel
+Location names|0|85|{Balamb}- Town Square
+Location names|0|86|{Balamb}- Station Yard
+Location names|0|87|{Balamb} Harbor
+Location names|0|88|{Balamb}- Residence
+Location names|0|89|Train
+Location names|0|90|Car
+Location names|0|91|Inside Ship
+Location names|0|92|Fire Cavern
+Location names|0|93|{Dollet}- Town Square
+Location names|0|94|{Dollet}- Lapin Beach
+Location names|0|95|{Dollet} Harbor
+Location names|0|96|{Dollet} Pub
+Location names|0|97|{Dollet} Hotel
+Location names|0|98|{Dollet}- Residence
+Location names|0|99|{Dollet}- Comm Tower
+Location names|0|100|{Dollet}- Mountain Hideout
+Location names|0|101|{Timber}- City Square
+Location names|0|102|{Timber} TV Station
+Location names|0|103|{Timber}- Forest Owls' Base
+Location names|0|104|{Timber} Pub
+Location names|0|105|{Timber} Hotel
+Location names|0|106|{Timber}- Train
+Location names|0|107|{Timber}- Residence
+Location names|0|108|{Timber}- TV Screen
+Location names|0|109|{Timber}- Editorial Department
+Location names|0|110|{Timber} Forest
+Location names|0|111|{Galbadia} {x0e3e}- Front Gate
+Location names|0|112|G-{x0e3e}- Station
+Location names|0|113|G-{x0e3e}- Hall
+Location names|0|114|G-{x0e3e}- Hallway
+Location names|0|115|G-{x0e3e}- Reception Room
+Location names|0|116|G-{x0e3e}- Classroom
+Location names|0|117|G-{x0e3e}- Clubroom
+Location names|0|118|G-{x0e3e}- Dormitory
+Location names|0|119|G-{x0e3e}- Elevator Hall
+Location names|0|120|G-{x0e3e}- Master Room
+Location names|0|121|G-{x0e3e}- Auditorium
+Location names|0|122|G-{x0e3e}- Athletic Track
+Location names|0|123|G-{x0e3e}- Stand
+Location names|0|124|G-{x0e3e}- Back Entrance
+Location names|0|125|G-{x0e3e}- Gymnasium
+Location names|0|126|{x0e3f}- Presidential Residence
+Location names|0|127|{Deling City}- Caraway's Mansion
+Location names|0|128|{Deling City}- Station Yard
+Location names|0|129|{Deling City}- City Square
+Location names|0|130|{Deling City}- Hotel
+Location names|0|131|{Deling City}- Club
+Location names|0|132|{Deling City}- Gateway
+Location names|0|133|{Deling City}- Parade
+Location names|0|134|{Deling City}- Sewer
+Location names|0|135|{Galbadia} D-District Prison
+Location names|0|136|Desert
+Location names|0|137|{Galbadia} Missile Base
+Location names|0|138|Winhill Village
+Location names|0|139|Winhill Pub
+Location names|0|140|Winhill- Vacant House
+Location names|0|141|Winhill- Mansion
+Location names|0|142|Winhill- Residence
+Location names|0|143|Winhill- Hotel
+Location names|0|144|Winhill- Car
+Location names|0|145|Tomb of the Unknown King
+Location names|0|146|{Horizon}
+Location names|0|147|FH- Residential Area
+Location names|0|148|FH- Sun Panel
+Location names|0|149|FH- Mayor's Residence
+Location names|0|150|FH- Factory
+Location names|0|151|FH- Festival Grounds
+Location names|0|152|FH- Hotel
+Location names|0|153|FH- Residence
+Location names|0|154|FH- Station Yard
+Location names|0|155|Horizon Bridge
+Location names|0|156|Seaside Station
+Location names|0|157|Great Salt Lake
+Location names|0|158|Mystery Building
+Location names|0|159|{Esthar}- City
+Location names|0|160|{Esthar}- Odine's Laboratory
+Location names|0|161|{Esthar}- Airstation
+Location names|0|162|Lunatic Pandora Approaching
+Location names|0|163|{Esthar}- Presidential Palace
+Location names|0|164|Presidential Palace- Hall
+Location names|0|165|Presidential Palace- Hallway
+Location names|0|166|Presidential Palace- Office
+Location names|0|167|Dr. Odine's Laboratory- Lobby
+Location names|0|168|Dr. Odine's Laboratory- Lab
+Location names|0|169|Deleted
+Location names|0|170|{Lunar Gate}
+Location names|0|171|{Lunar Gate}- Concourse
+Location names|0|172|{Lunar Gate}- Deep Freeze
+Location names|0|173|{Esthar} Sorceress Memorial
+Location names|0|174|Sorceress Memorial- Entrance
+Location names|0|175|Sorceress Memorial- Pod
+Location names|0|176|Sorceress Memorial- Ctrl Room
+Location names|0|177|Tears' Point
+Location names|0|178|Lunatic Pandora Laboratory
+Location names|0|179|Emergency Landing Zone
+Location names|0|180|Spaceship Landing Zone
+Location names|0|181|Lunatic Pandora
+Location names|0|182|{Centra}- Excavation Site
+Location names|0|183|Edea's House
+Location names|0|184|Edea's House- Playroom
+Location names|0|185|Edea's House- Bedroom
+Location names|0|186|Edea's House- Backyard
+Location names|0|187|Edea's House- Oceanside
+Location names|0|188|Edea's House- Flower Field
+Location names|0|189|{Centra} Ruins
+Location names|0|190|{Trabia} {x0e3e}- Front Gate
+Location names|0|191|T-{x0e3e}- Cemetery
+Location names|0|192|T-{x0e3e}- Garage
+Location names|0|193|T-{x0e3e}- Festival Stage
+Location names|0|194|T-{x0e3e}- Classroom
+Location names|0|195|T-{x0e3e}- Athletic Ground
+Location names|0|196|Mystery Dome
+Location names|0|197|{Shumi Village}- Desert Village
+Location names|0|198|{Shumi Village}- Elevator
+Location names|0|199|{Shumi Village}- Village
+Location names|0|200|{Shumi Village}- Residence
+Location names|0|201|{Shumi Village}- Residence
+Location names|0|202|{Shumi Village}- Residence
+Location names|0|203|{Shumi Village}- Hotel
+Location names|0|204|{Trabia} Canyon
+Location names|0|205|White SeeD Ship
+Location names|0|206|White SeeD Ship
+Location names|0|207|White SeeD Ship- Cabin
+Location names|0|208|Ragnarok- Cockpit
+Location names|0|209|Ragnarok- Passenger Seat
+Location names|0|210|Ragnarok- Aisle
+Location names|0|211|Ragnarok- Hangar
+Location names|0|212|Ragnarok- Entrance
+Location names|0|213|Ragnarok- Air Room
+Location names|0|214|Ragnarok- Space Hatch
+Location names|0|215|Deep Sea Research Center
+Location names|0|216|Deep Sea Research Center- Lb
+Location names|0|217|Deep Sea Research Center- Lv
+Location names|0|218|Deep Sea Deposit
+Location names|0|219|{Lunar Base}- Control Room
+Location names|0|220|{Lunar Base}- Medical Room
+Location names|0|221|{Lunar Base}- Pod
+Location names|0|222|{Lunar Base}- Dock
+Location names|0|223|{Lunar Base}- Passageway
+Location names|0|224|{Lunar Base}- Locker
+Location names|0|225|{Lunar Base}- Residential Zone
+Location names|0|226|Outer Space
+Location names|0|227|Chocobo Forest
+Location names|0|228|Wilderness
+Location names|0|229|{Ultimecia Castle}- Hall
+Location names|0|230|{Ultimecia Castle}- Grand Hall
+Location names|0|231|{Ultimecia Castle}- Terrace
+Location names|0|232|{Ultimecia Castle}- Wine Cellar
+Location names|0|233|{Ultimecia Castle}- Passageway
+Location names|0|234|{Ultimecia Castle}- Elevator Hall
+Location names|0|235|{Ultimecia Castle}- Stairway Hall
+Location names|0|236|{Ultimecia Castle}- Treasure Rm
+Location names|0|237|{Ultimecia Castle}- Storage Room
+Location names|0|238|{Ultimecia Castle}- Art Gallery
+Location names|0|239|{Ultimecia Castle}- Flood Gate
+Location names|0|240|{Ultimecia Castle}- Armory
+Location names|0|241|{Ultimecia Castle}- Prison Cell
+Location names|0|242|{Ultimecia Castle}- Waterway
+Location names|0|243|{Ultimecia Castle}- Courtyard
+Location names|0|244|{Ultimecia Castle}- Chapel
+Location names|0|245|{Ultimecia Castle}- Clock Tower
+Location names|0|246|{Ultimecia Castle}- Master Room
+Location names|0|247|???
+Location names|0|248|{Ultimecia Castle}
+Location names|0|249|Commencement Room
+Location names|0|250|Queen

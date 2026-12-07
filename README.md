@@ -40,7 +40,7 @@ All-in-one editor for monster and summon battle files, organized as tabs sharing
 <img src="Resources/screenshots/ifrit_ai.png" width="800">
 
 ### ShumiTranslator — text editor (all in-game text)
-Edits every text string in the game (dialogue, menus, items, names…), with CSV export/import for
+Edits every text string in the game (dialogue, menus, items, names, locations…), with CSV export/import for
 bulk translation work.
 
 <img src="Resources/screenshots/shumitranslator.png" width="800">
@@ -293,7 +293,7 @@ reference data load it automatically from `FF8GameData/`.
 
 | Tool | Edits | Commands |
 | --- | --- | --- |
-| `shumi-translator` | all in-game text (`kernel.bin`, `mngrp.bin`, `namedic.bin`, field/world/battle, exe) | `export-csv`, `import-csv`, `export-all`, `export-all-{field,battle,kernel,namedic,mngrp,exe,world}`, `compress`, `uncompress` |
+| `shumi-translator` | all in-game text (`kernel.bin`, `mngrp.bin`, `namedic.bin`, `areames.dc1` location names, field/world/battle, exe) | `export-csv`, `import-csv`, `export-all`, `export-all-{field,battle,kernel,namedic,areames,mngrp,exe,world}`, `compress`, `uncompress` |
 | `ifrit` | monster/summon `c0m*.dat` (stats, model, animation seq) | `export-xlsx`, `import-xlsx`, `export-gltf`, `import-gltf`, `export-seq-xml`, `import-seq-xml`, `export-sections`, `apply-sections` |
 | `ifrit-ai` | monster AI scripts in `c0m*.dat` | `export-md`, `compile-md` |
 | `solomon-ring` | `kernel.bin` (all data sections, field-level) | `list-sections`, `list-fields`, `get`, `set`, `export-csv`, `import-csv` |
