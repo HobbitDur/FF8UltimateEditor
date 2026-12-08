@@ -26,10 +26,11 @@ What the mesh rebuild recovers vs. loses
 ----------------------------------------
 Recovered: vertex positions (exact, via the skin's inverse-bind matrices),
 per-vertex bone assignment (JOINTS_0), UVs, the texture id = CLUT word (from the
-``ff8_texture_<id>`` material name), and face connectivity.
+``ff8_texture_<id>`` material name), the TPage word (``tex_id_2``, see
+``_tpage_by_clut``), and face connectivity.
 
 Lost (inherent to the glTF export): quads become triangle pairs; per-corner
-vertices are merged back by (bone, position); ``tex_id_2`` (TPage); per-face depth bias; hidden/colored faces (the
+vertices are merged back by (bone, position); per-face depth bias; hidden/colored faces (the
 exporter never writes them). A saved model therefore renders correctly in the
 viewer but is not byte-identical to the original section 2.
 """
@@ -45,6 +46,11 @@ _MATERIAL_NAME_RE = re.compile(r"ff8_texture_(\d+)")
 _VERTEX_SCALE = 2048.0            # Vertex.SCALE == 1/2048
 _UV_SCALE = 128.0                 # UV.get_u_norm() == (_u & 0xFF) / 128
 _MAX_OBJECT_VERTICES = 0x1000     # 12-bit face indices
+
+# Battle models: texture N has its palette on VRAM row 224 + N, and two textures share a page
+_FIRST_CLUT_ROW = 224
+_LAST_CLUT_ROW = 235              # page 0xAF, the last of the VRAM row
+_FIRST_TPAGE = 0xAA               # VRAM x = 640, 8bpp, additive blending
 
 
 class GltfImportError(Exception):
@@ -69,8 +75,9 @@ class GltfImporter:
         subsequent ``write_data_to_file`` writes the imported mesh. Everything
         else (skeleton, animations, textures, stats, AI, ...) is preserved.
         """
-        original_end = enemy.geometry_data.end if enemy.geometry_data else 0
-        geometry = self.import_geometry(glb_path, original_end=original_end)
+        original = enemy.geometry_data
+        geometry = self.import_geometry(glb_path, original_end=original.end if original else 0,
+                                        original_geometry=original)
         enemy.geometry_data = geometry
         # Section 2 is written from section_raw_data on save (it is not
         # re-serialized from geometry_data), so refresh it here. Field models have no sections.
@@ -78,12 +85,16 @@ class GltfImporter:
             enemy.section_raw_data[2] = geometry.get_byte()
         return self.stats
 
-    def import_geometry(self, glb_path: str, original_end: int = None) -> GeometrySection:
+    def import_geometry(self, glb_path: str, original_end: int = None,
+                        original_geometry: GeometrySection = None) -> GeometrySection:
         """Read ``glb_path`` and return a rebuilt :class:`GeometrySection`.
 
         ``original_end`` is written verbatim into the section trailer (its exact
         meaning is unknown; preserving the source value keeps the file valid).
+        ``original_geometry`` is the mesh being replaced: the glb has no TPage word,
+        so each face takes the one the original uses with the same CLUT.
         """
+        tpage_by_clut = self._tpage_by_clut(original_geometry)
         gltf, binary = read_glb(glb_path)
         ibms = self._read_inverse_bind_matrices(gltf, binary)
         corner_bone, corner_pos, corner_uv, triangles = self._collect_corners(
@@ -149,7 +160,7 @@ class GltfImporter:
             tri.vtb = self._make_uv(uv1)   # A
             tri.vtc = self._make_uv(uv2)   # B
             tri.tex_id_1 = tex_id & 0xFFFF  # the CLUT word
-            tri.tex_id_2 = 0                # visible (TPage lost)
+            tri.tex_id_2 = tpage_by_clut.get(tri.tex_id_1) or self._default_tpage(tri.tex_id_1)
             obj.triangles.append(tri)
         obj.nb_triangle = len(obj.triangles)
         obj.nb_quad = obj.nb_colored_triangle = obj.nb_colored_quad = 0
@@ -167,6 +178,27 @@ class GltfImporter:
             "textures": len({t[6] for t in triangles}),
         }
         return geometry
+
+    @staticmethod
+    def _tpage_by_clut(geometry) -> dict:
+        """{CLUT word: TPage word} of the visible faces of ``geometry``. Every vanilla battle
+        model uses a single TPage per CLUT. Hidden faces are left out: their TPage carries the
+        0xFE00 hide bits, which would make the imported faces invisible."""
+        if not geometry:
+            return {}
+        return {face.tex_id_1: face.tex_id_2
+                for obj in geometry.object_data
+                for face in (*obj.triangles, *obj.quads) if not face.is_hidden()}
+
+    @staticmethod
+    def _default_tpage(clut: int) -> int:
+        """TPage for a CLUT the original does not use, or uses with TPage 0 (a file saved by an
+        older import, which wrote 0 everywhere; the game then samples the wrong VRAM page).
+        0 for a CLUT that is not a battle model's (field models have no TPage)."""
+        row = clut >> 6
+        if not _FIRST_CLUT_ROW <= row <= _LAST_CLUT_ROW:
+            return 0
+        return _FIRST_TPAGE + (row - _FIRST_CLUT_ROW) // 2
 
     # ------------------------------------------------------------------
     # glb parsing

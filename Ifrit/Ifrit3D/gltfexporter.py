@@ -257,17 +257,18 @@ class GltfExporter:
                    if texture.texture_image is not None]
 
         if not pixmaps:
-            # No texture extracted: single flat material, same color as the viewer.
+            # No texture extracted: flat materials, same color as the viewer. Still one per
+            # texture id: the importer reads the id back from the material name.
             gltf["materials"] = [{
-                "name": "ff8_flat",
+                "name": f"ff8_texture_{tex_id}",
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [0.45, 0.65, 0.95, 1.0],
                     "metallicFactor": 0.0,
                     "roughnessFactor": 1.0,
                 },
                 "doubleSided": True,
-            }]
-            return {tex_id: 0 for tex_id in used_tex_ids}
+            } for tex_id in used_tex_ids]
+            return {tex_id: rank for rank, tex_id in enumerate(used_tex_ids)}
 
         # Pixel-art look: nearest filtering and repeat wrapping, like the viewer.
         gltf["samplers"] = [{
