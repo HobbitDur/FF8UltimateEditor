@@ -3012,8 +3012,10 @@ namespace fxprog
 		UseModule();
 		return ff8fx::held_bonescales(p->module, out, max);
 	}
-	// the original a node's function stands for: a program task's code, a port's original (own::note), the original
-	// an act-engine port's thunk runs (act::PortFn: Curaga's actor system), else itself
+	// the original a node's function stands for: a program task's code, the port's root for a port program's director
+	// (it runs that root; a cinematic's root draws everything, so one the gate did not recognise was kept as drawn under
+	// its own held redraw: Cronos's Bio drawn twice on every held frame), a port's original (own::note), the original an
+	// act-engine port's thunk runs (act::PortFn: Curaga's actor system), else itself
 	inline uint32_t HeldOrigOf(uint32_t fn)
 	{
 		static std::unordered_map<uint32_t, uint32_t> origs;
@@ -3025,7 +3027,10 @@ namespace fxprog
 			for (int k = 0; k < ff8fx::own::g_count; k++) origs[(uint32_t)ff8fx::own::g_port[k]] = ff8fx::own::g_orig[k];
 		}
 		if (g_program)
+		{
 			if (const uint32_t o = ProgramOrigOf(fn)) return o;
+			if (g_program->director == PORT && fn == ProgramTaskOf(g_program->port_root)) return g_program->port_root;
+		}
 		const auto it = origs.find(fn);
 		if (it != origs.end()) return it->second;
 #ifdef FXPROG_ACTORS
