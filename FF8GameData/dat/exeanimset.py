@@ -82,11 +82,17 @@ EFFECT_NAMES = {
     262: ("Kiros", "Blood Pain"), 263: ("Ward", "Massive Anchor"),
 }
 
-# Bone counts of the boss sets (index >= 1 of a Renzokuken pack): the highest count the set decodes
-# against, which is the model's (159 = c0m092 X-ATM092, 55 bones; 161 = c0m091 Elnoyle, 54).
+# The model each boss set (index >= 1 of a Renzokuken pack) plays on, and its bone count. The set itself
+# does not say it, and a lower count decodes without an error but to a wrong pose: only the model's
+# reads every animation to its last byte.
+TARGET_MODELS = {
+    (159, 1): "c0m092", (161, 1): "c0m091", (334, 1): "c0m067", (335, 1): "c0m077", (336, 1): "c0m090",
+    (337, 1): "c0m117", (339, 1): "c0m112", (339, 2): "c0m113", (340, 1): "c0m126", (341, 1): "c0m084",
+    (342, 1): "c0m124", (343, 1): "c0m122",
+}
 TARGET_BONES = {
     (159, 1): 55, (161, 1): 54, (334, 1): 44, (335, 1): 50, (336, 1): 64, (337, 1): 38, (339, 1): 56,
-    (339, 2): 9, (340, 1): 45, (341, 1): 11, (342, 1): 39, (343, 1): 38,
+    (339, 2): 9, (340, 1): 71, (341, 1): 11, (342, 1): 71, (343, 1): 70,
 }
 
 # Animations of a set that do not use the model's skeleton: Massive Anchor (263) carries, after

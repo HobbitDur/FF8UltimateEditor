@@ -42,6 +42,17 @@ def test_table_names_every_set_once():
     assert ea.anim_set_info(161, 1).character == ea.TARGET_MODEL
 
 
+@pytest.mark.ff8data("extracted_files/battle/c0m126.dat")
+def test_boss_sets_use_their_model_bone_count():
+    """Ultimecia, Griever and both together were converted on 45, 38 and 39 bones instead of 71, 70 and
+    71: at 30 fps they vanished during the Renzokuken."""
+    assert set(ea.TARGET_MODELS) == {(info.effect_id, info.index) for info in ea.ANIM_SETS if info.index}
+    for key, model in ea.TARGET_MODELS.items():
+        data = (ROOT / "extracted_files/battle" / f"{model}.dat").read_bytes()
+        skeleton = struct.unpack_from("<I", data, 4)[0]
+        assert ea.TARGET_BONES[key] == data[skeleton], (key, model)
+
+
 @pytest.mark.ff8data(EXE)
 def test_every_set_is_found_and_round_trips(exe, anim_sets):
     located = ea.locate_anim_sets(exe)
