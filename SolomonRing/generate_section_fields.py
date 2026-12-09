@@ -283,6 +283,10 @@ sec(4, 1, ["Name"], [("Data", [
     ("status_1", 2, "status_1", "Status 1"),
     ("status_2", 4, "status_2", "Status 2"),
 ])], sub_size=20)
+# Enemy attacks may grow with FFNx's AddMoreEnemyAttack patch: a monster's ability list
+# stores the attack id on 16 bits, and the loader takes up to 0x8000 attacks.
+sections["4"]["growable"] = True
+sections["4"]["max_count"] = 0x8000
 
 # 5: Weapons -----------------------------------------------------------------
 sec(5, 1, ["Name"], [("Data", [

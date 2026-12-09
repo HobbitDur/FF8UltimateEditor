@@ -138,6 +138,16 @@ FFNx's AddMoreItems lets a mod add items 199-255 and gives the player 255 invent
 - **Hyne** shows 255 slots as soon as the kernel.bin it has open adds items, as FFNx does, and writes
   the block once one of slots 199-255 holds an item.
 
+### Adding enemy attacks (FFNx AddMoreEnemyAttack)
+FFNx's AddMoreEnemyAttack lets a mod add enemy attacks past the original 384 (ids 384-32767).
+- **SolomonRing**: on *Enemy Attacks*, **+ Add entry** appends the next id as a copy of the selected
+  attack; rename it and edit its data there. Only added attacks can be removed (the next ones move
+  down an id).
+- **Ifrit**: open the mod's `kernel.bin` as a complementary file, and the new attacks are offered in
+  a monster's ability lists (type *Monster attack*) and in its AI.
+- A *Hit count / name flag* without bit `0x80` shows no name, and a *Camera* of `0xFF` plays no
+  opening shot: an enemy attack can be fully silent, which a monster's Magic cannot.
+
 ### Adding a magazine
 A magazine is an item of type *Magazine* whose two parameters are its first and last page in
 `mmag.bin`; reading a page unlocks what it names (a weapon remodel, a Zell Duel move, an Angelo move).

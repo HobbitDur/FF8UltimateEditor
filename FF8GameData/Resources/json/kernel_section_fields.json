@@ -2551,7 +2551,9 @@
    "Tornado",
    "Unnamed (382)",
    "Unnamed (383)"
-  ]
+  ],
+  "growable": true,
+  "max_count": 32768
  },
  "5": {
   "section_id": 5,

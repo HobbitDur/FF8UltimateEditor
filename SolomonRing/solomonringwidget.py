@@ -633,6 +633,7 @@ class SolomonRingWidget(QWidget):
 
     BATTLE_COMMAND_SECTION = 1
     COMMAND_DATA_SECTION = 11
+    ENEMY_ATTACK_SECTION = 4
     COMMAND_ABILITY_SECTION = 13
     VANILLA_COMMAND_COUNT = 39
     NO_COMMAND_DATA = 0xFF
@@ -649,6 +650,12 @@ class SolomonRingWidget(QWidget):
         COMMAND_DATA_SECTION:
             "Up to 255 entries: a battle command stores which one it uses in a byte where\n"
             "0xFF means \"none\".",
+        ENEMY_ATTACK_SECTION:
+            "FFNx's AddMoreEnemyAttack takes up to 32768 enemy attacks; the game alone stops at\n"
+            "the original 384. A new attack copies the selected one. Give it to a monster in\n"
+            "Ifrit (ability type \"Monster attack\", this id), with this kernel.bin opened there\n"
+            "so the new attack is listed. Only added attacks can be removed: removing one moves\n"
+            "every attack after it down an id.",
         itemids.BATTLE_ITEM_SECTION:
             "FFNx's AddMoreItems gives battle use to items 199-254 (255 is the engine's\n"
             "\"no item\" result of a random item pick). Every added item has a record here,\n"
@@ -1182,8 +1189,8 @@ class SolomonRingWidget(QWidget):
         new_index = insert_index if pooled else len(section.get_subsection_list()) - 1
         if section_id == self.BATTLE_COMMAND_SECTION:
             self._init_new_battle_command(new_index, selected)
-        elif section_id == self.COMMAND_DATA_SECTION and selected is not None:
-            # A new effect starts as a copy of the selected one.
+        elif section_id in (self.COMMAND_DATA_SECTION, self.ENEMY_ATTACK_SECTION) and selected is not None:
+            # A new effect or enemy attack starts as a copy of the selected one (its name aside).
             subsections = section.get_subsection_list()
             subsections[new_index].get_data_list()[-1].get_data_hex()[:] = subsections[selected].get_data_list()[-1].get_data_hex()
         if text_section is not None:
