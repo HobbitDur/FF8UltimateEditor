@@ -5,6 +5,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QPushButton, QFileDialog, QMessageBox, QApplication
 
 from FF8GameData.fs.delingclimanager import DelingCliManager
+from SmallWidget.delingclimissingdialog import DelingCliMissingDialog
 
 
 class _ExtractWorker(QThread):
@@ -36,6 +37,7 @@ class FsExtractWidget(QPushButton):
         QPushButton.__init__(self)
         self._deling_manager = DelingCliManager(os.path.join(game_data_folder, "fs", "DelingCli"))
         self._worker = None
+        self._resource_path = icon_path
 
         self.setIcon(QIcon(os.path.join(icon_path, "extract_fs.svg")))
         self.setIconSize(QSize(30, 30))
@@ -45,12 +47,7 @@ class FsExtractWidget(QPushButton):
 
     def _on_click(self):
         if not self._deling_manager.is_installed():
-            QMessageBox.warning(
-                self, "deling-cli missing",
-                "Extracting a .fs archive needs deling-cli, which is not installed:\n"
-                f"{self._deling_manager.cli_path()}\n\n"
-                "Update the Deling tool to get it: tick the checkbox above Deling's button, "
-                "then click Tool update.")
+            DelingCliMissingDialog(self, self._deling_manager.cli_path(), self._resource_path).exec()
             return
         fs_path, _ = QFileDialog.getOpenFileName(
             self, "Select a .fs archive to extract", "", "FS archives (*.fs);;All files (*)")

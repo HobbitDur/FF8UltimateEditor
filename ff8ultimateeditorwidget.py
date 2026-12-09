@@ -44,6 +44,7 @@ from Hyne.hynewidget import HyneWidget
 from ShumiTranslator.shumitranslator import ShumiTranslator
 from SmallWidget.externaltoolwidget import ExternalToolWidget
 from SmallWidget.fsextractwidget import FsExtractWidget
+from SmallWidget.zzzextractwidget import ZzzExtractWidget
 from TonberryShop.tonberryshop import TonberryShop
 from ToolUpdate.toolupdatewidget import ToolUpdateWidget
 from Zone.zonetabswidget import ZoneTabsWidget
@@ -193,11 +194,13 @@ class FF8UltimateEditorWidget(QWidget):
         # Shared action available to every tool: extract a .fs archive recursively. It is file
         # management too, so it sits with the Import/Save buttons rather than the selector.
         self._fs_extract_button = FsExtractWidget(resources_path, game_data_path)
+        # Its neighbour opens the Remaster's .zzz archives, out of which the .fs archives come.
+        self._zzz_extract_button = ZzzExtractWidget(resources_path)
         # The opened files are shown in a collapsible inline panel (not a pop-up any more).
         self._opened_files_panel = OpenedFilesPanel(self.file_registry)
 
         # Left column: the "Hobbit tools" selector on top; under it the shared file-management
-        # buttons (Import / Import complementary / Save + .fs extract); under those the
+        # buttons (Import / Import complementary / Save + .fs and .zzz extract); under those the
         # collapsible list of everything currently open.
         self._program_option_selector_row = QHBoxLayout()
         self._program_option_selector_row.addWidget(self._tool_menu_bar)
@@ -208,6 +211,7 @@ class FF8UltimateEditorWidget(QWidget):
         # front of this row then, before the .fs extract button.
         self._file_buttons_row = QHBoxLayout()
         self._file_buttons_row.addWidget(self._fs_extract_button)
+        self._file_buttons_row.addWidget(self._zzz_extract_button)
         self._file_buttons_row.addStretch(1)
 
         self._program_option_layout = QVBoxLayout()

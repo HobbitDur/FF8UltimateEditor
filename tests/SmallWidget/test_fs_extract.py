@@ -1,5 +1,5 @@
-"""Header's Extract .fs button: without deling-cli it says to update the Deling tool instead of
-opening the file pickers, and a failed extraction reports itself without taking the editor down."""
+"""Header's Extract .fs button: without deling-cli it says, with a picture, to update the Deling tool
+instead of opening the file pickers, and a failed extraction reports itself without taking the editor down."""
 import sys
 from types import SimpleNamespace
 
@@ -16,12 +16,17 @@ def _button(tmp_path):
 
 def test_missing_deling_cli_asks_to_update_deling(tmp_path, monkeypatch):
     shown = []
-    monkeypatch.setattr(fsextract.QMessageBox, "warning", lambda _parent, title, text: shown.append((title, text)))
+    monkeypatch.setattr(fsextract.DelingCliMissingDialog, "exec", lambda dialog: shown.append(dialog) or 0)
     monkeypatch.setattr(fsextract.QFileDialog, "getOpenFileName",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("no file picker without deling-cli")))
     button = _button(tmp_path)
     button.click()
-    assert len(shown) == 1 and "Tool update" in shown[0][1] and "Deling" in shown[0][1]
+    assert len(shown) == 1
+    text = shown[0].text_label.text()
+    assert "Tool update" in text and "Deling" in text and "deling-cli" in text
+    # the picture of the header marking Deling's checkbox and Tool update is shown with it
+    picture = shown[0].picture_label.pixmap()
+    assert picture is not None and not picture.isNull()
     assert button.isEnabled()
 
 
