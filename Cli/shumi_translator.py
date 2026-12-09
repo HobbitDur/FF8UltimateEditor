@@ -734,7 +734,9 @@ def _cmd_compress(args):
                 for x in gd.kernel_data_json["sections"]
                 if x["id"] == section.id
             ][0]
-            section.compress_str(compressibility)
+            # Each text is compressed, as the GUI's Compress button does (the section has no compress_str)
+            for text in section.get_text_list():
+                text.compress_str(compressibility)
 
     out = args.output or args.input
     mgr.save_file(out)
@@ -753,7 +755,8 @@ def _cmd_uncompress(args):
 
     for section in mgr.section_list:
         if section.type == SectionType.FF8_TEXT:
-            section.uncompress_str()
+            for text in section.get_text_list():
+                text.uncompress_str()
 
     out = args.output or args.input
     mgr.save_file(out)
