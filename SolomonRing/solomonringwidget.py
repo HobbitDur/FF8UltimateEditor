@@ -1214,6 +1214,9 @@ class SolomonRingWidget(QWidget):
         if section_id in (itemids.BATTLE_ITEM_SECTION, itemids.NON_BATTLE_ITEM_SECTION):
             self._refresh_entry_budgets()
             self._refresh_item_names()
+        if section_id == self.ENEMY_ATTACK_SECTION:
+            self._refresh_entry_budgets()
+        self._mark_edited()
 
     def _remove_growable_entry(self, section_id):
         """Delete the selected entry of a "growable" data section together with its linked
@@ -1321,6 +1324,9 @@ class SolomonRingWidget(QWidget):
             self._refresh_entry_budgets()
             self._refresh_item_names()
             self._refresh_battle_use_button()
+        if section_id == self.ENEMY_ATTACK_SECTION:
+            self._refresh_entry_budgets()
+        self._mark_edited()
 
     def _text_compressible(self, data_id):
         """False for the sections whose texts the game draws without expanding compressed pairs

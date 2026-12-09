@@ -1556,11 +1556,15 @@ def test_the_cronos_box_renames_the_effect_lists(qapp, tmp_path):
 def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     """FFNx's AddMoreEnemyAttack reads enemy attacks past the original 384. "+ Add entry" on
     Enemy Attacks appends id 384 as a copy of the selected attack (its own name aside), keeps
-    it across save + reload, and only the added attacks can be removed."""
+    it across save + reload, and only the added attacks can be removed. Adding or removing one
+    is an unsaved edit, so closing the tool asks to save it."""
+    from Common.dirtytracking import DirtyState
     work = tmp_path / "kernel.bin"
     work.write_bytes(KERNEL.read_bytes())
     widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.dirty_state = DirtyState(widget)
     widget.load_file(str(work))
+    assert not widget.dirty_state.dirty
     attacks = widget._section_tabs[4]
     section = next(s for s in widget.kernel_manager.section_list if s and s.id == 4)
     add = next(b for b in attacks.findChildren(QPushButton) if "Add entry" in b.text())
@@ -1571,6 +1575,7 @@ def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     attacks.list_widget.setCurrentRow(attacks._visible_indices.index(120))
     assert not remove.isEnabled(), "an original enemy attack must not be removable"
     add.click()
+    assert widget.dirty_state.dirty, "adding an enemy attack must count as an unsaved edit"
     assert len(section.get_subsection_list()) == 385
     assert bytes(section.get_subsection_list()[384].get_data_list()[-1].get_data_hex()) == magma_breath
     assert attacks._visible_indices[-1] == 384 and remove.isEnabled()
@@ -1583,4 +1588,12 @@ def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     assert tab._visible_indices[-1] == 384
     assert tab._entries[384].get_text(0) == "Silent Heal"
     assert tab._entries[120].get_text(0) == "Magma Breath"
+
+    reloaded.dirty_state = DirtyState(reloaded)
+    reloaded.load_file(str(work))
+    tab = reloaded._section_tabs[4]
+    tab.list_widget.setCurrentRow(tab._visible_indices.index(384))
+    next(b for b in tab.findChildren(QPushButton) if "Remove entry" in b.text()).click()
+    assert len(tab._entries) == 384
+    assert reloaded.dirty_state.dirty, "removing an enemy attack must count as an unsaved edit"
 
