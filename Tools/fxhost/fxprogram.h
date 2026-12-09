@@ -2781,7 +2781,7 @@ namespace fxprog
 	// (HeldRedraws): the gate skips their real packets. One program's log at a time.
 	namespace described
 	{
-		static const uint32_t SCRATCH = 0x400, NODE_MAX = 0x100, VERTS_SIZE = 0x6400, RECS = 512;
+		static const uint32_t SCRATCH = 0x400, NODE_MAX = 0x100, VERTS_SIZE = 0x20000, RECS = 512;
 		struct Rec
 		{
 			int task;
@@ -2801,7 +2801,7 @@ namespace fxprog
 		inline bool g_draw_only = false;
 		inline Rec g_recs[RECS];
 		inline std::unordered_map<const void *, Prev> g_prev;
-		inline uint8_t g_held_packets[0x20000], g_held_frame[0x40000], g_held_verts[VERTS_SIZE];
+		inline uint8_t g_held_packets[0x80000], g_held_frame[0x80000], g_held_verts[VERTS_SIZE];
 
 		inline void Note(int k, const Draw &d, Particle *p)
 		{
@@ -2880,7 +2880,8 @@ namespace fxprog
 				memcpy(ctx, &Overlay(), sizeof(ctx));
 				uint8_t *sprite = Overlay().sprite;
 				verts = *(uint32_t *)(sprite + 4);
-				memcpy(g_held_verts, (const void *)verts, sizeof(g_held_verts));
+				// (the program's own buffer has the 2013 size; on the Remaster SetupTargetOverlay gives a bigger one)
+				if (verts) memcpy(g_held_verts, (const void *)verts, verts == Mem("overlay_verts") ? 0x6400 : VERTS_SIZE);
 				*(uint32_t *)(sprite + 4) = (uint32_t)g_held_verts;
 			}
 			~OverlayScope()
