@@ -50,7 +50,7 @@ def test_one_row_of_eleven_cards_per_level(qapp, settings):
         assert ids == list(range(level_index * 11, level_index * 11 + 11))
     first = widget.level_sections[0]
     assert first._toggle.text() == "Level 1: Geezard … Cockatrice   ·   total 10–13, avg 11.0"
-    assert "Fungar: total" in first._toggle.toolTip()
+    assert "Funguar: total" in first._toggle.toolTip()
     assert widget.level_title(9) == "Level 10: Ward … Squall   ·   total 26–29, avg 27.6"
     assert not widget.empty_hint.isVisibleTo(widget)
     widget.deleteLater()
@@ -240,3 +240,21 @@ def test_a_line_separates_the_cards_of_a_level(qapp, settings):
              if f.frameShape() == QFrame.Shape.VLine and f.parent() is not None]
     assert len(lines) == 10
     widget.deleteLater()
+
+
+def test_card_json_names_are_the_games(qapp):
+    """card.json names = the exe's card name table (6 header entries, then cards 0-109): it used to
+    misspell 10 of them (Fungar, Cactaur, Bahumut...)."""
+    import json
+    from FF8GameData.gamedata import GameData
+    game_data = GameData(str(PROJECT_ROOT / "FF8GameData"))
+    game_data.load_sysfnt_data()
+    game_data.load_exe_data()
+    start = game_data.exe_data_json["card_data_offset"]["eng_name_section_start"]
+    entries = EXE.read_bytes()[start:start + 0x500].split(b"\x00")
+    names = [game_data.translate_hex_to_str(entry) for entry in entries][6:6 + 110]
+    assert names[0].endswith("eezard")  # Geezard's G is the last byte of the header
+    with open(PROJECT_ROOT / "FF8GameData" / "Resources" / "json" / "card.json", encoding="utf8") as file:
+        cards = json.load(file)["card_info"]
+    expected = ["Geezard"] + names[1:]
+    assert [card["name"] for card in cards if card["id"] < 110] == expected
