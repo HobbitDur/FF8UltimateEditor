@@ -3,13 +3,14 @@ import os
 from PyQt6.QtCore import QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSpinBox, \
-    QTabWidget
+    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame
 
 from CCGroup.card import Card
-from CCGroup.cardwidget import CardWidget
+from CCGroup.cardwidget import CardWidget, CHANGED_COLOR
 from CCGroup.npccardgamewidget import NpcCardGameWidget
 from Common.filebinding import FileBinding
 from Common.autoimport import AutoImportSource
+from Common.collapsiblesection import CollapsibleSection
 from Common.fieldfolder import check_field_folder, pick_field_folder
 from Common.fileregistry import FileRegistry
 from FF8GameData.gamedata import GameData
@@ -24,6 +25,7 @@ class CCGroupWidget(QWidget):
     EDITED_FOLDER_KEY = "CCGroup field folder"
     REFERENCE_FOLDER_KEY = "CCGroup vanilla field folder"
     CARD_DATA_SIZE = 8
+    CARDS_PER_LEVEL = 11  # the in-game Cards menu: levels 1 to 10, 11 cards each
     GENERAL_OFFSET = 0x400000
     LANG_LIST = ["en", "fr"]
     MOD_LIST = ["Original", "Tripod (Mcindus)", "Xylomod (ducladoncladon)"]
@@ -72,14 +74,18 @@ class CCGroupWidget(QWidget):
         self.__save_dialog = QFileDialog()
 
         self.__language_label_widget = QLabel(parent=self, text="FF8 language: ")
-        self.__language_label_widget.setToolTip("The language you play on. It will affect the file output and the .exe to read")
+        language_help = ("The language you play on: the .hext is written for this language's exe.\n"
+                         "It follows the opened exe's name (FF8_EN.exe, FF8_FR.exe); for an exe named\n"
+                         "otherwise, it also says where the cards are read in it.")
+        self.__language_label_widget.setToolTip(language_help)
         self.__language_widget = QComboBox(parent=self)
         self.__language_widget.addItems(self.LANG_LIST)
-        self.__language_widget.setToolTip("The language you play on. It will affect the file output and the .exe to read")
+        self.__language_widget.setToolTip(language_help)
         self.__language_layout = QHBoxLayout()
         self.__language_layout.addWidget(self.__language_label_widget)
         self.__language_layout.addWidget(self.__language_widget)
         self.__language_layout.wheelEvent = lambda event: None
+        self.__language_widget.currentIndexChanged.connect(self.__language_changed)
 
         self.__mod_label_widget = QLabel("Remaster cards")
         self.__mod_widget = QComboBox(parent=self)
@@ -106,16 +112,43 @@ class CCGroupWidget(QWidget):
 
         self.__layout_top = QHBoxLayout()
         self.__layout_top.addLayout(self.__language_layout)
-        self.__layout_top.addWidget(self.__mod_widget)
+        self.__layout_top.addLayout(self.__mod_layout)
         self.__layout_top.addLayout(self.__size_card_layout)
+        self.__expand_all_button = QPushButton("Expand all")
+        self.__expand_all_button.setToolTip("Unfold every card level")
+        self.__expand_all_button.clicked.connect(lambda: self.__set_all_levels_expanded(True))
+        self.__collapse_all_button = QPushButton("Collapse all")
+        self.__collapse_all_button.setToolTip("Fold every card level, to keep only the ones you open")
+        self.__collapse_all_button.clicked.connect(lambda: self.__set_all_levels_expanded(False))
+        self.__layout_top.addWidget(self.__expand_all_button)
+        self.__layout_top.addWidget(self.__collapse_all_button)
+        self.filter_widget = QLineEdit()
+        self.filter_widget.setPlaceholderText("Filter cards (name or id)")
+        self.filter_widget.setToolTip("Show only the cards whose name contains this text (or with this id),\n"
+                                      "and open the levels that hold them. Empty: every card, levels folded as before.")
+        self.filter_widget.setClearButtonEnabled(True)
+        self.filter_widget.setMinimumWidth(200)
+        self.filter_widget.textChanged.connect(self.__apply_filter)
+        self.__layout_top.addWidget(self.filter_widget)
         self.__layout_top.addStretch(1)
 
         self.current_file_data = bytearray()
+        self.file_loaded = ""
+        self.__read_language = "en"
         self.game_data.load_exe_data()
 
         self.__layout_main.addLayout(self.__layout_top)
+        self.empty_hint = QLabel("Open the FF8 exe (Import in the header, \"FF8 exe (card values)\") to edit the card values.\n"
+                                 "Pick the FF8 language first if the exe's name does not say it (FF8_EN.exe, FF8_FR.exe).")
+        self.empty_hint.setStyleSheet("color: gray; padding: 20px;")
+        self.__layout_main.addWidget(self.empty_hint)
+        # One foldable row per card level, filled when the exe is loaded.
+        self.__levels_layout = QVBoxLayout()
+        self.__layout_main.addLayout(self.__levels_layout)
         self.__layout_main.addStretch(1)
         self.__card_widget_list = []
+        self.level_sections = []  # CollapsibleSection per level, level 1 first
+        self.__level_rows = []  # the QHBoxLayout in each section holding its cards
         self.__nb_card = len(self.game_data.card_data_json["card_info"]) - 1 # -1 for the immune
 
         self.exe_binding.load_opened_file()  # another tool may have opened the exe already
@@ -247,39 +280,175 @@ class CCGroupWidget(QWidget):
     def __change_card_image(self):
         for card_widget in self.__card_widget_list:
             card_widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
+        self.__update_level_titles()  # Xylomod renames cards
 
     def load_file(self, path):
         """Load the card values out of the FF8 exe (path from the shared header toolbar)."""
         if path:
             self.file_loaded = path
+            exe_language = self.__exe_language(path)
+            if exe_language and self.__language_widget.currentText() != exe_language:
+                self.__language_widget.blockSignals(True)  # the output follows the exe by default
+                self.__language_widget.setCurrentText(exe_language)
+                self.__language_widget.blockSignals(False)
+            self.__read_language = exe_language or self.__language_widget.currentText()
 
             self.current_file_data = bytearray()
             for card_widget in self.__card_widget_list:
-                card_widget.setParent(None)
-                card_widget.deleteLater()
+                for widget in (card_widget, card_widget.separator):
+                    if widget is not None:
+                        widget.setParent(None)
+                        widget.deleteLater()
             self.__card_widget_list = []
             with open(self.file_loaded, "rb") as in_file:
                 self.current_file_data.extend(in_file.read())  # one read: byte by byte took seconds on the exe
 
             menu_offset = self.game_data.exe_data_json["card_data_offset"]["eng_menu"]
-            menu_offset += self.__get_lang_offset()
+            menu_offset += self.__get_lang_offset(self.__read_language)
             list_card = []
             id = 0
             for card_data_index in range(menu_offset, menu_offset + self.__nb_card * self.CARD_DATA_SIZE, self.CARD_DATA_SIZE):
-                new_card = Card(game_data=self.game_data, id=id, offset=menu_offset + card_data_index * self.CARD_DATA_SIZE,
+                new_card = Card(game_data=self.game_data, id=id, offset=card_data_index,
                                 data_hex=self.current_file_data[card_data_index: card_data_index + self.CARD_DATA_SIZE],
                                 mod=self.__mod_widget.currentIndex(), card_size=self.__size_slider_widget.value())
                 list_card.append(new_card)
                 id += 1
 
             for card in list_card:
-                self.__card_widget_list.append(CardWidget(card))
-                self.__layout_main.addWidget(self.__card_widget_list[-1])
+                card_widget = CardWidget(card)
+                card_widget.values_changed.connect(self.__update_level_titles)
+                self.__card_widget_list.append(card_widget)
+                row = self.__level_row(card.get_id() // self.CARDS_PER_LEVEL)
+                if card.get_id() % self.CARDS_PER_LEVEL:  # a line between two cards, so each reads apart
+                    separator = QFrame()
+                    separator.setFrameShape(QFrame.Shape.VLine)
+                    separator.setFrameShadow(QFrame.Shadow.Sunken)
+                    card_widget.separator = separator
+                    row.insertWidget(row.count() - 1, separator)
+                else:
+                    card_widget.separator = None
+                row.insertWidget(row.count() - 1, card_widget)  # cards come in id order, before the stretch
+            self.empty_hint.setVisible(not self.__card_widget_list)
+            self.__update_level_titles()
+            self.__apply_filter()
+
+    def card_widgets(self):
+        return list(self.__card_widget_list)
+
+    def __card_bytes(self, card):
+        return bytes([card.top_value, card.down_value, card.left_value, card.right_value, card.get_type_int(),
+                      card.power_value])
+
+    def has_unsaved_edits(self) -> bool:
+        """True when a card no longer matches what was read from the exe."""
+        return any(self.__card_bytes(card_widget.card) !=
+                   bytes(self.current_file_data[card_widget.card.offset:card_widget.card.offset + 6])
+                   for card_widget in self.__card_widget_list)
+
+    def __exe_language(self, path):
+        """FF8_EN.exe, FF8_FR.exe...: the language the exe's name says, or None."""
+        name = os.path.splitext(os.path.basename(path))[0].lower()
+        for lang in self.LANG_LIST:
+            if name.endswith("_" + lang):
+                return lang
+        return None
+
+    def __language_changed(self):
+        """The language box picks the .hext output. It also picks where the cards are read when the
+        exe's name does not say its language: then the cards are read again."""
+        if not self.file_loaded or not self.__card_widget_list or self.__exe_language(self.file_loaded):
+            return
+        if self.has_unsaved_edits():
+            answer = QMessageBox.question(self, "Change the FF8 language",
+                                          "The cards are read again from the exe at this language's place, "
+                                          "and the changes not exported to a .hext are lost. Continue?")
+            if answer != QMessageBox.StandardButton.Yes:
+                self.__language_widget.blockSignals(True)
+                self.__language_widget.setCurrentText(self.__read_language)
+                self.__language_widget.blockSignals(False)
+                return
+        self.load_file(self.file_loaded)
+
+    def __apply_filter(self):
+        """Hide the cards that do not match the filter, open the levels holding a match and hide the
+        others. An empty filter puts every level back as the user last folded it."""
+        text = self.filter_widget.text().strip()
+        for level_index, section in enumerate(self.level_sections):
+            cards = self.__level_cards(level_index)
+            matching = [card_widget for card_widget in cards if card_widget.matches(text)]
+            shown_before = False  # a separator only between two shown cards
+            for card_widget in cards:
+                shown = card_widget in matching
+                card_widget.setVisible(shown)
+                if card_widget.separator is not None:
+                    card_widget.separator.setVisible(shown and shown_before)
+                shown_before = shown_before or shown
+            section.setVisible(bool(matching))
+            if text:
+                if matching:
+                    section.set_expanded(True)  # not remembered: the filter only opens it for now
+            else:
+                section.set_expanded(self.settings.value(self.__level_key(level_index + 1), True, type=bool))
+
+    def __level_row(self, level_index: int):
+        """The row holding the cards of level level_index + 1, made (folded as last time) on first use."""
+        while len(self.level_sections) <= level_index:
+            number = len(self.level_sections) + 1
+            section = CollapsibleSection(f"Level {number}")
+            section.remember(self.settings, self.__level_key(number))
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addStretch(1)
+            section.content_layout().addWidget(row_widget)
+            self.__levels_layout.addWidget(section)
+            self.level_sections.append(section)
+            self.__level_rows.append(row)
+        return self.__level_rows[level_index]
+
+    @staticmethod
+    def __level_key(number):
+        return f"ccgroup/card_level_{number}_expanded"
+
+    def __level_cards(self, level_index):
+        return self.__card_widget_list[level_index * self.CARDS_PER_LEVEL:(level_index + 1) * self.CARDS_PER_LEVEL]
+
+    def level_title(self, level_index):
+        """Level N: first … last card, the range and average of the card totals (top + bottom +
+        left + right), and how many cards differ from vanilla - all readable on a folded level."""
+        cards = self.__level_cards(level_index)
+        title = f"Level {level_index + 1}"
+        if not cards:
+            return title
+        totals = [card_widget.total() for card_widget in cards]
+        title += f": {cards[0].card.get_name()} … {cards[-1].card.get_name()}"
+        title += f"   ·   total {min(totals)}–{max(totals)}, avg {sum(totals) / len(totals):.1f}"
+        changed = sum(card_widget.is_changed() for card_widget in cards)
+        if changed:
+            title += f"   ·   {changed} changed"
+        return title
+
+    def __update_level_titles(self):
+        """Title each level (see level_title), blue when one of its cards differs from vanilla."""
+        for level_index, section in enumerate(self.level_sections):
+            cards = self.__level_cards(level_index)
+            tooltip = "\n".join(f"{card_widget.card.get_name()}: total {card_widget.total()}"
+                                 + (" (changed)" if card_widget.is_changed() else "") for card_widget in cards)
+            changed = any(card_widget.is_changed() for card_widget in cards)
+            section.set_title(self.level_title(level_index), tooltip, CHANGED_COLOR if changed else None)
+
+    def __set_all_levels_expanded(self, expanded: bool):
+        for section in self.level_sections:
+            if section.is_expanded() != expanded:
+                section.set_expanded(expanded)
+                section.toggled.emit(expanded)  # remembered like a click
 
     def __save_file(self):
         default_file_name = os.path.join(os.getcwd(), "monster_card_injection_" + self.__language_widget.currentText() + ".hext")
         file_to_save = self.__save_dialog.getSaveFileName(parent=self, caption="Save hext file", filter="*.hext",
                                                           directory=default_file_name)[0]
+        if not file_to_save:
+            return  # the dialog was cancelled
         hext_str = ""
         # First writing base data (not sure why necessary, but everyone does it)
         hext_str += "#Base writing (not sure why necessary)\n"
@@ -333,13 +502,14 @@ class CCGroupWidget(QWidget):
         with open(file_to_save, "w") as hext_file:
             hext_file.write(hext_str)
 
-    def __get_lang_offset(self):
-        offset_lang = 0
-        if self.__language_widget.currentText() != "en":
-            offset_lang = [self.game_data.exe_data_json["card_data_offset"][x] for x in self.game_data.exe_data_json["card_data_offset"].keys() if
-                           x == self.__language_widget.currentText() + '_offset']
-            if offset_lang:
-                offset_lang = offset_lang[self.__language_widget.currentText() + '_offset']
-            else:
-                print(f"Error, no offset found for lang {self.__language_widget.currentText()}")
-        return offset_lang
+    def __get_lang_offset(self, language=None):
+        """The card table's distance from the English one, in the exe of language (default: the
+        language box, the .hext output)."""
+        language = language or self.__language_widget.currentText()
+        if language == "en":
+            return 0
+        offsets = self.game_data.exe_data_json["card_data_offset"]
+        if language + "_offset" not in offsets:
+            print(f"Error, no offset found for lang {language}")
+            return 0
+        return offsets[language + "_offset"]

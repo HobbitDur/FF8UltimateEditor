@@ -44,6 +44,14 @@ class CollapsibleSection(QWidget):
         outer.addLayout(self._header)
         outer.addWidget(self._content)
 
+    def set_title(self, title: str, tooltip: str = None, color: str = None):
+        """Change the header text, and optionally its tooltip and text color (a CSS color; None: default)."""
+        self._toggle.setText(title)
+        if tooltip is not None:
+            self._toggle.setToolTip(tooltip)
+        color_rule = f" color: {color};" if color else ""
+        self._toggle.setStyleSheet(f"QToolButton {{ border: none; font-weight: bold;{color_rule} }}")
+
     def content_layout(self) -> QVBoxLayout:
         return self._content_layout
 
