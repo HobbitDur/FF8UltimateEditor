@@ -1,10 +1,10 @@
 {
 "item_type": [
     {"id": 0,  "name": "Heal character",       "description": "Restore HP and cure statuses of a character. HP restored = param1 x 50 (clamped to max HP).", "param1": "heal_amount", "param2": "status_mask"},
-    {"id": 1,  "name": "Revive character",     "description": "Revive a KO character with 1/8 of max HP and cure statuses.", "param1": "unused", "param2": "status_mask"},
+    {"id": 1,  "name": "Revive character",     "description": "Revive a KO character with 1/8 of max HP and cure statuses.", "param1": "unused", "param2": "status_mask", "cronos": {"description": "Revive a KO character and cure statuses. Cronos RevivePercent.dll: HP = max HP x percent / 100 (0 = vanilla 1/8). The percent is the item's kernel battle record Revive HP % (SolomonRing > Battle items) when that record is a revive (Phoenix Down, Mega Phoenix), param1 otherwise.", "param1": "revive_percent"}},
     {"id": 2,  "name": "Full revive character","description": "Revive a KO character with full HP (field-menu Full-Life). Unused in vanilla: no item has this type (Phoenix Down and Mega Phoenix are type 1, 1/8 HP); the handler is complete. For the same effect in battle, set the kernel battle item attack type to 6 (Full-Life) instead of 5 (Life).", "param1": "unused", "param2": "unused"},
     {"id": 3,  "name": "Heal GF",              "description": "Restore HP of a Guardian Force. HP restored = param1 x 50.", "param1": "heal_amount", "param2": "unused"},
-    {"id": 4,  "name": "Revive GF",            "description": "Revive a KO Guardian Force with 1/8 of max HP.", "param1": "unused", "param2": "unused"},
+    {"id": 4,  "name": "Revive GF",            "description": "Revive a KO Guardian Force with 1/8 of max HP.", "param1": "unused", "param2": "unused", "cronos": {"description": "Revive a KO Guardian Force. Cronos RevivePercent.dll: HP = max HP x param1 / 100 (0 = vanilla 1/8; G-Returner). An item whose kernel battle record is a revive uses that record's Revive HP % instead.", "param1": "revive_percent"}},
     {"id": 5,  "name": "Full revive GF",       "description": "Revive a KO Guardian Force with full HP. Unused in vanilla: no item has this type (G-Returner is type 4, 1/8 HP); the handler is complete.", "param1": "unused", "param2": "unused"},
     {"id": 6,  "name": "Full restore",         "description": "Fully restore HP and cure statuses (Elixir/Megalixir like). Param2 is usually 0x7F (all curable statuses).", "param1": "unused", "param2": "status_mask"},
     {"id": 7,  "name": "Battle only",          "description": "Item only usable in battle (stones, Hero, Holy War...). The menu only checks the type, the battle effect is defined elsewhere.", "param1": "unused", "param2": "unused"},
@@ -36,6 +36,7 @@
 "param_type": [
     {"name": "unused",              "widget": "none",  "description": "This parameter is not used by this item type."},
     {"name": "heal_amount",         "widget": "int",   "description": "HP restored = value x 50 (clamped to max HP)."},
+    {"name": "revive_percent",      "widget": "int",   "max": 100, "description": "Cronos RevivePercent.dll: HP the revive gives back, in % of the target's max HP. 0 = vanilla (1/8 of max HP), 1-100 = that %; at least 1 HP. An item whose kernel battle record is a revive (Phoenix Down, Mega Phoenix) uses that record's Revive HP % (SolomonRing > Battle items) instead of this byte."},
     {"name": "status_mask",         "widget": "flags", "description": "Statuses cured by the item.", "values": [
         {"bit": 0, "name": "Death",    "description": "Cure Death, so revive the target (Phoenix Down like)."},
         {"bit": 1, "name": "Poison",   "description": "Cure Poison (Antidote like)."},

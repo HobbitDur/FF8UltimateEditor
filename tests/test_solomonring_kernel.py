@@ -1552,6 +1552,56 @@ def test_the_cronos_box_renames_the_effect_lists(qapp, tmp_path):
     assert again.cronos_check.isChecked()
 
 
+def _select_entry_named(tab, name):
+    index = next(i for i, entry in enumerate(tab._entries) if entry.get_text(0).strip() == name)
+    tab.list_widget.setCurrentRow(tab._visible_indices.index(index))
+    return index
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+@pytest.mark.parametrize("section_id, field_name, entry_name, vanilla_label", [
+    (2, "unknown_0x0f", "Life", "Unused (padding)"),
+    (8, "padding_0x0c", "Phoenix Down", "Padding"),
+])
+def test_the_cronos_box_makes_the_padding_a_revive_percent(qapp, tmp_path, section_id, field_name, entry_name,
+                                                           vanilla_label):
+    """Cronos's RevivePercent.dll reads magic byte 0x0F and battle item byte 0x0C as the HP % a revive gives back.
+    With the Cronos box, that padding is an editable "Revive HP %" field (0-100); without it, the greyed vanilla
+    padding again. The value typed is saved in that byte."""
+    work = tmp_path / "kernel.bin"
+    work.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(work))
+    widget.cronos_check.setChecked(False)
+    tab = widget._section_tabs[section_id]
+    index = _select_entry_named(tab, entry_name)
+    spin = tab._field_widgets[field_name][2]
+    label = next(lbl for field, lbl, _outer in tab._cronos_fields if field["name"] == field_name)
+    assert label.text() == vanilla_label and not spin.isEnabled() and spin.maximum() == 255
+    assert spin.value() == 0                                   # vanilla: 0 everywhere
+
+    widget.cronos_check.setChecked(True)
+    assert label.text() == "Revive HP %" and spin.isEnabled() and not spin.isReadOnly()
+    assert spin.maximum() == 100 and "range 0–100" in label.toolTip() and "RevivePercent" in label.toolTip()
+    spin.setValue(35)
+    widget._save_kernel()
+
+    widget.cronos_check.setChecked(False)                     # back to the vanilla look, value kept
+    assert label.text() == vanilla_label and not spin.isEnabled() and spin.value() == 35
+    widget.unlock_check.setChecked(True)                      # "Unlock" still opens it without Cronos
+    assert spin.isEnabled()
+    widget.unlock_check.setChecked(False)
+    assert not spin.isEnabled()
+
+    reloaded = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    reloaded.load_file(str(work))
+    assert reloaded._section_tabs[section_id]._entries[index].get(field_name) == 35
+    data, _ = _snapshot(reloaded.game_data, work)
+    original, _ = _snapshot(reloaded.game_data, KERNEL)
+    changed = [section for section in data if data[section] != original[section]]
+    assert changed == [section_id]                            # nothing else moved
+
+
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
 def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     """FFNx's AddMoreEnemyAttack reads enemy attacks past the original 384. "+ Add entry" on

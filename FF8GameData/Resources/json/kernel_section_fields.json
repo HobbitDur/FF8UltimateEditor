@@ -242,7 +242,8 @@
     "label": "Unused (padding)",
     "group": "General",
     "help": "No code references this byte (IDA: 0 xrefs).",
-    "readonly": true
+    "readonly": true,
+    "cronos": {"label": "Revive HP %", "help": "Cronos RevivePercent.dll: the HP a revive with this spell gives back (Life, attack type Revive), in % of the target's max HP, in battle and from the field Magic menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Spell power keeps its own use: the damage the spell deals to a Zombie target.", "readonly": false, "max": 100}
    },
    {
     "name": "status_2",
@@ -3257,7 +3258,8 @@
     "label": "Padding",
     "group": "Data",
     "help": "Unused - 0x00 for all 33 items; its only xref is pointer arithmetic in getTextBattleItem's non-battle-item branch, not a semantic read.",
-    "readonly": true
+    "readonly": true,
+    "cronos": {"label": "Revive HP %", "help": "Cronos RevivePercent.dll: the HP a revive with this item gives back (Phoenix Down, Mega Phoenix: attack type Revive), in % of the target's max HP, in battle and from the field Item menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Med Data doubles it in battle (at most max HP). Attack power keeps its own use: the damage the item deals to a Zombie target.", "readonly": false, "max": 100}
    },
    {
     "name": "status_attack_enabler",

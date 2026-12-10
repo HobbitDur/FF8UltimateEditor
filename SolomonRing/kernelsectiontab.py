@@ -192,6 +192,12 @@ class KernelSectionTab(QWidget):
         self._unlock_all = False
         self._locked_widgets = []        # (widget, kind) frozen by the default, re-enabled on unlock
         self._enable_syncs = []          # callables re-applying the live "enabled_when" rules
+        # A field with a "cronos" entry is a byte a Cronos DLL gives a meaning (e.g. RevivePercent's
+        # revive %): while the Cronos box is ticked, that entry's keys (label, help, readonly, max)
+        # replace the field's own. (field, label, outer widget) of each, and the widgets it unlocks.
+        self._cronos_fields = []
+        self._cronos_unlocked = set()    # id() of the locked widgets the Cronos box opens
+        self._cronos = False
         # Fields shown only on some entries - "visible_from_index" (entries a mod added) or
         # "visible_below_index" (the vanilla ones) - so one byte can read differently on
         # each: name -> (first index, end index, label, widget).
@@ -252,6 +258,7 @@ class KernelSectionTab(QWidget):
         self._form_layout = QVBoxLayout(self._form_host)
         self._build_form()
         self._wire_enable_when()
+        self.set_cronos(getattr(self.registry, "cronos_effects", False))
         self._form_layout.addStretch()
         scroll.setWidget(self._form_host)
         layout.addWidget(scroll, 1)
@@ -277,7 +284,7 @@ class KernelSectionTab(QWidget):
             else:
                 meta += " · boolean (0/1 - the engine only ever checks this byte for zero/nonzero)"
         else:
-            max_value = mask if mask is not None else (1 << (8 * size)) - 1
+            max_value = field.get("max", mask if mask is not None else (1 << (8 * size)) - 1)
             meta += f" · range 0–{max_value}"
             if mask is not None:
                 meta += f" (mask 0x{mask:02X})"
@@ -635,6 +642,8 @@ class KernelSectionTab(QWidget):
         widget.setToolTip(tooltip)
         label = QLabel(field.get("label", _prettify(field["name"])))
         label.setToolTip(tooltip)
+        if field.get("cronos"):
+            self._cronos_fields.append((field, label, widget))
         if field.get("visible_from_index") is not None or field.get("visible_below_index") is not None:
             self._index_gated[field["name"]] = (field.get("visible_from_index", 0),
                                                 field.get("visible_below_index", float("inf")),
@@ -671,6 +680,8 @@ class KernelSectionTab(QWidget):
         for r in rows:
             for i, f in enumerate(r):
                 col_w[i] = max(col_w[i], _label_width(f.get("label", _prettify(f["name"]))))
+                if f.get("cronos", {}).get("label"):   # the label the Cronos box gives it fits too
+                    col_w[i] = max(col_w[i], _label_width(f["cronos"]["label"]))
 
         # Build every editor widget once (building twice would leave duplicate registered
         # widgets), measuring its natural width so the layout pass can equalize per column.
@@ -744,16 +755,45 @@ class KernelSectionTab(QWidget):
         Values are read and written the same either way - this only changes what the UI lets you
         touch, for a mod that gave an unused byte or flag a meaning."""
         self._unlock_all = bool(unlocked)
-        for widget, kind in self._locked_widgets:
-            widget.setEnabled(self._unlock_all)
-            if kind == "spin":
-                widget.setReadOnly(not self._unlock_all)
-                widget.setButtonSymbols(QSpinBox.ButtonSymbols.UpDownArrows if self._unlock_all
-                                        else QSpinBox.ButtonSymbols.NoButtons)
-            elif kind == "edit":
-                widget.setReadOnly(not self._unlock_all)
+        self._apply_locks()
         for sync in self._enable_syncs:
             sync()
+
+    def _apply_locks(self):
+        """Grey or hand back each locked widget: open while "Unlock all fields" is on, or while the
+        Cronos box gives its byte a meaning."""
+        for widget, kind in self._locked_widgets:
+            on = self._unlock_all or id(widget) in self._cronos_unlocked
+            widget.setEnabled(on)
+            if kind == "spin":
+                widget.setReadOnly(not on)
+                widget.setButtonSymbols(QSpinBox.ButtonSymbols.UpDownArrows if on
+                                        else QSpinBox.ButtonSymbols.NoButtons)
+            elif kind == "edit":
+                widget.setReadOnly(not on)
+
+    def set_cronos(self, enabled: bool):
+        """The Cronos box: each field with a "cronos" entry reads as what the Cronos DLL makes of that
+        byte (its label, help, editable state and range); off, as the vanilla field. Only the form
+        changes: the value loaded and saved is the same byte either way (a value above the Cronos
+        range shows clamped to it)."""
+        self._cronos = bool(enabled)
+        self._cronos_unlocked = set()
+        for field, label, outer in self._cronos_fields:
+            shown = {**field, **field["cronos"]} if self._cronos else field
+            label.setText(shown.get("label", _prettify(field["name"])))
+            tooltip = self._field_tooltip(shown)
+            label.setToolTip(tooltip)
+            outer.setToolTip(tooltip)
+            kind, _field, widget = self._field_widgets[field["name"]]
+            if kind == "int":
+                mask = field.get("mask")
+                was_blocked = widget.blockSignals(True)    # a new range is not an edit
+                widget.setRange(0, shown.get("max", mask if mask is not None else (1 << (8 * field["size"])) - 1))
+                widget.blockSignals(was_blocked)
+            if not shown.get("readonly"):
+                self._cronos_unlocked.update(id(w) for w in self._concrete_widgets(kind, widget))
+        self._apply_locks()
 
     def _emit_single_row(self, vbox, fields, flags=False):
         """One line holding all given fields (natural widths), left-hugged."""

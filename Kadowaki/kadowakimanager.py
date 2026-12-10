@@ -37,6 +37,9 @@ class KadowakiManager:
         # Item names of an opened kernel.bin ({id: name}), over item.json's: the only names of
         # the items FFNx's AddMoreItems adds (199-255).
         self.item_names = {}
+        # The Cronos box: an item type's "cronos" entry of mitem.json (what a Cronos DLL makes of
+        # the type, e.g. RevivePercent's revive % in param1) replaces those keys of the type.
+        self.cronos = False
 
     def load_file(self, file_path):
         self.file_path = file_path
@@ -88,9 +91,12 @@ class KadowakiManager:
         return f"Item {item_id}"
 
     def get_item_type_info(self, type_id):
-        """Return the mitem.json definition of an item type, None if the type is unknown."""
+        """Return the mitem.json definition of an item type, None if the type is unknown. With the
+        Cronos box ticked, as the Cronos mod reads it (its "cronos" keys over the vanilla ones)."""
         for item_type in self.game_data.mitem_data_json["item_type"]:
             if item_type["id"] == type_id:
+                if self.cronos and item_type.get("cronos"):
+                    return {**item_type, **item_type["cronos"]}
                 return item_type
         return None
 

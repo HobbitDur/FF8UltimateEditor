@@ -60,3 +60,52 @@ def test_the_flags_of_a_magazine_are_greyed_out_and_kept(qapp, tmp_path):
     assert not tool.flag_group.isEnabled()
     tool.save_file()
     assert work.read_bytes()[COMBAT_KING_002 * 4 + 1] == 0x01
+
+
+PHOENIX_DOWN, G_RETURNER, POTION = 7, 39, 1
+
+
+def test_the_cronos_box_makes_revive_param1_a_percent(qapp, tmp_path):
+    """Cronos's RevivePercent.dll reads param1 of "Revive character" (1) and "Revive GF" (4) as the HP % the revive
+    gives back. Kadowaki's own Cronos box (remembered, apart from SolomonRing's) shows it as a 0-100 value; unticked,
+    the vanilla "unused" param, its byte kept as stored."""
+    from PyQt6.QtCore import QSettings
+    QSettings("HobbitDur", "FF8UltimateEditor").remove(KadowakiWidget.CRONOS_KEY)
+    data = bytearray(bytes([0, 0x03, 4, 0]) * 199)
+    data[PHOENIX_DOWN * 4:PHOENIX_DOWN * 4 + 4] = bytes([1, 0x23, 0, 1])
+    data[G_RETURNER * 4:G_RETURNER * 4 + 4] = bytes([4, 0x25, 0, 0])
+    work = tmp_path / "mitem.bin"
+    work.write_bytes(bytes(data))
+    tool = KadowakiWidget(game_data_folder=GAME_DATA_FOLDER)
+    tool.load_file(str(work))
+    assert not tool.cronos_check.isChecked()
+
+    tool.item_list.setCurrentRow(G_RETURNER)
+    param1 = tool.param1_widget
+    assert param1.title() == "Param 1: unused" and not param1._int_spinbox.isVisibleTo(param1)
+    assert "1/8 of max HP" in tool.type_combo.itemData(4, 3)          # 3 = Qt.ItemDataRole.ToolTipRole
+
+    tool.cronos_check.setChecked(True)
+    assert QSettings("HobbitDur", "FF8UltimateEditor").value(KadowakiWidget.CRONOS_KEY, type=bool)
+    assert param1.title() == "Param 1: revive_percent" and param1._int_spinbox.isVisibleTo(param1)
+    assert param1._int_spinbox.maximum() == 100 and "RevivePercent" in param1.toolTip()
+    assert "RevivePercent" in tool.type_combo.itemData(4, 3) and "RevivePercent" in tool.type_combo.itemData(1, 3)
+    param1._int_spinbox.setValue(60)
+    tool.item_list.setCurrentRow(PHOENIX_DOWN)                     # type 1 too
+    assert param1.title() == "Param 1: revive_percent" and param1.get_value() == 0
+    tool.item_list.setCurrentRow(POTION)                           # other types are untouched
+    assert param1.title() == "Param 1: heal_amount" and param1._int_spinbox.maximum() == 255
+    tool.save_file()
+    assert work.read_bytes()[G_RETURNER * 4:G_RETURNER * 4 + 4] == bytes([4, 0x25, 60, 0])
+
+    tool.cronos_check.setChecked(False)                            # vanilla look again, the byte kept
+    tool.item_list.setCurrentRow(G_RETURNER)
+    assert param1.title() == "Param 1: unused" and param1.get_value() == 60
+    tool.save_file()
+    assert work.read_bytes()[G_RETURNER * 4 + 2] == 60
+
+    again = KadowakiWidget(game_data_folder=GAME_DATA_FOLDER)      # remembered, unticked
+    assert not again.cronos_check.isChecked()
+    tool.cronos_check.setChecked(True)
+    assert KadowakiWidget(game_data_folder=GAME_DATA_FOLDER).cronos_check.isChecked()
+    QSettings("HobbitDur", "FF8UltimateEditor").remove(KadowakiWidget.CRONOS_KEY)

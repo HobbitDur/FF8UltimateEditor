@@ -133,7 +133,9 @@ class SolomonRingWidget(QWidget):
             "from attack_animation_cronos.json. Off: the effect table's free slots (224, 225, 346-400) read \"Free slot N\".\n"
             "Attack type 30 (0x1E, vanilla: does nothing) becomes Cronos's \"Magic Attack, power + missing HP bonus\"\n"
             "(MissingHpPower.dll): a magic attack whose power is the kernel power + 18 x min(1, (1 - HP / max HP) / 0.9).\n"
-            "Only names and previews change: the values loaded and saved are the same either way.")
+            "Magic byte 0x0F and battle item byte 0x0C (vanilla padding) become \"Revive HP %\" (RevivePercent.dll):\n"
+            "the HP Life, Phoenix Down or Mega Phoenix gives back, in % of max HP (0 = vanilla 1/8, at most 100).\n"
+            "Only names, previews and those fields change: the values loaded and saved are the same either way.")
         self.cronos_check.setChecked(self.registry.cronos_effects)
         self.cronos_check.toggled.connect(self._set_cronos)
         unlock_row = QHBoxLayout()
@@ -196,6 +198,7 @@ class SolomonRingWidget(QWidget):
         formula_specs.CRONOS_ATTACK_TYPES = bool(enabled)
         for tab in self._section_tabs.values():
             tab.refresh_dynamic_combos(lookups=("attack_animation", "attack_type"))
+            tab.set_cronos(enabled)   # the bytes a Cronos DLL gives a meaning (RevivePercent's revive %)
         if self.settings is not None:
             self.settings.setValue(self.CRONOS_KEY, bool(enabled))
 
