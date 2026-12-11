@@ -15,6 +15,7 @@ from SolomonRing import formula_specs
 from SolomonRing.kernellookups import LookupRegistry
 from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.kernelsectiontab import KernelSectionTab
+from SolomonRing.itemorderapply import apply_item_order
 from SolomonRing.commandanimationpanel import CommandAnimationPanel
 from SolomonRing.commandtypes import command_type_options, FIRST_DLL_TYPE, LAST_DLL_TYPE
 from SolomonRing.battle_setup import SETUP as BATTLE_SETUP
@@ -99,6 +100,10 @@ class SolomonRingWidget(QWidget):
                            if s["type"] == "data"}
 
         self._section_tabs = {}  # section_id -> KernelSectionTab
+        # Items moved up / down since the kernel.bin was loaded, for "Apply item order" (mitem.bin,
+        # price.bin), and the Move up / Move down / Apply buttons of each item tab.
+        self._item_order = itemids.ItemOrder()
+        self._item_order_buttons = {}   # section_id -> (up, down, apply)
         self._tab_index_by_section = {}  # section_id -> top-level QTabWidget index
 
         main_layout = QVBoxLayout()
@@ -234,6 +239,8 @@ class SolomonRingWidget(QWidget):
                 return container
             if section_id == itemids.BATTLE_ITEM_SECTION:
                 self._add_battle_use_button(tab)
+            if section_id in (itemids.BATTLE_ITEM_SECTION, itemids.NON_BATTLE_ITEM_SECTION):
+                self._add_item_order_controls(tab, section_id)
             return tab
         inner = QTabWidget()
         inner.setTabPosition(QTabWidget.TabPosition.West)
@@ -361,6 +368,7 @@ class SolomonRingWidget(QWidget):
         self.loaded_filename = filename
         self.kernel_manager.load_file(filename)
         self._battle_data_kept = {}   # item id -> battle data switched off since the last save
+        self._item_order.clear()      # moves of another file: nothing to apply for this one
         self._sync_battle_rows()
         self._populate_tabs()
         self.tabs.setEnabled(True)
@@ -438,6 +446,7 @@ class SolomonRingWidget(QWidget):
         self._refresh_slot_set_summaries()
         self._refresh_item_names()
         self._refresh_battle_use_button()
+        self._refresh_item_order_buttons()
 
     def _refresh_slot_set_summaries(self):
         """Slot array's set-id fields reference Slot Sets (section 28), whose content is
@@ -1109,7 +1118,142 @@ class SolomonRingWidget(QWidget):
         self._refresh_entry_budgets()
         self._refresh_item_names()
         self._refresh_battle_use_button()
+        self._refresh_item_order_buttons()
         self._mark_edited()
+
+    # ------------------------------------------------------------------ item order
+    def _add_item_order_controls(self, tab, section_id):
+        """Move up / Move down and "Apply item order" under an item tab's list."""
+        up, down = QPushButton("Move up"), QPushButton("Move down")
+        move_tooltip = itemids.MOVE_TOOLTIP.format(
+            where="name, description and battle data move with it, on both item tabs; \"Apply item order\"\n"
+                  "then makes the same moves in mitem.bin and price.bin")
+        for step, button in ((-1, up), (1, down)):
+            button.setToolTip(move_tooltip)
+            button.clicked.connect(lambda _checked=False, sid=section_id, s=step: self._move_item(sid, s))
+        apply_button = QPushButton("Apply order to mitem / price...")
+        apply_button.setToolTip(
+            "mitem.bin (field use, Kadowaki) and price.bin (price, Siren) are one row per item id: moving\n"
+            "items here does not change them. This makes the moves done since kernel.bin was loaded in\n"
+            "them too, once. Enabled while some item has moved.")
+        apply_button.clicked.connect(self._on_apply_item_order)
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        move_row = QHBoxLayout()
+        move_row.addWidget(up)
+        move_row.addWidget(down)
+        layout.addLayout(move_row)
+        layout.addWidget(apply_button)
+        tab.add_list_widget(container)
+        self._item_order_buttons[section_id] = (up, down, apply_button)
+        tab.list_widget.currentRowChanged.connect(lambda _row: self._refresh_item_order_buttons())
+        self._refresh_item_order_buttons()
+
+    def _selected_item_id(self, section_id):
+        if section_id == itemids.BATTLE_ITEM_SECTION:
+            return self._selected_battle_item_id()
+        tab = self._section_tabs.get(section_id)
+        index = tab.current_entry_index() if tab else None
+        return None if index is None else itemids.non_battle_row_to_item_id(index)
+
+    def _item_move_target(self, section_id, step):
+        item_id = self._selected_item_id(section_id)
+        if not self.loaded_filename or item_id is None:
+            return None, None
+        return item_id, itemids.move_target(item_id, step, itemids.item_count(self._item_name_rows()))
+
+    def _refresh_item_order_buttons(self):
+        for section_id, (up, down, apply_button) in self._item_order_buttons.items():
+            up.setEnabled(self._item_move_target(section_id, -1)[1] is not None)
+            down.setEnabled(self._item_move_target(section_id, 1)[1] is not None)
+            apply_button.setEnabled(bool(self.loaded_filename) and bool(self._item_order))
+
+    def item_name(self, item_id):
+        """The name kernel.bin gives an item: its Battle Items text up to 32, its Item Names one after."""
+        if item_id < itemids.VANILLA_BATTLE_ITEMS:
+            section_id, row = itemids.BATTLE_ITEM_SECTION, item_id
+        else:
+            section_id, row = itemids.NON_BATTLE_ITEM_SECTION, item_id - itemids.VANILLA_BATTLE_ITEMS
+        entries = self._section_entries(section_id)
+        name = entries[row].get_text(0).strip() if row < len(entries) else ""
+        return name or f"Item {item_id}"
+
+    def _swap_section_entries(self, section_id, row_a, row_b):
+        """Swap two entries of an item section: their data and their texts (name, description)."""
+        section = self._section_by_id(section_id)
+        subsections = section.get_subsection_list()
+        payload_a = subsections[row_a].get_data_list()[-1].get_data_hex()
+        payload_b = subsections[row_b].get_data_list()[-1].get_data_hex()
+        kept = bytes(payload_a)
+        payload_a[:] = payload_b
+        payload_b[:] = kept
+        text_section = section.section_text_linked
+        if text_section is None:
+            return
+        nb_text = self._item_texts_per_entry(section_id)
+        texts = text_section.get_text_list()
+        for i in range(nb_text):
+            index_a, index_b = row_a * nb_text + i, row_b * nb_text + i
+            if index_a < len(texts) and index_b < len(texts):
+                texts[index_a], texts[index_b] = texts[index_b], texts[index_a]
+        offset = 0
+        for new_id, text in enumerate(texts):   # as ListFF8Text.remove_text renumbers them
+            text.id = new_id
+            text.own_offset = offset
+            offset += text.get_size()
+        text_section.update_data_hex()
+
+    def move_item(self, item_id, step):
+        """Swap item `item_id` with the one above (step -1) or below (+1), on both item tabs: name,
+        description, battle record. Both change id; the move is kept for "Apply item order".
+        Returns the id the item moved to, None if it did not move."""
+        target = itemids.move_target(item_id, step, itemids.item_count(self._item_name_rows()))
+        if target is None:
+            return None
+        rows = {i: itemids.item_id_to_battle_row(i) for i in (item_id, target)}
+        no_record = [i for i, row in rows.items() if row is None]
+        if target >= itemids.FIRST_ADDED_ITEM and no_record:
+            # 255 has no battle record: the item it swaps with must not need its own
+            other = target if no_record[0] == item_id else item_id
+            if self.item_has_battle_use(other):
+                QMessageBox.information(
+                    self, "Move item",
+                    f"Item {other} is usable in battle and item {no_record[0]} can never be (255 is the "
+                    "engine's \"no item\"): switch its battle use off first to swap them.")
+                return None
+        names_tab = self._section_tabs[itemids.NON_BATTLE_ITEM_SECTION]
+        battle_tab = self._section_tabs[itemids.BATTLE_ITEM_SECTION]
+        names_tab.commit()
+        battle_tab.commit()
+        battle_rows = self._battle_item_rows()
+        if item_id >= itemids.VANILLA_BATTLE_ITEMS:
+            self._swap_section_entries(itemids.NON_BATTLE_ITEM_SECTION,
+                                       item_id - itemids.VANILLA_BATTLE_ITEMS, target - itemids.VANILLA_BATTLE_ITEMS)
+        if not no_record and rows[item_id] < battle_rows and rows[target] < battle_rows:
+            self._swap_section_entries(itemids.BATTLE_ITEM_SECTION, rows[item_id], rows[target])
+        kept = {i: self._battle_data_kept.pop(i) for i in (item_id, target) if i in self._battle_data_kept}
+        for i, data in kept.items():
+            self._battle_data_kept[target if i == item_id else item_id] = data
+        self._item_order.swap(item_id, target)
+        for section_id, tab in ((itemids.NON_BATTLE_ITEM_SECTION, names_tab),
+                                (itemids.BATTLE_ITEM_SECTION, battle_tab)):
+            section = self._section_by_id(section_id)
+            tab.load_section(section, section.section_text_linked)
+        self._after_item_change()
+        return target
+
+    def _move_item(self, section_id, step):
+        item_id = self._selected_item_id(section_id)
+        target = None if item_id is None else self.move_item(item_id, step)
+        if target is not None:
+            self._select_item(section_id, target)
+            self._refresh_item_order_buttons()
+
+    def _on_apply_item_order(self):
+        if self._item_order and apply_item_order(self, self._item_order, self.file_registry, self.item_name):
+            self._item_order.clear()
+            self._refresh_item_order_buttons()
 
     def _add_growable_entry(self, section_id):
         """Append one new blank entry to a "growable" data section (today, only Magic -

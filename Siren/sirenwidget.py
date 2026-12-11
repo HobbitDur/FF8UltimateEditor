@@ -51,6 +51,8 @@ class SirenWidget(QWidget):
         self.item_rows = ItemRowControls("price")
         self.item_rows.add_requested.connect(self._add_item)
         self.item_rows.remove_requested.connect(self._remove_last_item)
+        self.item_rows.move_requested.connect(self._move_item)
+        self.item_list.currentRowChanged.connect(self.item_rows.set_selected_id)
         self.item_search.column.layout().addWidget(self.item_rows)
 
         # Editor (right side)
@@ -134,6 +136,19 @@ class SirenWidget(QWidget):
             return
         self.item_list.takeItem(self.item_list.count() - 1)
         self.item_rows.set_row_count(len(self.manager.price_entries))
+        self._mark_edited()
+
+    def _move_item(self, step):
+        """Move up / down: the selected item's price swaps with the next one's, and the
+        selection follows it to its new id (the names stay: they are the kernel.bin's, by id)."""
+        item_id = self.item_list.currentRow()
+        target = self.manager.move_item(item_id, step)
+        if target is None:
+            return
+        for row in (item_id, target):
+            self.item_list.item(row).setText(self._item_label(self.manager.price_entries[row]))
+        self.item_list.setCurrentRow(target)
+        self.reload_selected_item()
         self._mark_edited()
 
     def _mark_edited(self):

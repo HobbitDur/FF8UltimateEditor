@@ -77,6 +77,19 @@ class KadowakiManager:
         self.menu_items.pop()
         return True
 
+    def move_item(self, item_id, step):
+        """Swap row `item_id` with the one above (step -1) or below (+1): both items change id
+        (itemids.move_target). Returns the id the item moved to, None if it cannot move."""
+        target = itemids.move_target(item_id, step, len(self.menu_items))
+        if target is None:
+            return None
+        items = self.menu_items
+        items[item_id], items[target] = items[target], items[item_id]
+        for moved_id in (item_id, target):
+            items[moved_id].item_id = moved_id
+            items[moved_id].name = self.get_item_name(moved_id)
+        return target
+
     def rename_items(self):
         for menu_item in self.menu_items:
             menu_item.name = self.get_item_name(menu_item.item_id)

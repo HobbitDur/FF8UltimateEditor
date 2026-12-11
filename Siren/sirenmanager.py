@@ -101,6 +101,19 @@ class SirenManager:
         self.price_entries.pop()
         return True
 
+    def move_item(self, item_id, step):
+        """Swap row `item_id` with the one above (step -1) or below (+1): both items change id
+        (itemids.move_target). Returns the id the item moved to, None if it cannot move."""
+        target = itemids.move_target(item_id, step, len(self.price_entries))
+        if target is None:
+            return None
+        entries = self.price_entries
+        entries[item_id], entries[target] = entries[target], entries[item_id]
+        for moved_id in (item_id, target):
+            entries[moved_id].item_id = moved_id
+            entries[moved_id].name = self.get_item_name(moved_id)
+        return target
+
     def rename_items(self):
         for price_entry in self.price_entries:
             price_entry.name = self.get_item_name(price_entry.item_id)

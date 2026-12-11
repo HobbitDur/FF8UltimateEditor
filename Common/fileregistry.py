@@ -174,6 +174,13 @@ class FileRegistry(QObject):
         with busy_cursor():   # every tool using this file loads it now, on the UI thread
             self.file_changed.emit(file_name)
 
+    def reload_file(self, file_name):
+        """Every tool that has this file loaded reads it again from disk: another tool wrote it
+        (SolomonRing's "Apply item order" rewriting mitem.bin and price.bin)."""
+        for binding in self._routed(file_name):
+            if binding.is_loaded:
+                binding.reload_from_disk()
+
     def close_file(self, file_name):
         """Remove a file from the opened files: file_closed tells every tool to drop it, then
         file_changed refreshes the views that list or count the opened files."""

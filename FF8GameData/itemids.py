@@ -83,3 +83,73 @@ def item_problems(battle_rows: int, non_battle_rows: int) -> list:
             problems.append(f"Battle item {last_battle_id} has no Item Names row: the item names go up "
                             f"to id {item_count(non_battle_rows) - 1}.")
     return problems
+
+
+# ---------------------------------------------------------------------------- moving items
+# An item's id is its row, so "moving" an item up or down swaps it with the item next to it: both
+# change id. Only within one block of ids, where both rows have the same shape in kernel.bin:
+# 1-32 (battle items, section 8 records), 33-198 (section 9 rows), 199+ (added: a section 9 row and,
+# up to 254, a section 8 record). 0 is "no item" and never moves.
+MOVE_TOOLTIP = ("Swap the selected item with the one above / below: both change id ({where}).\n"
+                "Nothing else follows the new ids: shops, monster drops, field scripts, refine, Shot's\n"
+                "ammo, saves... still use the old ones. Moves stay inside 1-32, 33-198 and 199+.")
+
+
+def move_block(item_id: int):
+    """The block of ids an item can move inside: 0 (never moves), 1 (1-32), 2 (33-198), 3 (199+)."""
+    if item_id <= 0:
+        return 0
+    if item_id < VANILLA_BATTLE_ITEMS:
+        return 1
+    if item_id < FIRST_ADDED_ITEM:
+        return 2
+    return 3
+
+
+def move_target(item_id: int, step: int, item_count: int):
+    """The id `item_id` swaps with when moved by `step` (-1 up, +1 down) among `item_count` ids,
+    or None when it cannot move that way."""
+    target = item_id + step
+    if item_id <= 0 or not 0 < target < item_count or move_block(item_id) != move_block(target):
+        return None
+    return target
+
+
+class ItemOrder:
+    """The moves made since the last apply, as one reordering: `source(i)` is the id whose data
+    now belongs at id i. Moving back undoes a move, so nothing stays pending."""
+
+    def __init__(self):
+        self._source = {}
+
+    def swap(self, a: int, b: int):
+        self._source[a], self._source[b] = self.source(b), self.source(a)
+        for item_id in (a, b):
+            if self._source[item_id] == item_id:
+                del self._source[item_id]
+
+    def source(self, item_id: int) -> int:
+        return self._source.get(item_id, item_id)
+
+    def moved_ids(self) -> list:
+        return sorted(self._source)
+
+    def __bool__(self):
+        return bool(self._source)
+
+    def clear(self):
+        self._source.clear()
+
+    def apply_to_rows(self, data: bytes, row_size: int = 4) -> bytes:
+        """`data` (mitem.bin, price.bin: one row per item id) with its rows in the new order.
+        ValueError when a moved id has no row in it."""
+        rows = len(data) // row_size
+        missing = [item_id for item_id in self.moved_ids() if item_id >= rows]
+        if missing:
+            raise ValueError(f"it has {rows} rows (ids 0-{rows - 1}), no row for item "
+                             + ", ".join(str(item_id) for item_id in missing))
+        result = bytearray(data)
+        for item_id in self.moved_ids():
+            source = self.source(item_id)
+            result[item_id * row_size:(item_id + 1) * row_size] = data[source * row_size:(source + 1) * row_size]
+        return bytes(result)
