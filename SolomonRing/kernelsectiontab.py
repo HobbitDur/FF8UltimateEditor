@@ -42,6 +42,16 @@ def _wrap_tooltip(text: str, width: int = 62) -> str:
 
 
 
+def _number_shift(field):
+    """A plain number (no lookup, not a bool) stored in the high bits of its byte, under a "mask" (e.g. 0xF0,
+    the high half of a byte split in two 4-bit values): the form shows it without its low zeros (0-15, not
+    0-240) and writes it back in place. KernelEntry keeps the raw masked value either way."""
+    mask = field.get("mask")
+    if not mask or field.get("lookup") or field.get("bool"):
+        return 0
+    return (mask & -mask).bit_length() - 1
+
+
 def _gating_bit(field):
     """The {"field", "mask"} checkbox a field is greyed by: "enabled_unless_bit" (enabled while
     unticked) or "enabled_if_bit" (enabled while ticked), or None."""
@@ -198,6 +208,11 @@ class KernelSectionTab(QWidget):
         self._cronos_fields = []
         self._cronos_unlocked = set()    # id() of the locked widgets the Cronos box opens
         self._cronos = False
+        # A byte a Cronos DLL reads as other fields (HP c4 = EvaFormula's two 4-bit values): the vanilla field
+        # says "hidden_with_cronos", the Cronos ones "cronos_only", and the box shows one side or the other:
+        # name -> (shown with the box ticked, label, widget). A sub-box holding only Cronos fields hides with them.
+        self._cronos_gated = {}
+        self._cronos_only_boxes = []
         # Fields shown only on some entries - "visible_from_index" (entries a mod added) or
         # "visible_below_index" (the vanilla ones) - so one byte can read differently on
         # each: name -> (first index, end index, label, widget).
@@ -284,7 +299,7 @@ class KernelSectionTab(QWidget):
             else:
                 meta += " · boolean (0/1 - the engine only ever checks this byte for zero/nonzero)"
         else:
-            max_value = field.get("max", mask if mask is not None else (1 << (8 * size)) - 1)
+            max_value = field.get("max", mask >> _number_shift(field) if mask is not None else (1 << (8 * size)) - 1)
             meta += f" · range 0–{max_value}"
             if mask is not None:
                 meta += f" (mask 0x{mask:02X})"
@@ -358,6 +373,8 @@ class KernelSectionTab(QWidget):
                 # reads better above the offset spinboxes that pick rows within it).
                 self._render_field_block(sub_vbox, sub_map[sg], combos_first=True)
                 vbox.addWidget(sub_box)
+                if all(f.get("cronos_only") for f in sub_map[sg]):
+                    self._cronos_only_boxes.append(sub_box)
 
             self._form_layout.addWidget(box)
 
@@ -644,6 +661,8 @@ class KernelSectionTab(QWidget):
         label.setToolTip(tooltip)
         if field.get("cronos"):
             self._cronos_fields.append((field, label, widget))
+        if field.get("cronos_only") or field.get("hidden_with_cronos"):
+            self._cronos_gated[field["name"]] = (bool(field.get("cronos_only")), label, widget)
         if field.get("visible_from_index") is not None or field.get("visible_below_index") is not None:
             self._index_gated[field["name"]] = (field.get("visible_from_index", 0),
                                                 field.get("visible_below_index", float("inf")),
@@ -653,7 +672,10 @@ class KernelSectionTab(QWidget):
     def _shown_for(self, name, entry_index):
         """Whether a field applies to that entry (always, unless index-gated)."""
         gate = self._index_gated.get(name)
-        return gate is None or gate[0] <= entry_index < gate[1]
+        if gate is not None and not gate[0] <= entry_index < gate[1]:
+            return False
+        cronos_gate = self._cronos_gated.get(name)
+        return cronos_gate is None or cronos_gate[0] == self._cronos
 
     def _emit_aligned_rows(self, vbox, rows):
         """Render a set of rows (each a list of fields). Labels are aligned *per column*
@@ -776,7 +798,11 @@ class KernelSectionTab(QWidget):
         """The Cronos box: each field with a "cronos" entry reads as what the Cronos DLL makes of that
         byte (its label, help, editable state and range); off, as the vanilla field. Only the form
         changes: the value loaded and saved is the same byte either way (a value above the Cronos
-        range shows clamped to it)."""
+        range shows clamped to it). A byte shown as other fields with the box ticked (HP c4) is saved from
+        the fields shown before the switch, then the entry is shown again with the new ones."""
+        reload = self._current_index >= 0 and bool(self._cronos_gated) and bool(enabled) != self._cronos
+        if reload:
+            self._save_entry(self._current_index)
         self._cronos = bool(enabled)
         self._cronos_unlocked = set()
         for field, label, outer in self._cronos_fields:
@@ -789,11 +815,16 @@ class KernelSectionTab(QWidget):
             if kind == "int":
                 mask = field.get("mask")
                 was_blocked = widget.blockSignals(True)    # a new range is not an edit
-                widget.setRange(0, shown.get("max", mask if mask is not None else (1 << (8 * field["size"])) - 1))
+                widget.setRange(0, shown.get("max", mask >> _number_shift(field) if mask is not None
+                                             else (1 << (8 * field["size"])) - 1))
                 widget.blockSignals(was_blocked)
             if not shown.get("readonly"):
                 self._cronos_unlocked.update(id(w) for w in self._concrete_widgets(kind, widget))
         self._apply_locks()
+        if reload:
+            self._load_entry(self._current_index)
+        elif self._current_index < 0:
+            self._apply_field_visibility()
 
     def _emit_single_row(self, vbox, fields, flags=False):
         """One line holding all given fields (natural widths), left-hugged."""
@@ -1071,7 +1102,7 @@ class KernelSectionTab(QWidget):
         # sibling, or - as here - the meaningful low bits of a WORD whose high bits are
         # proven inert) caps the editable range to just those bits.
         mask = field.get("mask")
-        max_value = mask if mask is not None else (1 << (8 * field["size"])) - 1
+        max_value = mask >> _number_shift(field) if mask is not None else (1 << (8 * field["size"])) - 1
         if max_value <= 0x7FFFFFFF:
             spin = NoWheelSpinBox()
             spin.setRange(0, max_value)
@@ -1357,7 +1388,7 @@ class KernelSectionTab(QWidget):
             blocked = [(w, w.blockSignals(True)) for w in self._concrete_widgets(kind, widget)]
             try:
                 if kind == "int":
-                    widget.setValue(value)
+                    widget.setValue(value >> _number_shift(field))
                 elif kind == "hex":
                     widget.setText(f"0x{value:X}")
                 elif kind == "enum":
@@ -1395,11 +1426,20 @@ class KernelSectionTab(QWidget):
         # A byte that means one thing on the vanilla entries and another on entries a mod
         # added (a battle command's padding, then "Behaves like") shows only the field
         # that applies to this entry.
-        for name, (_, _, label, widget) in self._index_gated.items():
-            shown = self._shown_for(name, self._visible_indices[row])
+        self._apply_field_visibility(self._visible_indices[row])
+        self._refresh_menu_refine_display(entry)
+
+    def _apply_field_visibility(self, entry_index=None):
+        """Show the fields that apply: to this entry (index-gated) and to the Cronos box's state."""
+        gated = [(name, label, widget) for name, (_, _, label, widget) in self._index_gated.items()]
+        gated += [(name, label, widget) for name, (_, label, widget) in self._cronos_gated.items()]
+        for name, label, widget in gated:
+            shown = self._shown_for(name, entry_index) if entry_index is not None \
+                else self._cronos_gated.get(name, (self._cronos,))[0] == self._cronos
             label.setVisible(shown)
             widget.setVisible(shown)
-        self._refresh_menu_refine_display(entry)
+        for box in self._cronos_only_boxes:
+            box.setVisible(self._cronos)
 
     @staticmethod
     def _concrete_widgets(kind, widget):
@@ -1461,7 +1501,7 @@ class KernelSectionTab(QWidget):
             if not self._shown_for(name, entry_index):
                 continue
             if kind == "int":
-                entry.set(name, widget.value())
+                entry.set(name, widget.value() << _number_shift(field))
             elif kind == "hex":
                 text = widget.text().strip()
                 try:

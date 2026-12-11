@@ -1692,3 +1692,40 @@ def test_enemy_attack_camera_splits_into_set_slot_and_bits(qapp, tmp_path):
     reloaded.load_file(str(work))
     tab = reloaded._section_tabs[4]
     assert tab._entries[tab._visible_indices[row]].get("camera_change") == 0x08
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_cronos_eva_halves_of_hp_c4(qapp, tmp_path):
+    """Cronos box ticked: the character's HP c4 byte (never read by the game) is two 4-bit values, EvaFormula.dll's
+    Eva base (low) and scaling (high), and HP c4 hides; unticked, HP c4 shows the whole byte. Edits survive
+    the switch and a save."""
+    work = tmp_path / "kernel.bin"
+    work.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(work))
+    tab = widget._section_tabs[7]
+    tab.set_cronos(False)
+    tab.list_widget.setCurrentRow(2)   # Irvine
+    assert tab._shown_for("hp_4", 2) and not tab._shown_for("eva_base", 2)
+    assert all(box.isHidden() for box in tab._cronos_only_boxes)
+
+    tab.set_cronos(True)
+    assert not tab._shown_for("hp_4", 2) and tab._shown_for("eva_base", 2) and tab._shown_for("eva_scaling", 2)
+    assert not any(box.isHidden() for box in tab._cronos_only_boxes)
+    base, scaling = tab._field_widgets["eva_base"][2], tab._field_widgets["eva_scaling"][2]
+    assert (base.maximum(), scaling.maximum()) == (15, 15)
+    base.setValue(5)
+    scaling.setValue(3)
+    tab.set_cronos(False)              # saved from the Cronos fields, then shown as the whole byte
+    assert tab._field_widgets["hp_4"][2].value() == 0x35
+    tab.set_cronos(True)
+    assert (base.value(), scaling.value()) == (5, 3)
+    scaling.setValue(15)
+    widget._save_kernel()
+
+    reloaded = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    reloaded.load_file(str(work))
+    entry = reloaded._section_tabs[7]._entries[2]
+    assert entry.get("hp_4") == 0xF5
+    assert (entry.get("eva_base"), entry.get("eva_scaling")) == (5, 0xF0)   # KernelEntry: raw masked bits
+    assert entry.get("hp_3") == widget._section_tabs[7]._entries[2].get("hp_3")

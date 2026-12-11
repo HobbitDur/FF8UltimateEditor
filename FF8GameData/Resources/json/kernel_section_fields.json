@@ -2912,7 +2912,8 @@
     "group": "Stat coefficients",
     "subgroup": "HP",
     "row": "charstat_hp",
-    "readonly": true
+    "readonly": true,
+    "hidden_with_cronos": true
    },
    {
     "name": "str_1",
@@ -3135,6 +3136,30 @@
     "subgroup": "LUCK",
     "row": "charstat_luck",
     "formula": "char_luck"
+   },
+   {
+    "name": "eva_base",
+    "offset": 11,
+    "size": 1,
+    "mask": 15,
+    "label": "Base",
+    "group": "Stat coefficients",
+    "subgroup": "EVA (Cronos)",
+    "row": "charstat_eva",
+    "cronos_only": true,
+    "help": "Cronos EvaFormula.dll: the character's own Eva, added to the rest of the formula. Eva = Base + floor(sqrt(level / Scaling)) + round((SPD x 1.2 + Luck x 0.8) / 20) + Eva-J, then Eva+%. SPD and Luck are the final ones (junctions, SPD+% / Luck+%). The low 4 bits of the HP c4 byte, which the game never reads. In battle each point of Eva lowers the enemy's hit chance by 1 % point (the target's Luck no longer counts on its own)."
+   },
+   {
+    "name": "eva_scaling",
+    "offset": 11,
+    "size": 1,
+    "mask": 240,
+    "label": "Scaling",
+    "group": "Stat coefficients",
+    "subgroup": "EVA (Cronos)",
+    "row": "charstat_eva",
+    "cronos_only": true,
+    "help": "Cronos EvaFormula.dll: how fast the level part grows, floor(sqrt(level / Scaling)). 1 (or 0) = sqrt(level): 1 at level 1, 3 at 10, 5 at 30, 10 at 100; 4 = half of that. The high 4 bits of the HP c4 byte, which the game never reads. Eva = Base + floor(sqrt(level / Scaling)) + round((SPD x 1.2 + Luck x 0.8) / 20) + Eva-J, then Eva+%."
    }
   ],
   "text_labels": [
