@@ -845,37 +845,102 @@ class KernelSectionTab(QWidget):
         self._formula_popup.show_for(field)
 
     def _make_camera_widget(self, field):
-        """Composite editor for the enemy-attack Camera byte: a 'default (none)' checkbox
-        that greys the rest, a 'force' checkbox (bit 0x80) and the animation index (bits
-        0x7F). 0xFF = default/none. Registered as kind 'camera'; load/save (de)composes
-        the single byte."""
+        """Composite editor for the enemy-attack Camera byte: a 'no opening shot' checkbox
+        (0xFF) that greys the rest, the shot's set (bits 4-6) and slot (bits 0-2) in the
+        monster's camera section, bit 0x08 (no effect on the shot, only on camera variable 0)
+        and the 'force' bit 0x80, then a read-only 'Camera var 0' line: the value the game
+        leaves in camera variable 0 for this byte. Registered as kind 'camera'; load/save
+        (de)composes the single byte."""
         box = QGroupBox(field.get("label", "Camera"))
         box.setToolTip(_wrap_tooltip(field.get("help", "")))
         v = QVBoxLayout(box)
         v.setSpacing(3)
-        unused = QCheckBox("No specific camera (default = 0xFF)")
-        force = QCheckBox("Force this camera (bit 0x80) — play it even in the state that "
-                          "would otherwise skip it")
-        idx_row = QHBoxLayout()
-        idx_lbl = QLabel("Camera animation index")
-        idx = NoWheelSpinBox()
-        idx.setRange(0, 0x7F)
-        idx.setFixedWidth(idx.fontMetrics().horizontalAdvance("127") + 36)
-        idx_row.addWidget(idx_lbl)
-        idx_row.addWidget(idx)
-        idx_row.addStretch(1)
+        unused = QCheckBox("No opening shot (0xFF)")
+        shot_row = QHBoxLayout()
+        set_lbl = QLabel("Set")
+        set_spin = NoWheelSpinBox()
+        set_spin.setRange(0, 7)
+        set_spin.setToolTip("Camera set in the monster's camera section (bits 4-6). "
+                            "A set the monster does not have plays nothing.")
+        slot_lbl = QLabel("Slot")
+        slot_spin = NoWheelSpinBox()
+        slot_spin.setRange(0, 7)
+        slot_spin.setToolTip("Camera animation slot within the set (bits 0-2).")
+        for spin in (set_spin, slot_spin):
+            spin.setFixedWidth(spin.fontMetrics().horizontalAdvance("7") + 36)
+        shot_row.addWidget(set_lbl)
+        shot_row.addWidget(set_spin)
+        shot_row.addSpacing(12)
+        shot_row.addWidget(slot_lbl)
+        shot_row.addWidget(slot_spin)
+        shot_row.addStretch(1)
+        bit3 = QCheckBox("Bit 0x08")
+        bit3.setToolTip("Not used for the shot: the game reads only bits 0-2 for the slot.\n"
+                        "It only adds 8 to Camera var 0 (shown below).")
+        force = QCheckBox("Force this shot (bit 0x80)")
+        force.setToolTip(
+            "Without it, the shot is optional. It plays only if both are true:\n"
+            "1. The roll passes: Random(0..192) >= Threshold.\n"
+            "   Config > Camera Movement picks the threshold:\n"
+            "   - bar full: 0 (always)\n"
+            "   - bar 3/4: 64 (67%)\n"
+            "   - bar half: 128 (34%)\n"
+            "   - bar 1/4: 160 (17%)\n"
+            "   - bar empty: 256 (never)\n"
+            "2. The player is not choosing a target with the finger on\n"
+            "   the models. While the finger is up, the camera stays still.\n"
+            "\n"
+            "With it, the shot is mandatory: no roll, no finger check.\n"
+            "It always plays, even while the finger is up (the game then\n"
+            "shows the targets as a name list).")
+        # Read only: what cameraWhenDoingAction @0x506190 leaves in camera variable 0
+        # (CURRENT_CAMERA_ANIMATION @0x1D97728) for this byte.
+        var0 = QLabel()
+        var0.setToolTip(
+            "Read only: the number the game puts in camera variable 0\n"
+            "for this attack. The attack effect's own camera may read it.\n"
+            "\n"
+            "- When the opening shot plays: the byte without bit 0x80\n"
+            "  (Set x 16 + Bit 0x08 + Slot).\n"
+            "- When it does not: -1 (0xFF, a lost roll, or the finger on\n"
+            "  the models without Force).\n"
+            "\n"
+            "Fire, Fira and the other spell cameras with the same test:\n"
+            "- -1: no effect camera at all.\n"
+            "- 0-7: framed like a character's shot (characters give 0-5).\n"
+            "- 8 and more: framed like a monster's Magic (which gives 8).\n"
+            "Effects whose camera does not read it ignore it.")
         v.addWidget(unused)
+        v.addLayout(shot_row)
+        v.addWidget(bit3)
         v.addWidget(force)
-        v.addLayout(idx_row)
+        v.addWidget(var0)
+
+        def _show_var0():
+            if unused.isChecked():
+                var0.setText("Camera var 0: -1 (no shot)")
+                return
+            value = set_spin.value() << 4 | (8 if bit3.isChecked() else 0) | slot_spin.value()
+            if force.isChecked():
+                var0.setText(f"Camera var 0: {value}")
+            else:
+                var0.setText(f"Camera var 0: {value} when the shot plays, -1 when it does not")
 
         def _sync(_=None):
             on = not unused.isChecked()
-            force.setEnabled(on)
-            idx.setEnabled(on)
-            idx_lbl.setEnabled(on)
+            for w in (set_lbl, set_spin, slot_lbl, slot_spin, bit3, force):
+                w.setEnabled(on)
+            _show_var0()
         unused.toggled.connect(_sync)
+        for spin in (set_spin, slot_spin):
+            spin.valueChanged.connect(lambda _value: _show_var0())
+        for check in (bit3, force):
+            check.toggled.connect(lambda _checked: _show_var0())
+        _show_var0()
 
-        box._cam_unused, box._cam_force, box._cam_index, box._cam_sync = unused, force, idx, _sync
+        box._cam_unused, box._cam_force, box._cam_sync = unused, force, _sync
+        box._cam_set, box._cam_slot, box._cam_bit3 = set_spin, slot_spin, bit3
+        box._cam_var0 = var0
         self._field_widgets[field["name"]] = ("camera", field, box)
         return box
 
@@ -1311,7 +1376,9 @@ class KernelSectionTab(QWidget):
                 elif kind == "camera":
                     widget._cam_unused.setChecked(value == 0xFF)
                     widget._cam_force.setChecked(bool(value & 0x80))
-                    widget._cam_index.setValue(value & 0x7F)
+                    widget._cam_set.setValue((value >> 4) & 0x07)
+                    widget._cam_slot.setValue(value & 0x07)
+                    widget._cam_bit3.setChecked(bool(value & 0x08))
             finally:
                 for blocked_widget, was_blocked in blocked:
                     blocked_widget.blockSignals(was_blocked)
@@ -1337,12 +1404,13 @@ class KernelSectionTab(QWidget):
     @staticmethod
     def _concrete_widgets(kind, widget):
         """The real QWidgets behind a field descriptor - "flags" holds a list of (mask,
-        checkbox) pairs, "camera" a box with three named children and "custom" a composite
+        checkbox) pairs, "camera" a box with five named children and "custom" a composite
         editor that lists its own, not a single widget."""
         if kind == "flags":
             return [cb for _mask, cb in widget]
         if kind == "camera":
-            return [widget._cam_unused, widget._cam_force, widget._cam_index]
+            return [widget._cam_unused, widget._cam_force, widget._cam_set, widget._cam_slot,
+                    widget._cam_bit3]
         if kind == "custom":
             return widget.concrete_widgets()
         return [widget]
@@ -1421,7 +1489,9 @@ class KernelSectionTab(QWidget):
                     entry.set(name, 0xFF)
                 else:
                     entry.set(name, (0x80 if widget._cam_force.isChecked() else 0)
-                              | (widget._cam_index.value() & 0x7F))
+                              | (widget._cam_set.value() & 0x07) << 4
+                              | (0x08 if widget._cam_bit3.isChecked() else 0)
+                              | (widget._cam_slot.value() & 0x07))
         # Refresh the list label in case the name changed.
         self.list_widget.item(row).setText(self._entry_label(entry_index, entry))
 

@@ -1647,3 +1647,48 @@ def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     assert len(tab._entries) == 384
     assert reloaded.dirty_state.dirty, "removing an enemy attack must count as an unsaved edit"
 
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_enemy_attack_camera_splits_into_set_slot_and_bits(qapp, tmp_path):
+    """The enemy attack Camera byte shows as Set (bits 4-6), Slot (bits 0-2), bit 0x08 and the
+    force bit 0x80, 0xFF being 'no opening shot'. Every byte value survives load + store, and
+    0x08 (the shot and camera variable 0 of a monster's Magic) is saved from Set 0 / Slot 0 /
+    bit 0x08."""
+    work = tmp_path / "kernel.bin"
+    work.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(work))
+    attacks = widget._section_tabs[4]
+    _kind, _field, box = attacks._field_widgets["camera_change"]
+    row = attacks.list_widget.currentRow()
+    entry = attacks._entries[attacks._visible_indices[row]]
+
+    for value in range(256):
+        entry.set("camera_change", value)
+        attacks._load_entry(row)
+        attacks._save_entry(row)
+        assert entry.get("camera_change") == value
+
+    entry.set("camera_change", 0xFF)
+    attacks._load_entry(row)
+    assert box._cam_var0.text() == "Camera var 0: -1 (no shot)"
+
+    entry.set("camera_change", 0x9D)
+    attacks._load_entry(row)
+    assert (box._cam_set.value(), box._cam_slot.value()) == (1, 5)
+    assert box._cam_bit3.isChecked() and box._cam_force.isChecked()
+    # Read-only Camera var 0: the byte without bit 0x80 (0x1D = 29), always set when forced.
+    assert box._cam_var0.text() == "Camera var 0: 29"
+
+    box._cam_force.setChecked(False)
+    box._cam_set.setValue(0)
+    box._cam_slot.setValue(0)
+    assert box._cam_var0.text() == "Camera var 0: 8 when the shot plays, -1 when it does not"
+    attacks._save_entry(row)
+    widget._save_kernel()
+
+    reloaded = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    reloaded.load_file(str(work))
+    tab = reloaded._section_tabs[4]
+    assert tab._entries[tab._visible_indices[row]].get("camera_change") == 0x08
