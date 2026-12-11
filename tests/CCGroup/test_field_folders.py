@@ -159,3 +159,30 @@ def test_folders_remembered_by_the_former_open_folder_button_carry_over(qapp, tm
     assert registry.last_folder(widget.REFERENCE_FOLDER_KEY) == "C:/game/field"
     assert registry.last_folder(widget.EDITED_FOLDER_KEY) == "C:/mods/Rework/field"
     widget.deleteLater()
+
+
+def test_open_tab_is_remembered_and_auto_upload_keeps_it(qapp, folders, tmp_path, monkeypatch):
+    """CC Group reopens on the tab left open; Auto-upload reloading the field folders does not
+    jump to the NPC tab (which would then be remembered instead)."""
+    from PyQt6.QtCore import QSettings
+    from CCGroup.ccgroup import CCGroupWidget
+    from Common.fileregistry import FileRegistry
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    vanilla, mod = folders
+    registry = FileRegistry()
+    first = CCGroupWidget(settings=settings, file_registry=registry)
+    first.load_reference_folder(vanilla)  # an explicit open shows the NPC tab
+    first.load_working_folder(mod)
+    assert first.tab_widget.currentWidget() is first.npc_card_game_widget
+    first.tab_widget.setCurrentIndex(0)   # the user goes back to Card values
+    first.deleteLater()
+
+    reopened = CCGroupWidget(settings=settings, file_registry=registry)  # it remembers the folders
+    assert reopened.tab_widget.currentIndex() == 0
+    # Auto-upload reopens the edited folder (the 2-map test vanilla is too small to pass as complete)
+    edited = next(s for s in reopened.auto_import_sources() if s.key == reopened.EDITED_FOLDER_KEY)
+    edited.loader([])
+    assert reopened.npc_card_game_widget.working_folder == mod
+    assert reopened.tab_widget.currentIndex() == 0
+    reopened.deleteLater()

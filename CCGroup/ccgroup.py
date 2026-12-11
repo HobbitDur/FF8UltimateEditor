@@ -1,8 +1,8 @@
 import os
 
-from PyQt6.QtCore import QSettings, pyqtSignal
+from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSpinBox, \
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSlider, \
     QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame
 
 from CCGroup.card import Card
@@ -47,9 +47,13 @@ class CCGroupWidget(QWidget):
         self.setLayout(self.window_layout)
         self.tab_widget = QTabWidget()
         self.window_layout.addWidget(self.tab_widget)
+        # The Card values tab: the option bar stays on top, only the card levels below it scroll.
+        self.card_values_page = QWidget()
+        self.__card_values_layout = QVBoxLayout(self.card_values_page)
+        self.__card_values_layout.setContentsMargins(0, 0, 0, 0)
         self.scroll_widget = QWidget()
         self.scroll_area = QScrollArea()
-        self.tab_widget.addTab(self.scroll_area, "Card values")
+        self.tab_widget.addTab(self.card_values_page, "Card values")
         self.game_data = GameData(game_data_path)
         self.game_data.load_card_data()
         self.npc_card_game_widget = NpcCardGameWidget(icon_path=icon_path, settings=settings,
@@ -99,16 +103,26 @@ class CCGroupWidget(QWidget):
 
         self.__size_slider_label = QLabel("Card size:")
         self.__size_slider_label.setToolTip("Change card size (Min:64, Max:256)")
-        self.__size_slider_widget = QSpinBox()
-        self.__size_slider_widget.setMaximum(256)
+        self.__size_slider_widget = QSlider(Qt.Orientation.Horizontal)
         self.__size_slider_widget.setMinimum(64)
+        self.__size_slider_widget.setMaximum(256)
+        self.__size_slider_widget.setSingleStep(8)
+        self.__size_slider_widget.setPageStep(32)
         self.__size_slider_widget.setValue(128)
+        self.__size_slider_widget.setFixedWidth(150)
         self.__size_slider_widget.setToolTip("Change card size (Min:64, Max:256)")
+        # The cards are redrawn once the slider is released, not at every step of a drag.
+        self.__size_slider_widget.setTracking(False)
         self.__size_slider_widget.valueChanged.connect(self.__change_card_image)
         self.__size_slider_widget.wheelEvent = lambda event: None
+        self.__size_value_label = QLabel("128")
+        self.__size_value_label.setMinimumWidth(30)
+        self.__size_slider_widget.sliderMoved.connect(lambda value: self.__size_value_label.setText(str(value)))
+        self.__size_slider_widget.valueChanged.connect(lambda value: self.__size_value_label.setText(str(value)))
         self.__size_card_layout = QHBoxLayout()
         self.__size_card_layout.addWidget(self.__size_slider_label)
         self.__size_card_layout.addWidget(self.__size_slider_widget)
+        self.__size_card_layout.addWidget(self.__size_value_label)
 
         self.__layout_top = QHBoxLayout()
         self.__layout_top.addLayout(self.__language_layout)
@@ -137,7 +151,8 @@ class CCGroupWidget(QWidget):
         self.__read_language = "en"
         self.game_data.load_exe_data()
 
-        self.__layout_main.addLayout(self.__layout_top)
+        self.__card_values_layout.addLayout(self.__layout_top)
+        self.__card_values_layout.addWidget(self.scroll_area)
         self.empty_hint = QLabel("Open the FF8 exe (Import in the header, \"FF8 exe (card values)\") to edit the card values.\n"
                                  "Pick the FF8 language first if the exe's name does not say it (FF8_EN.exe, FF8_FR.exe).")
         self.empty_hint.setStyleSheet("color: gray; padding: 20px;")
@@ -193,15 +208,19 @@ class CCGroupWidget(QWidget):
         if check is not None:
             self.load_reference_folder(check.root)
 
-    def load_working_folder(self, folder):
-        """Use a checked field folder (Common.fieldfolder) as the one the NPC tab edits."""
-        self.tab_widget.setCurrentWidget(self.npc_card_game_widget)
+    def load_working_folder(self, folder, show_tab=True):
+        """Use a checked field folder (Common.fieldfolder) as the one the NPC tab edits.
+        show_tab=False (Auto-upload) keeps the tab the user left open."""
+        if show_tab:
+            self.tab_widget.setCurrentWidget(self.npc_card_game_widget)
         if self.npc_card_game_widget.set_working_folder(folder):
             self.file_registry.remember_folder(self.EDITED_FOLDER_KEY, folder)
 
-    def load_reference_folder(self, folder):
-        """Use a checked complete field folder (Common.fieldfolder) as the NPC tab's vanilla reference."""
-        self.tab_widget.setCurrentWidget(self.npc_card_game_widget)
+    def load_reference_folder(self, folder, show_tab=True):
+        """Use a checked complete field folder (Common.fieldfolder) as the NPC tab's vanilla reference.
+        show_tab=False (Auto-upload) keeps the tab the user left open."""
+        if show_tab:
+            self.tab_widget.setCurrentWidget(self.npc_card_game_widget)
         if self.npc_card_game_widget.set_reference_folder(folder):
             self.file_registry.remember_folder(self.REFERENCE_FOLDER_KEY, folder)
 
@@ -226,7 +245,7 @@ class CCGroupWidget(QWidget):
         check = check_field_folder(folder, complete=complete)
         if not check.ok:
             raise ValueError(check.error)
-        loader(check.root)
+        loader(check.root, show_tab=False)  # reopening at launch keeps the remembered tab
 
     def __migrate_folder_settings(self):
         """Folders remembered by versions that opened the field folder with the header's former
