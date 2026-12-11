@@ -297,9 +297,14 @@ def _shared_strings(shared: str, texts: list) -> tuple:
 def _write_column(sheet: str, letter: str, first_row: int, indexes: list) -> str:
     """Make `letter` hold one text per row from `first_row` down, and nothing below them: a cell
     already there is replaced, one past the last text is removed. The cells of a row stay in
-    column order (a spreadsheet reads them as they come)."""
+    column order (a spreadsheet reads them as they come).
+
+    A list longer than any column of the sheet (the enemy attacks, once a mod adds some past the
+    last row ref_data was written with) needs rows the sheet does not have: they are added, in
+    row order, and the sheet's dimension grown to take them in."""
     style = _column_style(sheet, letter)
     column = COLUMN_LETTERS.index(letter)
+    sheet = _add_rows(sheet, range(first_row, first_row + len(indexes)))
 
     def write_row(match):
         row_xml = match.group(0)
@@ -317,13 +322,31 @@ def _write_column(sheet: str, letter: str, first_row: int, indexes: list) -> str
             return row_xml.replace(f"<c r=\"{following[0]}{row_number}\"", cell + f"<c r=\"{following[0]}{row_number}\"", 1)
         return row_xml.replace("</row>", cell + "</row>")
 
-    grown = ROW_PATTERN.sub(write_row, sheet)
-    rows = {int(row) for row in ROW_PATTERN.findall(sheet)}
-    missing_rows = [row for row in range(first_row, first_row + len(indexes)) if row not in rows]
-    if missing_rows:
-        raise ValueError(f"The ref_data sheet has no room for {len(missing_rows)} more names "
-                         f"in column {letter}: it stops at row {_last_row(sheet)}")
-    return grown
+    return ROW_PATTERN.sub(write_row, sheet)
+
+
+def _add_rows(sheet: str, wanted_rows) -> str:
+    """Give the sheet an empty <row> for each of `wanted_rows` it lacks, each before the first row
+    numbered past it (a spreadsheet reads the rows in order), and stretch its <dimension>."""
+    existing = {int(row) for row in ROW_PATTERN.findall(sheet)}
+    missing = sorted(set(wanted_rows) - existing)
+    if not missing:
+        return sheet
+    if "<sheetData/>" in sheet:
+        sheet = sheet.replace("<sheetData/>", "<sheetData></sheetData>", 1)
+    rows = [(int(match.group(1)), match.start()) for match in ROW_PATTERN.finditer(sheet)]
+    end = sheet.index("</sheetData>")
+    inserts = {}
+    for row in missing:
+        position = next((start for number, start in rows if number > row), end)
+        inserts.setdefault(position, []).append(f"<row r=\"{row}\"></row>")
+    for position in sorted(inserts, reverse=True):
+        sheet = sheet[:position] + "".join(inserts[position]) + sheet[position:]
+
+    last_row = max(missing[-1], max(existing, default=0))
+    return re.sub(r"(<dimension ref=\"[A-Z]+\d+:[A-Z]+)(\d+)(\")",
+                  lambda match: match.group(1) + str(max(int(match.group(2)), last_row)) + match.group(3),
+                  sheet, count=1)
 
 
 def _column_style(sheet: str, letter: str) -> str:
@@ -333,11 +356,6 @@ def _column_style(sheet: str, letter: str) -> str:
         if int(row) > 1:
             return style
     return ""
-
-
-def _last_row(sheet: str) -> int:
-    rows = [int(match.group(1)) for match in ROW_PATTERN.finditer(sheet)]
-    return max(rows) if rows else 0
 
 
 # ---------------------------------------------------------------------------------------------

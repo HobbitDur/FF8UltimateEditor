@@ -321,6 +321,43 @@ def test_a_workbook_grown_by_position_is_put_right(game_data, tmp_path):
 
 
 @pytest.mark.ff8data(BATTLE_FILE)
+def test_a_workbook_offers_enemy_attacks_past_its_last_row(game_data, tmp_path):
+    """The enemy attacks are the longest list, so they reach the last row the ref_data sheet was
+    written with. Attacks a mod adds after them need rows the sheet does not have yet: they are
+    made, in order, and the sheet's dimension takes them in."""
+    from openpyxl import load_workbook
+
+    path = _monster_workbook(game_data, tmp_path)
+    abilities = {entry["id"]: entry["name"] for entry in game_data.enemy_abilities_data_json["abilities"]}
+    texts = [f"{id_}:{abilities[id_]}" for id_ in sorted(abilities)]
+    assert _offered_column(path, "enemy_ability") == texts
+    with zipfile.ZipFile(path) as opened:
+        reference = opened.read(xlsxnames._ref_data_path(opened)).decode("utf8")
+    last_row = max(int(row) for row in xlsxnames.ROW_PATTERN.findall(reference))
+    assert last_row == len(texts) + 1                                   # the attacks fill the sheet
+
+    new_id = max(abilities) + 1
+    texts += [f"{new_id}:Fire", f"{new_id + 1}:Ifrit Heal"]
+    assert xlsxnames.grow_list_in_workbook(path, "enemy_ability", texts) == 2
+    assert _offered_column(path, "enemy_ability") == texts
+    assert xlsxnames.grow_list_in_workbook(path, "enemy_ability", texts) == 0
+
+    with zipfile.ZipFile(path) as opened:
+        reference = opened.read(xlsxnames._ref_data_path(opened)).decode("utf8")
+        sheet = opened.read("xl/worksheets/sheet1.xml").decode("utf8")
+    rows = [int(row) for row in xlsxnames.ROW_PATTERN.findall(reference)]
+    assert rows == sorted(rows) and rows[-1] == last_row + 2
+    assert re.search(rf"<dimension ref=\"A1:[A-Z]+{last_row + 2}\"", reference)
+    letter = xlsxnames.column_letter(xlsxnames.REF_DATA_COLUMN["enemy_ability"])
+    assert f"ref_data!${letter}$2:${letter}${last_row + 2}" in sheet    # the drop-downs reach them
+
+    workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    column = xlsxnames.REF_DATA_COLUMN["enemy_ability"] + 1
+    assert workbook["ref_data"].cell(row=last_row + 2, column=column).value == f"{new_id + 1}:Ifrit Heal"
+    workbook.close()
+
+
+@pytest.mark.ff8data(BATTLE_FILE)
 def test_a_text_two_lists_offer_is_not_renamed(game_data, tmp_path):
     """"255:Immune" is item 255 and also the card a monster never gives. A cell holds the text, so
     renaming it for the item would relabel every card too: it is left alone and said so."""
