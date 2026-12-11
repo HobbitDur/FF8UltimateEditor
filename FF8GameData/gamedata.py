@@ -121,6 +121,9 @@ class GameData:
         # 1/2/3 reached via 2-byte lead bytes 0x19/0x1a/0x1b. jp_encoding says whether that is in use.
         self.jp_encoding = False
         self.jp_tables = []
+        # The characters of the field font in use (FF8GameData.font.fieldkanji.glyph_chars): code 0x1C NN is
+        # glyph NN - 0x20 of the field's own .tdw. None or a None entry: read and written as {JpNNN}.
+        self.field_glyphs = None
         self.character_table = "latin"
         self.character_table_modified = False
         self.__init_hex_to_str_table()
@@ -231,6 +234,17 @@ class GameData:
             yield
         finally:
             self.translate_hex_to_str_table, self.jp_encoding = saved
+
+    @contextlib.contextmanager
+    def using_field_glyphs(self, chars):
+        """Read and write the texts of one field with the characters of its font (fieldkanji.glyph_chars):
+        its 0x1C codes become kanji and back. {JpNNN} still works for every glyph."""
+        saved = self.field_glyphs
+        self.field_glyphs = chars or None
+        try:
+            yield
+        finally:
+            self.field_glyphs = saved
 
     def table_char(self, table, index):
         """The character of code 0x20 + index of a font table (0 = single byte, 1-3 = Japanese lead
@@ -692,6 +706,14 @@ class GameData:
                         encode_list.append(int(substring[1:3], 16))
                     c += len(substring) + 2  # +2 for the {}
                     continue
+            if self.field_glyphs and char in self.field_glyphs:  # a kanji of the field's own font
+                code = [0x1c, 0x20 + self.field_glyphs.index(char)]
+                # one the game font has too keeps the code the text was loaded with, else the game font's
+                if not (self.jp_encoding and self.encode_jp_char(char) is not None) \
+                        or (jp_prefer and bytes(code) in jp_prefer):
+                    encode_list.extend(code)
+                    c += 1
+                    continue
             if self.jp_encoding:
                 jp_encoded = self.encode_jp_char(char, jp_prefer)
                 if jp_encoded is not None:
@@ -848,8 +870,12 @@ class GameData:
                 i += 1
                 if i < hex_size:
                     hex_val = hex_list[i]
-                    if hex_val >= 0x20:
-                        build_str += "{{Jp{:03}}}".format(hex_val - 0x20)
+                    glyph = hex_val - 0x20
+                    if hex_val >= 0x20 and self.field_glyphs and glyph < len(self.field_glyphs) \
+                            and self.field_glyphs[glyph]:
+                        build_str += self.field_glyphs[glyph]  # a kanji of the field's own font
+                    elif hex_val >= 0x20:
+                        build_str += "{{Jp{:03}}}".format(glyph)
                     else:
                         build_str += "{{x1c{:02x}}}".format(hex_val)
                 else:

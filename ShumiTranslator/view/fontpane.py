@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, Q
 
 from Common.undo import UndoStack
 
+from FF8GameData.font.fieldkanji import kanji_table, picture_key
 from FF8GameData.font.hiresfont import HiresFont
 from FF8GameData.font.lowresfont import LowresFont
 from FF8GameData.font.tdwfile import COLORS, LETTER_SIZE, MAX_WIDTH, TABLE_SIZE, WHITE, TdwFile
@@ -576,7 +577,8 @@ class FontPane(QWidget):
                          + ("sysevn/sysodd" if self.japanese else "sysfld00/01")
                          + "</b>, what FF8 Steam shows): not loaded.")
         if self.additional:
-            lines.append("Field font: its glyphs are the {JpNNN} codes of that field, no character table.")
+            lines.append("Field font: its glyphs are the {JpNNN} codes of that field. The Text shows the kanji of "
+                         "each picture (FF8GameData's field_kanji.json), which the text tabs write instead of the code.")
         else:
             name = self.game_data.character_table_name
             file_name = os.path.basename(self.game_data.character_table_path)
@@ -630,7 +632,11 @@ class FontPane(QWidget):
             self.hires_editor.level = self.hires_levels.level
         self.code_label.setText(self.code_of(letter).hex(" ")
                                 + ("" if low.has_letter(glyph) else "  (no 12 px image for it)"))
-        text = f"{{Jp{letter:03d}}}" if self.additional else self.game_data.table_char(self.table, letter)
+        if self.additional:  # a field font: its code, and the kanji its picture is (fieldkanji)
+            kanji = kanji_table(self.game_data).get(picture_key(self.tdw, glyph)) if self.tdw.has_letter(glyph) else None
+            text = f"{{Jp{letter:03d}}}" + (f" = {kanji}" if kanji else "")
+        else:
+            text = self.game_data.table_char(self.table, letter)
         self.text_edit.setText(text)
         self.text_edit.setReadOnly(self.additional or (self.table > 0 and not self.game_data.jp_encoding))
         self.width_spin.blockSignals(True)
