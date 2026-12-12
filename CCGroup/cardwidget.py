@@ -281,6 +281,20 @@ class CardWidget(QWidget):
 
     # --- edits ----------------------------------------------------------------------------------
 
+    def set_values(self, top, down, left, right, type_id, power) -> bool:
+        """Set the card as if typed in its boxes (an imported .hext). Returns True when it changed.
+        The caller checks the values first: sides 0-10, power 0-255, a known element."""
+        before = (self.card.top_value, self.card.down_value, self.card.left_value, self.card.right_value,
+                  self.card.get_type_int(), self.card.power_value)
+        for side, value in zip(("top", "down", "left", "right"), (top, down, left, right)):
+            self.side_widgets[side].setValue(value)
+        self.power_widget.setValue(power)
+        self.element_widget.setCurrentIndex(self.__type_ids.index(type_id))
+        return before != (top, down, left, right, type_id, power)
+
+    def known_type(self, type_id) -> bool:
+        return type_id in self.__type_ids
+
     def __side_changed(self, side, value):
         setattr(self.card, f"{side}_value", value)
         self.__refresh()

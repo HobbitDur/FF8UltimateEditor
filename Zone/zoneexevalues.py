@@ -9,9 +9,9 @@ place the code elsewhere, so the patch says which exe it is for (as Alexander's 
 Most operands are one byte the CPU sign-extends (push imm8, add reg, imm8, lea reg, [reg + disp8]):
 those values stay in -128..127 (0..127 where a negative one makes no sense).
 """
-import re
 import struct
 from dataclasses import dataclass
+from Common.hext import parse_hext
 
 IMAGE_BASE = 0x400000
 
@@ -236,21 +236,7 @@ class ZoneExeValues:
     @staticmethod
     def parse_hext(text):
         """{virtual address: byte} of a .hext's patch lines (its + offsets applied)."""
-        patches = {}
-        offset = 0
-        for raw in text.splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if not line:
-                continue
-            if line.startswith("+") or line.startswith("-"):
-                offset = int(line[1:], 16) * (1 if line[0] == "+" else -1)
-                continue
-            match = re.fullmatch(r"([0-9A-Fa-f]+)\s*=\s*([0-9A-Fa-f ]+)", line)
-            if match:
-                address = int(match.group(1), 16) + offset
-                for index, byte in enumerate(bytes.fromhex(match.group(2))):
-                    patches[address + index] = byte
-        return patches
+        return parse_hext(text)
 
     def load_hext(self, text):
         """Apply a .hext over the exe's values (its other lines are ignored). Returns the labels it set."""

@@ -9,6 +9,7 @@ from CCGroup.card import Card
 from CCGroup.cardwidget import CardWidget, CHANGED_COLOR
 from CCGroup.npccardgamewidget import NpcCardGameWidget
 from Common.filebinding import FileBinding
+from Common.hext import parse_hext
 from Common.autoimport import AutoImportSource
 from Common.collapsiblesection import CollapsibleSection
 from Common.fieldfolder import check_field_folder, pick_field_folder
@@ -136,6 +137,13 @@ class CCGroupWidget(QWidget):
         self.__collapse_all_button.clicked.connect(lambda: self.__set_all_levels_expanded(False))
         self.__layout_top.addWidget(self.__expand_all_button)
         self.__layout_top.addWidget(self.__collapse_all_button)
+        self.import_hext_button = QPushButton("Import .hext...")
+        self.import_hext_button.setToolTip(
+            "Read a card values .hext (the one Save writes, for the language in FF8 language) back into the\n"
+            "cards, as if you had typed them: then Save writes it again. A card the .hext doesn't set keeps\n"
+            "its value. Open the FF8 exe first.")
+        self.import_hext_button.clicked.connect(lambda: self.import_hext())
+        self.__layout_top.addWidget(self.import_hext_button)
         self.filter_widget = QLineEdit()
         self.filter_widget.setPlaceholderText("Filter cards (name or id)")
         self.filter_widget.setToolTip("Show only the cards whose name contains this text (or with this id),\n"
@@ -166,6 +174,7 @@ class CCGroupWidget(QWidget):
         self.__level_rows = []  # the QHBoxLayout in each section holding its cards
         self.__nb_card = len(self.game_data.card_data_json["card_info"]) - 1 # -1 for the immune
 
+        self.import_hext_button.setEnabled(False)  # until the exe gives the cards
         self.exe_binding.load_opened_file()  # another tool may have opened the exe already
 
     def file_bindings(self):
@@ -180,6 +189,7 @@ class CCGroupWidget(QWidget):
         the field folder you edit for the NPC card players - a folder, since they are read from
         every map of the game at once."""
         return [("FF8 exe (card values)", self.open_exe),
+                ("Card values .hext (onto the opened exe)", self.import_hext),
                 (f"{NpcCardGameWidget.EDITED_TITLE} (NPC card players)", self.open_working_folder)]
 
     def complementary_entries(self):
@@ -348,6 +358,7 @@ class CCGroupWidget(QWidget):
                     card_widget.separator = None
                 row.insertWidget(row.count() - 1, card_widget)  # cards come in id order, before the stretch
             self.empty_hint.setVisible(not self.__card_widget_list)
+            self.import_hext_button.setEnabled(bool(self.__card_widget_list))
             self.__update_level_titles()
             self.__apply_filter()
 
@@ -520,6 +531,79 @@ class CCGroupWidget(QWidget):
         # Saving hext
         with open(file_to_save, "w") as hext_file:
             hext_file.write(hext_str)
+
+    def hext_card_values(self, text, language=None):
+        """{card id: (top, down, left, right, type, power)} of a card values .hext written for
+        language's exe (default: the language box). Read from the menu table, or from the mini-game
+        table for a card the .hext only sets there."""
+        patches = parse_hext(text)
+        offsets = self.game_data.exe_data_json["card_data_offset"]
+        lang_offset = self.__get_lang_offset(language)
+        values = {}
+        for table in ("eng_menu", "eng_game_data"):
+            start = offsets[table] + lang_offset + self.GENERAL_OFFSET
+            for card_id in range(self.__nb_card):
+                address = start + card_id * self.CARD_DATA_SIZE
+                data = [patches.get(address + index) for index in range(6)]
+                if card_id not in values and None not in data:
+                    values[card_id] = tuple(data)
+        return values
+
+    def import_hext(self, path=None) -> int:
+        """Import .hext: put a card values .hext's values in the cards (see hext_card_values).
+        Returns how many cards it changed."""
+        self.tab_widget.setCurrentIndex(0)
+        if not self.__card_widget_list:
+            QMessageBox.information(self, "Import .hext", "Open the FF8 exe first (Import in the header, "
+                                    "\"FF8 exe (card values)\"): the .hext only sets values on top of its cards.")
+            return 0
+        if path is None:
+            path = QFileDialog.getOpenFileName(self, "Import a card values .hext",
+                                               self.file_registry.last_folder("CCGroup hext") or "",
+                                               "Hext (*.hext *.txt)")[0]
+            if not path:
+                return 0
+        self.file_registry.remember_folder("CCGroup hext", os.path.dirname(path))
+        try:
+            with open(path, encoding="utf-8", errors="replace") as hext_file:
+                text = hext_file.read()
+            values = self.hext_card_values(text)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Import .hext", f"Cannot read {path}:\n{error}")
+            return 0
+        language = self.__language_widget.currentText()
+        # The tables of two languages overlap (FR starts 48 cards after EN), so a .hext of the other
+        # language also hits cards of this one, shifted: its own language is the one it covers most.
+        best = max(self.LANG_LIST, key=lambda lang: len(self.hext_card_values(text, lang)))
+        if len(self.hext_card_values(text, best)) > len(values):
+            QMessageBox.information(self, "Import .hext", f"This .hext is written for the {best} exe, not the "
+                                    f"{language} one: pick {best} in FF8 language, then import it again.")
+            return 0
+        if not values:
+            QMessageBox.information(self, "Import .hext", f"This .hext sets no card of the {language} exe.")
+            return 0
+        changed, refused = 0, []
+        for card_widget in self.__card_widget_list:
+            card_id = card_widget.card.get_id()
+            if card_id not in values:
+                continue
+            top, down, left, right, type_id, power = values[card_id]
+            if max(top, down, left, right) > 10 or not card_widget.known_type(type_id):
+                refused.append(f"{card_widget.card.get_name()} ({card_id})")
+                continue
+            if card_widget.set_values(top, down, left, right, type_id, power):
+                changed += 1
+        self.__update_level_titles()
+        message = (f"{len(values)} card(s) read from {os.path.basename(path)}: {changed} changed, "
+                   f"{len(values) - changed - len(refused)} already the same.")
+        if len(values) < self.__nb_card:
+            message += f"\n{self.__nb_card - len(values)} card(s) it doesn't set keep their value."
+        if refused:
+            message += ("\nLeft as they were (a side above A, or an unknown element): " + ", ".join(refused))
+        if changed:
+            message += "\nSave writes the .hext with them."
+        QMessageBox.information(self, "Import .hext", message)
+        return changed
 
     def __get_lang_offset(self, language=None):
         """The card table's distance from the English one, in the exe of language (default: the
