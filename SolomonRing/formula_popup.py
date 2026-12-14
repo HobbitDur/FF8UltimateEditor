@@ -49,6 +49,11 @@ class _LiveEntry:
                 return False
         return False
 
+    @property
+    def entry_index(self):
+        """The entry's index in its section (None without an entry)."""
+        return getattr(self._entry, "entry_index", None)
+
 
 class FormulaPopup(QDialog):
     """Non-modal tool window: formula + editable assumptions + live result. One per tab

@@ -112,6 +112,14 @@ PARAM_DEFS = {
     "gf_summon_mag":  ("Summon MAG bonus", 0, 0, 255,
                        "The SumMag% bonus from magic junctioned to the GF's SumMag slots (raises GF "
                        "damage by (this+100)/100). 0 = no SumMag magic junctioned."),
+    "caster_maxhp":   ("Quistis max HP", 3000, 1, 9999,
+                       "Quistis's max HP in battle - White Wind heals the HP she is missing."),
+    "caster_hp_percent": ("Quistis HP % (cur/max)", 25, 0, 100,
+                       "Quistis's current HP as a percent of her max HP when she casts White Wind. "
+                       "Her limit comes at low HP, so low values are the usual case."),
+    "caster_spr":     ("Quistis SPR", 60, 0, 255,
+                       "Quistis's SPR stat in battle (BATTLE_SLOT_DATA charaStat[3], junctions "
+                       "included). Only Cronos's WhiteWindFormula.dll reads it: +SPR/1020 to the heal."),
     # A switch, not a number: the popup shows it as a checkbox in its battle setup, never as
     # a spinbox (no formula lists it in its "params").
     "cronos_formula": ("Cronos damage formula", 0, 0, 1,
@@ -1420,6 +1428,123 @@ def _with_missing_hp_power(formula, power_field):
     return compute_one
 
 
+# --- Blue Magic parameters (kernel section 21: 16 spells x 4 crisis levels) -----------------------
+# Battle_applyDamage (COMMAND_BLUE_MAGIC) reads the row spell * 4 + crisis level - 1 (QuistisDevour's
+# Overload: its level instead) for the statuses, hit rate and power, and the spell's own Blue Magic
+# entry (section 20) for the attack type, hit count and element. The power goes to
+# Damage_DispatchByAttackType like a spell's: a Quistis cast (a character, never halved as a monster).
+BLUE_MAGIC_SECTION = 20
+BLUE_MAGIC_CRISIS_LEVELS = 4
+WHITE_WIND_TYPE = 25
+WHITE_WIND_DIVISOR = 1020     # 1 + SPR/1020 + power/255 = (1020 + SPR + 4 x power) / 1020
+HEAL_CAP = 9999
+
+# callable(section_id, index) -> that entry of another kernel section, or None (set by SolomonRing):
+# a Blue Magic parameter row finds its spell's attack type through it.
+SECTION_ENTRY = None
+
+
+def white_wind_heal(missing, spr, power, cronos):
+    """The HP White Wind heals: vanilla the missing HP, Cronos's WhiteWindFormula.dll
+    missing x (1020 + SPR + 4 x power) / 1020, rounded down, at most 9999."""
+    if not cronos or missing <= 0:
+        return missing
+    p = max(0, min(255, power))
+    return min(HEAL_CAP, missing * (WHITE_WIND_DIVISOR + spr + 4 * p) // WHITE_WIND_DIVISOR)
+
+
+def _white_wind(power, P, row_text):
+    mhp = P["caster_maxhp"]
+    pct = P["caster_hp_percent"]
+    cur = max(1, _idiv(mhp * pct, 100))
+    missing = mhp - cur
+    spr = P["caster_spr"]
+    cronos = bool(CRONOS_ATTACK_TYPES)
+    heal = white_wind_heal(missing, spr, power, cronos)
+    plot = {"param": "caster_hp_percent", "x_label": "Quistis HP %", "y_label": "HP healed"}
+    if not cronos:
+        return {
+            "params": ("caster_maxhp", "caster_hp_percent"),
+            "symbolic": "heal = Quistis maxHP − Quistis currentHP   (power not used)",
+            "substituted": f"{mhp} − {cur} = {missing}   (power {power} ignored)",
+            "result": f"{missing} HP healed on each ally",
+            "note": row_text + "White Wind (attack type 25, Damage_ComputeCurativeItemSpecial @0x493450 mode 9): "
+                    "every ally gets the HP Quistis is missing; this power byte is never read for the heal "
+                    "(only as 0 / not 0 by the status cure). A Zombie ally takes it as damage. Tick the "
+                    "Cronos box for WhiteWindFormula.dll, where the power raises the heal.",
+            "latex": r"heal = maxHP_{Q} - HP_{Q}",
+            "latex_sub": rf"{mhp} - {cur} = {missing}",
+            "value": missing, "plot": plot,
+        }
+    factor = (WHITE_WIND_DIVISOR + spr + 4 * max(0, min(255, power))) / WHITE_WIND_DIVISOR
+    return {
+        "params": ("caster_maxhp", "caster_hp_percent", "caster_spr"),
+        "symbolic": "heal = (maxHP − HP) × (1 + SPR/1020 + power/255), rounded down, max 9999",
+        "substituted": (f"({mhp} − {cur}) × (1020 + {spr} + 4×{power}) / 1020 = {missing} × {factor:.3f}"
+                        f" = {heal}"),
+        "result": f"{heal} HP healed on each ally   (×{factor:.2f})",
+        "note": row_text + "Cronos WhiteWindFormula.dll: White Wind heals the HP Quistis is missing times "
+                "1 + SPR/1020 (Quistis's SPR, up to +25 %) + power/255 (this byte, up to +100 %): ×1 to ×2.25, "
+                "capped at 9999. Vanilla: the missing HP, power unused. An ally never gets more than its own "
+                "missing HP; a Zombie ally takes it as damage.",
+        "latex": r"heal = \left\lfloor(maxHP_{Q} - HP_{Q})\left(1 + \frac{SPR}{1020} + \frac{power}{255}\right)\right\rfloor",
+        "latex_sub": rf"\left\lfloor {missing}\cdot\frac{{1020 + {spr} + 4\cdot{power}}}{{1020}}\right\rfloor = {heal}",
+        "value": heal, "plot": plot,
+    }
+
+
+class _BlueMagicView:
+    """A Blue Magic parameter row seen as a spell: the spell's attack type and hit count, the row's power,
+    the row's other bytes (hit rate) as they are; a field neither has reads as 0."""
+
+    def __init__(self, entry, values):
+        self._entry = entry
+        self._values = values
+
+    def get(self, name, default=0):
+        if name in self._values:
+            return self._values[name]
+        try:
+            value = self._entry.get(name) if self._entry is not None else None
+        except Exception:
+            value = None
+        return default if value is None else value
+
+
+def _blue_magic_power(value, P, entry):
+    p = entry.get("attack_power") if entry else None
+    if p is None:
+        p = value
+    index = getattr(entry, "entry_index", None)
+    spell = None
+    if index is not None and SECTION_ENTRY is not None:
+        spell = SECTION_ENTRY(BLUE_MAGIC_SECTION, index // BLUE_MAGIC_CRISIS_LEVELS)
+    if spell is not None:
+        att = spell.get("attack_type")
+        hit = spell.get("hit_count") or 1
+        row_text = (f"Crisis level {index % BLUE_MAGIC_CRISIS_LEVELS + 1} row of Blue Magic "
+                    f"{index // BLUE_MAGIC_CRISIS_LEVELS}; the attack type comes from its Blue Magic entry. ")
+    else:   # no other section to read: the entry itself (a test entry) or a Magic Attack
+        try:
+            att = entry.get("attack_type") if entry else 2
+        except Exception:
+            att = 2
+        hit = 1
+        row_text = ""
+    if att == WHITE_WIND_TYPE:
+        return _white_wind(p, P, row_text)
+    view = _BlueMagicView(entry, {"attack_type": att, "spell_power": p, "attack_power": p, "hit_count": hit,
+                                  "str_bonus": 0})
+    if att in (1, 36):
+        out = _physical_damage(p, P, view)
+    elif att in (7, 18, 27, 28, 34, 35):
+        out = _monster_damage(p, P, view)   # no monster stat in these: same formula from Quistis
+    else:
+        out = _magic_damage(p, P, view)
+    out["note"] = row_text + (out.get("note") or "")
+    return out
+
+
 FORMULAS = {
     "status_timer": ("Status duration", _status_timer),
     "dead_timer": ("Summon-check interval", _dead_timer),
@@ -1439,6 +1564,7 @@ FORMULAS = {
     "monster_hit": ("Hit rate (monster attacker)", _monster_hit),
     "monster_damage": ("Enemy attack damage", _with_missing_hp_power(_monster_damage, "attack_power")),
     "status_accuracy": ("Status inflict chance", _status_accuracy),
+    "blue_magic_power": ("Blue Magic damage / healing", _blue_magic_power),
 }
 for _st in _CHAR_STAT_LABELS:
     FORMULAS[f"char_{_st}"] = (f"{_CHAR_STAT_LABELS[_st]} stat curve", _make_char_stat(_st))

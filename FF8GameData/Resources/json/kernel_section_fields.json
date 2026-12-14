@@ -4299,7 +4299,9 @@
     "size": 1,
     "label": "Attack power",
     "group": "Data",
-    "help": "Base power fed into the damage formula."
+    "help": "Base power fed into the damage formula of this spell's attack type (its Blue Magic entry), at this crisis level. White Wind (attack type 25) does not use it: it heals the HP Quistis is missing.",
+    "formula": "blue_magic_power",
+    "cronos": {"label": "Attack power", "help": "Base power fed into the damage formula of this spell's attack type (its Blue Magic entry), at this crisis level (with QuistisDevour's Overload: at that level). Cronos WhiteWindFormula.dll: White Wind (attack type 25) heals Quistis's missing HP x (1 + SPR/1020 + power/255), up to x2.25, at most 9999.", "readonly": false, "max": 255}
    },
    {
     "name": "hit_rate",

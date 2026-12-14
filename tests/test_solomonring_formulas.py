@@ -8,7 +8,8 @@ from PyQt6.QtWidgets import QApplication
 
 from SolomonRing import formula_latex, formula_specs
 
-ATTACK_TYPED = ("magic_damage", "monster_damage", "status_accuracy", "weapon_hit", "monster_hit")
+ATTACK_TYPED = ("magic_damage", "monster_damage", "status_accuracy", "weapon_hit", "monster_hit",
+                "blue_magic_power")
 
 
 class _Entry(dict):
@@ -233,3 +234,59 @@ def test_cronos_attack_type_30_renders_as_math(qapp, cronos_attack_types):
         out = formula_specs.compute(key, 20, _Entry(attack_type=30))
         for field in ("latex", "latex_sub"):
             assert formula_latex.render(out[field], "#000000") is not None, (key, field, out[field])
+
+
+class _BlueMagicRow(_Entry):
+    """A Blue Magic parameter row (kernel section 21): its index is spell x 4 + crisis level - 1."""
+
+    def __init__(self, index, **fields):
+        super().__init__(**fields)
+        self.entry_index = index
+
+
+@pytest.fixture
+def blue_magic_spells():
+    """Section 20 as SolomonRing serves it: Laser Eye (0) Magic Attack, Gatling Gun (8) physical,
+    White Wind (11) attack type 25."""
+    spells = {0: _Entry(attack_type=2, hit_count=1), 8: _Entry(attack_type=1, hit_count=1),
+              11: _Entry(attack_type=25, hit_count=1)}
+    formula_specs.SECTION_ENTRY = lambda section, index: spells.get(index) if section == 20 else None
+    saved = {k: formula_specs.PARAM_VALUES[k] for k in ("caster_maxhp", "caster_hp_percent", "caster_spr")}
+    yield
+    formula_specs.SECTION_ENTRY = None
+    formula_specs.PARAM_VALUES.update(saved)
+
+
+def test_white_wind_heal_follows_the_dll():
+    """WhiteWindFormula.dll's own examples (its in-process test): missing x (1020 + SPR + 4 x power) / 1020."""
+    heal = formula_specs.white_wind_heal
+    assert heal(6000, 120, 0, True) == 6705
+    assert heal(1000, 0, 64, True) == 1250
+    assert heal(1000, 255, 255, True) == 2250
+    assert heal(6000, 255, 255, True) == 9999                   # 13500, capped
+    assert heal(2000, 102, 128, True) == 3203
+    assert heal(0, 200, 255, True) == 0
+    assert heal(6000, 255, 255, False) == 6000                  # vanilla: the missing HP
+
+
+def test_white_wind_row_uses_the_power_only_with_cronos(blue_magic_spells):
+    formula_specs.PARAM_VALUES.update(caster_maxhp=7000, caster_hp_percent=14, caster_spr=120)   # 980 HP
+    row = _BlueMagicRow(11 * 4 + 3, attack_power=128, hit_rate=255)                             # CL4
+    vanilla = formula_specs.compute("blue_magic_power", 128, row)
+    assert vanilla["value"] == 6020 and "caster_spr" not in vanilla["params"]
+    formula_specs.CRONOS_ATTACK_TYPES = True
+    try:
+        cronos = formula_specs.compute("blue_magic_power", 128, row)
+    finally:
+        formula_specs.CRONOS_ATTACK_TYPES = False
+    assert cronos["value"] == 6020 * (1020 + 120 + 512) // 1020 == 9750
+    assert cronos["plot"]["param"] == "caster_hp_percent" and "caster_spr" in cronos["params"]
+    assert "Crisis level 4 row of Blue Magic 11" in cronos["note"]
+
+
+def test_blue_magic_rows_use_their_spells_attack_type(blue_magic_spells):
+    laser = formula_specs.compute("blue_magic_power", 40, _BlueMagicRow(0, attack_power=40))
+    spell = formula_specs.compute("magic_damage", 40, _Entry(attack_type=2, spell_power=40, hit_count=1))
+    assert laser["value"] == spell["value"] and laser["title"] == "Blue Magic damage / healing"
+    gatling = formula_specs.compute("blue_magic_power", 100, _BlueMagicRow(8 * 4 + 2, attack_power=100))
+    assert "attacker_str" in gatling["params"]                 # physical, Quistis's STR

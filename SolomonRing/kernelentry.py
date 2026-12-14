@@ -30,6 +30,11 @@ class KernelEntry:
         self._payload = subsection.get_data_list()[-1].get_data_hex()
         self._payload_start = subsection.nb_data_with_offset() * SubSectionData.OFFSET_SIZE
 
+    @property
+    def entry_index(self) -> int:
+        """This entry's index in its section (a Blue Magic parameter row's spell and crisis level)."""
+        return self._entry_index
+
     # ------------------------------------------------------------------ raw fields
     def has_field(self, name: str) -> bool:
         return name in self._fields

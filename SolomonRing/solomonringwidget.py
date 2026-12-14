@@ -88,6 +88,7 @@ class SolomonRingWidget(QWidget):
         cronos = bool(settings.value(self.CRONOS_KEY, defaultValue=False, type=bool)) if settings is not None else False
         self.registry.set_cronos_effects(cronos)
         formula_specs.CRONOS_ATTACK_TYPES = cronos
+        formula_specs.SECTION_ENTRY = self._section_entry   # Blue Magic params read their spell's type
         self.loaded_filename = None
 
         with open(os.path.join(game_data_folder, "Resources", "json", "kernel_section_fields.json"),
@@ -509,6 +510,13 @@ class SolomonRingWidget(QWidget):
         """The sections sharing the ability id space, in id order."""
         return [section["id"] for section in self.game_data.kernel_data_json["sections"]
                 if section.get("ability_pool")]
+
+    def _section_entry(self, section_id, index):
+        """Entry ``index`` of section ``section_id`` as its tab holds it (None if no such tab or entry): a
+        formula reading another section, like a Blue Magic parameter row its spell's attack type."""
+        tab = self._section_tabs.get(section_id)
+        entries = getattr(tab, "_entries", None) or []
+        return entries[index] if 0 <= index < len(entries) else None
 
     def _section_by_id(self, section_id):
         return next((s for s in self.kernel_manager.section_list if s is not None and s.id == section_id), None)
