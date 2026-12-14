@@ -1,0 +1,137 @@
+"""The Cronos new cards table (CCGroup/cronoscards.py): read like Cronos' MoreCards.dll reads cards.csv
+(same order, levels, rejected lines), written back unchanged, edited, and the new cards' own pictures."""
+import struct
+
+from CCGroup import cronoscards
+from CCGroup.cronoscards import CardTable, NewCard, VanillaMove
+
+SAMPLE = """# header line
+#
+110 ; 10 ; 2 ; 3 ; 2 ; A ; none ; 20 ; normal ; ; 0 ; G-Soldier ; G-Soldier, Elite Soldier
+111 ; start ; 1 ; 1 ; 1 ; 1 ; fire ; 5 ; normal ; ; 3 ; Esthar Soldier
+# a comment kept above Omega
+112 ; 76 ; 8 ; 7 ; 4 ; 6 ; holy ; 100 ; rare ; ; 76 ; Omega Weapon   # trailing comment
+5 ; 110
+113 ; 999 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Bad
+113 ; 200 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Bad
+114 ; 1 ; 0 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Bad
+115 ; 1 ; 1 ; 1 ; 1 ; 1 ; lava ; 1 ; normal ; ; 0 ; Bad
+116 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; epic ; 0 ; Bad
+117 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 110 ; Bad
+118 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Bad@
+110 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Twice
+6 ; 1 ; 1
+119 ; 119 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Self
+"""
+
+
+def test_reads_like_morecards():
+    """The same table and checks as MoreCards' own unit test (DllCreator/MoreCards/tests)."""
+    table = CardTable.from_text(SAMPLE)
+    assert len(table.errors) == 10
+    assert len(table.new_cards()) == 3 and table.count() == 113 and table.levels() == 11
+    assert table.order[0] == 111 and table.order[1] == 0
+    assert table.order.index(110) == 11 and table.order.index(5) == 12
+    assert table.level_of(10) == 1 and table.level_of(110) == 2 and table.level_of(5) == 2
+    assert table.order.index(112) == table.order.index(76) + 1
+    assert table.is_rare(112) and not table.is_rare(110) and table.is_rare(77) and not table.is_rare(76)
+    assert table.new_card(110).right == 10 and table.new_card(111).element == "fire"
+    assert table.new_card(110).source == "G-Soldier, Elite Soldier"
+    assert table.order[112] == 109 and table.level_cards(10) == [107, 108, 109]
+
+
+def test_categories():
+    table = CardTable.from_text("110 ; 76 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Plain\n"
+                                "111 ; 110 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; rare ; ; 0 ; Rare\n"
+                                "112 ; 111 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; rare ; gf ; 0 ; Rare GF\n"
+                                "113 ; 112 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; PLAYER ; 0 ; Player\n"
+                                "3 ; 2 ; ; ; ; ; ; ; ; boss\n"
+                                "114 ; 113 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; hero ; 0 ; Bad\n"
+                                "4 ; 3 ; ; ; ; ; ; ; ; boss ; 4\n")
+    assert len(table.errors) == 2
+    assert table.category_of(110) == "monster" and table.category_of(111) == "boss"
+    assert table.category_of(112) == "gf" and table.category_of(113) == "player"
+    assert table.category_of(3) == "boss" and table.order.index(3) == 3
+    assert table.category_of(4) == "monster" and table.category_of(77) == "gf" and table.category_of(99) == "player"
+
+
+def test_written_back_unchanged():
+    text = ("# MoreCards header\n#\n# id ; after ; ...\n"
+            "# Test level\n"
+            "110 ; 76 ; 8 ; 3 ; 7 ; 6 ; thunder ; 84 ; normal ; monster ; 28 ; GIM52A\n"
+            "113 ; 110 ; 7 ; 6 ; 8 ; 4 ; none ; 85 ; normal ; monster ; 73 ; Esthar Soldier II ; Esthar Soldier\n"
+            "120 ; 113 ; 8 ; 6 ; 3 ; A ; wind ; 86 ; rare ; ; 16 ; Paratrooper ; ; 118 ; 5 ; 2\n"
+            "0 ; start ; ; ; ; ; ; ; ; boss\n"
+            "12 ; 5\n")
+    table = CardTable.from_text(text)
+    assert not table.errors
+    assert table.to_text() == text
+    again = CardTable.from_text(table.to_text())
+    assert again.order == table.order
+
+
+def test_edit_add_move_remove():
+    table = CardTable()
+    gim = table.add_new_card(43, name="GIM52A", top=8, down=3, left=7, right=6, element="thunder", power=84)
+    assert gim.card_id == 110 and table.level_of(110) == 5 and table.order[44] == 110
+    faculty = table.add_new_card(110, name="Garden Faculty")
+    assert faculty.card_id == 111 and table.order[45] == 111
+    table.move(110, 76)  # GIM52A to the end of level 7: Garden Faculty now follows card 43
+    assert table.order.index(110) == table.order.index(76) + 1
+    assert table.order[44] == 111
+    table.move(111, 110)
+    assert table.order.index(111) == table.order.index(110) + 1
+    table.remove_new_card(110)  # Garden Faculty takes its place, after 76
+    assert table.order.index(111) == table.order.index(76) + 1
+    again = CardTable.from_text(table.to_text())
+    assert not again.errors and again.order == table.order
+
+
+def test_lines_written_so_every_after_is_defined_above():
+    table = CardTable()
+    first = table.add_new_card(76, name="First")
+    second = table.add_new_card(first.card_id, name="Second")
+    table.move(first.card_id, second.card_id)  # a loop would be refused by the game; here: second after 76
+    table.move(second.card_id, 76)
+    table.move(first.card_id, second.card_id)
+    again = CardTable.from_text(table.to_text())
+    assert not again.errors and again.order == table.order
+
+
+def test_vanilla_category_kept_on_its_line():
+    table = CardTable()
+    table.set_category(0, "boss")
+    assert table.category_of(0) == "boss" and table.order[:2] == [0, 1]
+    assert CardTable.from_text(table.to_text()).category_of(0) == "boss"
+    table.set_category(0, "monster")  # back to its own: the line goes away
+    assert table.entries == []
+
+
+def _art_page(slot_colours):
+    """A TIM like make_card_art.py writes: 8 bpp, palette of 256, 256x192, slots of 64x64, 4 a row."""
+    clut = struct.pack("<IHHHH", 12 + 512, 0, 216, 256, 1) + struct.pack("<256H", *([0] + [0x7FFF] * 255))
+    pixels = bytearray(256 * 192)
+    for slot, colour in slot_colours.items():
+        x0, y0 = (slot % 4) * 64, (slot // 4) * 64
+        for y in range(64):
+            pixels[(y0 + y) * 256 + x0:(y0 + y) * 256 + x0 + 64] = bytes([colour]) * 64
+    image = struct.pack("<IHHHH", 12 + len(pixels), 896, 0, 128, 192) + bytes(pixels)
+    data = struct.pack("<II", 0x10, 9) + clut + image
+    return data + bytes(51200 - len(data))
+
+
+def test_own_pictures_next_to_cards_csv(tmp_path):
+    cronos = tmp_path / "cronos"
+    (cronos / "cardart").mkdir(parents=True)
+    (cronos / "cards.csv").write_text("")
+    (cronos / "cardart" / "art_00.tim").write_bytes(_art_page({0: 5, 3: 7}))
+    (cronos / "cardart" / "art_01.tim").write_bytes(_art_page({10: 1}))
+    pictures = cronoscards.own_pictures(str(cronos / "cards.csv"))
+    assert sorted(pictures) == [110, 113, 131]
+    assert pictures[110].size == (64, 64) and pictures[110].getpixel((10, 10))[3] == 255
+    assert cronoscards.own_pictures(str(tmp_path / "elsewhere.csv")) == {}
+
+
+def test_element_bits():
+    assert [cronoscards.element_bits(name) for name in cronoscards.ELEMENTS] == [0, 1, 2, 4, 8, 16, 32, 64, 128]
+    assert cronoscards.element_of_bits(32) == "wind" and cronoscards.element_of_bits(3) == "none"

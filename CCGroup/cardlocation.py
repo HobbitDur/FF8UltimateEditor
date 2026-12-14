@@ -29,6 +29,40 @@ LOCATION_PLAYER = 240
 # 100 makes the first rare certain, 200 makes every rare certain; 201-255 act like 200.
 MAX_RARE_CHANCE = 200
 
+# Cronos (MoreCards.dll), with the Cronos options: its cards.csv (cronoscards.CardTable) gives the cards' order,
+# so each level's cards, and the NPC levels go one further: level 8 (bit 7, which vanilla ignores; MoreCards
+# deals from a level past 7 only when it holds a normal card). None / False = vanilla.
+_card_table = None
+_cronos_levels = False
+CRONOS_NB_LEVELS = NB_LEVELS + 1
+
+
+def set_cronos(card_table=None, cronos_levels: bool = False):
+    """Follow a Cronos cards.csv (None = vanilla order) and offer level 8 (Cronos options)."""
+    global _card_table, _cronos_levels
+    _card_table = card_table
+    _cronos_levels = cronos_levels
+
+
+def card_table():
+    return _card_table
+
+
+def nb_levels():
+    """How many levels an NPC can be given: 7, 8 with the Cronos options."""
+    return CRONOS_NB_LEVELS if _cronos_levels else NB_LEVELS
+
+
+def level_mask_all():
+    return (1 << nb_levels()) - 1
+
+
+def is_normal_card(card_id: int):
+    """A card dealt from the levels: not rare, existing (new cards too with a Cronos table)."""
+    if _card_table is not None:
+        return _card_table.exists(card_id) and not _card_table.is_rare(card_id)
+    return 0 <= card_id < RARE_CARD_FIRST_ID
+
 
 def is_rare_card(card_id: int):
     return RARE_CARD_FIRST_ID <= card_id <= RARE_CARD_LAST_ID
@@ -51,21 +85,35 @@ def effective_level_mask(level_mask: int):
     return level_mask if level_mask else 1
 
 
-def enabled_levels(level_mask: int):
-    """Level indexes (0 = Lv1) the normal cards are drawn from."""
+def checked_levels(level_mask: int):
+    """Level indexes (0 = Lv1) the mask names, among the levels an NPC can be given (nb_levels)."""
     mask = effective_level_mask(level_mask)
-    return [level for level in range(NB_LEVELS) if mask & (1 << level)]
+    return [level for level in range(nb_levels()) if mask & (1 << level)]
+
+
+def enabled_levels(level_mask: int):
+    """Level indexes (0 = Lv1) the normal cards are drawn from: past level 7 (Cronos) only a level that
+    holds a normal card, like MoreCards; none left = level 1."""
+    levels = [level for level in checked_levels(level_mask)
+              if level < NB_LEVELS or any(is_normal_card(card_id) and card_id != CARD_NEVER_DEALT
+                                          for card_id in level_cards(level))]
+    if not levels and _cronos_levels and level_mask & 0xFF:
+        return [0]
+    return levels
 
 
 def levels_text(level_mask: int):
     """Readable level list of a mask, e.g. 'Lv1-3' or 'Lv2, Lv3, Lv5'."""
-    levels = [level + 1 for level in enabled_levels(level_mask)]
+    levels = [level + 1 for level in checked_levels(level_mask)]
     if len(levels) > 2 and levels == list(range(levels[0], levels[-1] + 1)):
         return f"Lv{levels[0]}-{levels[-1]}"
     return ", ".join(f"Lv{level}" for level in levels)
 
 
 def level_cards(level: int):
+    """The cards of a level (0 = Lv1): ids in display order (a Cronos table's, or 11 vanilla ids)."""
+    if _card_table is not None:
+        return _card_table.level_cards(level)
     first = level * NB_CARDS_PER_LEVEL
     return list(range(first, first + NB_CARDS_PER_LEVEL))
 
@@ -73,7 +121,7 @@ def level_cards(level: int):
 def normal_card_pool(level_mask: int):
     """Every normal card the NPC can be dealt (card 47 excluded)."""
     return [card_id for level in enabled_levels(level_mask) for card_id in level_cards(level)
-            if card_id != CARD_NEVER_DEALT]
+            if card_id != CARD_NEVER_DEALT and is_normal_card(card_id)]
 
 
 def rare_pick_chances(nb_candidates: int, rare_chance: int):
@@ -117,9 +165,14 @@ def roll_opponent_hand(level_mask: int, rare_chance: int, rare_candidates, rng: 
                 break
     levels = enabled_levels(level_mask)
     while len(hand) < NB_CARDS_IN_HAND:
-        card_id = levels[rng.randrange(len(levels))] * NB_CARDS_PER_LEVEL + rng.randrange(NB_CARDS_PER_LEVEL)
-        if card_id == CARD_NEVER_DEALT or card_id in hand:
-            continue
+        for _ in range(10000):  # MoreCards gives up after 10000 tries (a level with too few normal cards)
+            cards = level_cards(levels[rng.randrange(len(levels))])
+            place = rng.randrange(NB_CARDS_PER_LEVEL)
+            card_id = cards[place] if place < len(cards) else None
+            if card_id is not None and card_id != CARD_NEVER_DEALT and card_id not in hand and is_normal_card(card_id):
+                break
+        else:
+            card_id = 0  # Geezard, like the game when nothing fits
         hand.append(card_id)
     return hand
 

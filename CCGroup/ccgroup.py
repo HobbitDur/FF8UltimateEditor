@@ -3,10 +3,12 @@ import os
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSlider, \
-    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame
+    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame, QCheckBox, QDialog
 
+from CCGroup import cronoscards
 from CCGroup.card import Card
 from CCGroup.cardwidget import CardWidget, CHANGED_COLOR
+from CCGroup.newcardwidget import NewCardAdapter, NewCardDialog, NewCardWidget
 from CCGroup.npccardgamewidget import NpcCardGameWidget
 from Common.filebinding import FileBinding
 from Common.hext import parse_hext
@@ -26,6 +28,7 @@ class CCGroupWidget(QWidget):
     EDITED_FOLDER_KEY = "CCGroup field folder"
     REFERENCE_FOLDER_KEY = "CCGroup vanilla field folder"
     CARD_DATA_SIZE = 8
+    CARDS_FILE_NAME = "Cronos cards.csv"
     CARDS_PER_LEVEL = 11  # the in-game Cards menu: levels 1 to 10, 11 cards each
     GENERAL_OFFSET = 0x400000
     LANG_LIST = ["en", "fr"]
@@ -76,6 +79,19 @@ class CCGroupWidget(QWidget):
         # shared header toolbar (Import, from either tab; Save acts on this tab only - see file_bindings).
         self.exe_binding = FileBinding("FF8 exe", file_registry, load_callback=self.load_file,
                                        save_callback=self.__save_file, file_filter="*.exe")
+        # Cronos (MoreCards.dll): its new cards table, <mod>/cronos/cards.csv. A side file offered with the
+        # Cronos options; Save writes it back when it was edited. Its new cards show among the vanilla ones,
+        # in its order, and the NPC tab follows it (levels, decks).
+        self.cards_binding = FileBinding(self.CARDS_FILE_NAME, file_registry, load_callback=self.load_card_table,
+                                         save_callback=self.__save_card_table,
+                                         file_filter="Cronos cards table (cards*.csv)", complementary=True)
+        self.cards_binding.file_closed.connect(lambda _path: self.load_card_table(""))
+        self.card_table = None          # cronoscards.CardTable of the open cards.csv
+        self.card_table_path = ""
+        self.card_table_edited = False  # changed here since it was opened or saved
+        self.card_pictures = {}         # its new cards' own pictures (cronos/cardart)
+        self.__new_widgets = {}         # card id -> NewCardWidget
+        self.__shown = []               # every card widget in display order (levels = slices of 11)
         self.__save_dialog = QFileDialog()
 
         self.__language_label_widget = QLabel(parent=self, text="FF8 language: ")
@@ -144,6 +160,20 @@ class CCGroupWidget(QWidget):
             "its value. Open the FF8 exe first.")
         self.import_hext_button.clicked.connect(lambda: self.import_hext())
         self.__layout_top.addWidget(self.import_hext_button)
+        self.cronos_checkbox = QCheckBox("Cronos options")
+        self.cronos_checkbox.setToolTip(
+            "Cronos' new cards (MoreCards.dll): open its cards.csv (Import complementary, \"Cronos cards.csv\")\n"
+            "to show and edit the new cards among the vanilla ones, in the game's order; Save writes it back.\n"
+            "The same switch as the NPC card players tab's.")
+        self.cronos_checkbox.setChecked(self.npc_card_game_widget.cronos_options_checkbox.isChecked())
+        self.cronos_checkbox.toggled.connect(self.npc_card_game_widget.cronos_options_checkbox.setChecked)
+        self.npc_card_game_widget.cronos_options_checkbox.toggled.connect(self.__cronos_toggled)
+        self.__layout_top.addWidget(self.cronos_checkbox)
+        self.add_card_button = QPushButton("+ New card...")
+        self.add_card_button.setToolTip("Add a new card to cards.csv, right after the card you pick (that decides\n"
+                                        "its level): its values are then edited on the card.")
+        self.add_card_button.clicked.connect(self.add_new_card)
+        self.__layout_top.addWidget(self.add_card_button)
         self.filter_widget = QLineEdit()
         self.filter_widget.setPlaceholderText("Filter cards (name or id)")
         self.filter_widget.setToolTip("Show only the cards whose name contains this text (or with this id),\n"
@@ -176,13 +206,28 @@ class CCGroupWidget(QWidget):
 
         self.import_hext_button.setEnabled(False)  # until the exe gives the cards
         self.exe_binding.load_opened_file()  # another tool may have opened the exe already
+        self.cards_binding.load_opened_file()
+        self.__update_cronos_controls()
 
     def file_bindings(self):
         """What Save and Reload act on: the FF8 exe on the Card values tab. The NPC tab saves its
         field folder through save_folder."""
         if self.tab_widget.currentIndex() == 0:
-            return [self.exe_binding]
+            return [self.exe_binding] + ([self.cards_binding] if self.cronos_checkbox.isChecked() else [])
         return []
+
+    def save_files(self):
+        """The shared Save. Card values tab: the .hext (when a vanilla card changed, or nothing else did) and,
+        with the Cronos options, cards.csv when it was edited. NPC tab: its field folder."""
+        if self.tab_widget.currentIndex() != 0:
+            self.save_folder()
+            return True
+        cards_to_save = self.cronos_checkbox.isChecked() and self.card_table is not None and self.card_table_edited
+        if self.__card_widget_list and (self.has_unsaved_edits() or not cards_to_save):
+            self.exe_binding.save()
+        if cards_to_save:
+            self.cards_binding.save()
+        return True
 
     def import_entries(self):
         """Import, the same from either tab (each opens its tab): the FF8 exe for the card values, or
@@ -193,8 +238,12 @@ class CCGroupWidget(QWidget):
                 (f"{NpcCardGameWidget.EDITED_TITLE} (NPC card players)", self.open_working_folder)]
 
     def complementary_entries(self):
-        return [(f"{NpcCardGameWidget.REFERENCE_TITLE} (NPC card players, read-only)",
-                 self.open_reference_folder)]
+        entries = [(f"{NpcCardGameWidget.REFERENCE_TITLE} (NPC card players, read-only)",
+                    self.open_reference_folder)]
+        if self.cronos_checkbox.isChecked():
+            entries.append((f"{self.CARDS_FILE_NAME} (Cronos new cards: <mod>/cronos/cards.csv)",
+                            lambda: self.cards_binding.open_remembered(self)))
+        return entries
 
     def open_exe(self):
         if self.exe_binding.open_remembered(self):
@@ -235,7 +284,8 @@ class CCGroupWidget(QWidget):
             self.file_registry.remember_folder(self.REFERENCE_FOLDER_KEY, folder)
 
     def auto_import_bindings(self):
-        return [self.exe_binding]  # from either tab, like Import
+        # from either tab, like Import; cards.csv with the Cronos options
+        return [self.exe_binding] + ([self.cards_binding] if self.cronos_checkbox.isChecked() else [])
 
     def auto_import_sources(self):
         """Auto-upload also reopens the two field folders last opened (checked again: a folder
@@ -307,7 +357,7 @@ class CCGroupWidget(QWidget):
         self.file_bindings_changed.emit()
 
     def __change_card_image(self):
-        for card_widget in self.__card_widget_list:
+        for card_widget in self.__card_widget_list + list(self.__new_widgets.values()):
             card_widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
         self.__update_level_titles()  # Xylomod renames cards
 
@@ -346,21 +396,11 @@ class CCGroupWidget(QWidget):
             for card in list_card:
                 card_widget = CardWidget(card)
                 card_widget.values_changed.connect(self.__update_level_titles)
+                card_widget.separator = None
                 self.__card_widget_list.append(card_widget)
-                row = self.__level_row(card.get_id() // self.CARDS_PER_LEVEL)
-                if card.get_id() % self.CARDS_PER_LEVEL:  # a line between two cards, so each reads apart
-                    separator = QFrame()
-                    separator.setFrameShape(QFrame.Shape.VLine)
-                    separator.setFrameShadow(QFrame.Shadow.Sunken)
-                    card_widget.separator = separator
-                    row.insertWidget(row.count() - 1, separator)
-                else:
-                    card_widget.separator = None
-                row.insertWidget(row.count() - 1, card_widget)  # cards come in id order, before the stretch
             self.empty_hint.setVisible(not self.__card_widget_list)
             self.import_hext_button.setEnabled(bool(self.__card_widget_list))
-            self.__update_level_titles()
-            self.__apply_filter()
+            self.__relayout()
 
     def card_widgets(self):
         return list(self.__card_widget_list)
@@ -441,7 +481,136 @@ class CCGroupWidget(QWidget):
         return f"ccgroup/card_level_{number}_expanded"
 
     def __level_cards(self, level_index):
-        return self.__card_widget_list[level_index * self.CARDS_PER_LEVEL:(level_index + 1) * self.CARDS_PER_LEVEL]
+        return self.__shown[level_index * self.CARDS_PER_LEVEL:(level_index + 1) * self.CARDS_PER_LEVEL]
+
+    # ---- Cronos new cards (cards.csv) -----------------------------------------------------------------
+    def __cronos_table(self):
+        """The cards.csv the tab follows: open, and the Cronos options on."""
+        return self.card_table if self.cronos_checkbox.isChecked() else None
+
+    def __cronos_toggled(self, checked: bool):
+        self.cronos_checkbox.blockSignals(True)
+        self.cronos_checkbox.setChecked(checked)
+        self.cronos_checkbox.blockSignals(False)
+        self.__update_cronos_controls()
+        self.__relayout()
+        self.file_bindings_changed.emit()
+
+    def __update_cronos_controls(self):
+        self.add_card_button.setVisible(self.cronos_checkbox.isChecked())
+        self.add_card_button.setEnabled(self.card_table is not None and bool(self.__card_widget_list))
+
+    def load_card_table(self, path):
+        """Open a Cronos cards.csv ("" = close it). Lines MoreCards would skip are reported (and not kept)."""
+        table, pictures = None, {}
+        if path:
+            try:
+                table = cronoscards.CardTable.read(path)
+            except (OSError, UnicodeDecodeError) as error:
+                QMessageBox.warning(self, "Cronos cards.csv", f"Cannot read {path}:\n{error}")
+                return
+            if table.errors:
+                QMessageBox.warning(self, "Cronos cards.csv",
+                                    f"{len(table.errors)} line(s) MoreCards would skip, left out here (Save writes"
+                                    f" the file without them):\n" + "\n".join(table.errors[:20]))
+            pictures = cronoscards.own_pictures(path)
+        self.card_table, self.card_table_path, self.card_pictures = table, path, pictures
+        self.card_table_edited = False
+        self.npc_card_game_widget.set_card_table(table, pictures)
+        self.__update_cronos_controls()
+        self.__relayout()
+
+    def __save_card_table(self):
+        if self.card_table is None or not self.card_table_path:
+            return
+        try:
+            self.card_table.write(self.card_table_path)
+        except OSError as error:
+            QMessageBox.warning(self, "Cronos cards.csv", f"Cannot write {self.card_table_path}:\n{error}")
+            return
+        self.card_table_edited = False
+
+    def __card_picture(self, card_id):
+        """A new card's picture (PIL): its own one, else the vanilla card it borrows."""
+        if card_id in self.card_pictures:
+            return self.card_pictures[card_id]
+        card = self.card_table.new_card(card_id) if self.card_table is not None else None
+        return self.game_data.card_data_json["card_info"][card.art if card is not None else 0]["img"]
+
+    def __card_edited(self):
+        self.card_table_edited = True
+        self.npc_card_game_widget.set_card_table(self.card_table, self.card_pictures)  # names, decks
+        self.__update_level_titles()
+
+    def __placement_changed(self):
+        self.__card_edited()
+        self.__relayout()
+
+    def add_new_card(self):
+        """+ New card: a card right after the picked one, named in the dialog; its values on the card."""
+        if self.card_table is None:
+            return
+        news = self.card_table.new_cards()
+        after = news[-1].card_id if news else 76
+        try:
+            card = self.card_table.add_new_card(after, name="New card")
+        except ValueError as error:
+            QMessageBox.warning(self, "New card", str(error))
+            return
+        names = self.npc_card_game_widget.card_images.names
+        names[card.card_id] = card.name
+        dialog = NewCardDialog(card, self.card_table, names, self, title=f"New card {card.card_id}")
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.card_table.remove_new_card(card.card_id)
+            return
+        dialog.apply()
+        self.__placement_changed()
+
+    def __relayout(self):
+        """Put every card in its level row: vanilla id order, or with the Cronos options and a cards.csv its
+        order, new cards included (made or dropped here)."""
+        if not self.__card_widget_list:
+            return
+        table = self.__cronos_table()
+        by_id = {widget.card.get_id(): widget for widget in self.__card_widget_list}
+        wanted = {card.card_id: card for card in table.new_cards()} if table is not None else {}
+        for card_id, widget in list(self.__new_widgets.items()):
+            if card_id not in wanted or widget.new_card is not wanted[card_id]:
+                widget.setParent(None)
+                widget.deleteLater()
+                del self.__new_widgets[card_id]
+        names = self.npc_card_game_widget.card_images.names
+        for card_id, card in wanted.items():
+            if card_id not in self.__new_widgets:
+                adapter = NewCardAdapter(self.game_data, card, self.__card_picture,
+                                         card_size=self.__size_slider_widget.value())
+                widget = NewCardWidget(adapter, table, names)
+                widget.separator = None
+                widget.edited.connect(self.__card_edited)
+                widget.placement_changed.connect(self.__placement_changed)
+                self.__new_widgets[card_id] = widget
+            by_id[card_id] = self.__new_widgets[card_id]
+        order = table.order if table is not None else [widget.card.get_id() for widget in self.__card_widget_list]
+        for widget in self.__shown:  # out of the rows (the widgets are kept), separators dropped
+            for row in self.__level_rows:
+                row.removeWidget(widget)
+            if widget.separator is not None:
+                widget.separator.setParent(None)
+                widget.separator.deleteLater()
+                widget.separator = None
+        self.__shown = [by_id[card_id] for card_id in order if card_id in by_id]
+        for index, widget in enumerate(self.__shown):
+            row = self.__level_row(index // self.CARDS_PER_LEVEL)
+            if index % self.CARDS_PER_LEVEL:  # a line between two cards, so each reads apart
+                separator = QFrame()
+                separator.setFrameShape(QFrame.Shape.VLine)
+                separator.setFrameShadow(QFrame.Shadow.Sunken)
+                widget.separator = separator
+                row.insertWidget(row.count() - 1, separator)
+            row.insertWidget(row.count() - 1, widget)  # in display order, before the stretch
+        self.__update_cronos_controls()
+        self.__update_level_titles()
+        self.__apply_filter()
 
     def level_title(self, level_index):
         """Level N: first … last card, the range and average of the card totals (top + bottom +

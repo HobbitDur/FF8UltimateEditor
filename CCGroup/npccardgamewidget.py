@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QSc
 
 from CCGroup import cardlocation
 from CCGroup import cardplayersfile
+from CCGroup import cronoscards
 from CCGroup import jsmnpc as jsm_npc
 from CCGroup.addcardgamedialog import AddCardGameDialog
 from CCGroup.npccardtablewidget import NpcCardTableWidget
@@ -105,7 +106,10 @@ TOOLTIP_LEVEL_MASK = (
     "<b>Allowed card levels</b><br/>"
     "The non-rare part of the NPC's deck is drawn only from the checked levels<br/>"
     "(each level is a group of 11 cards: Lv1 = IDs 0-10, Lv2 = 11-21, ... Lv7 = 66-76).<br/>"
-    "If nothing is checked the game falls back to level 1 only.")
+    "If nothing is checked the game falls back to level 1 only.<br/><br/>"
+    "<b>Cronos options</b> (MoreCards.dll): Lv8 too (bit 7, which the vanilla game ignores), and with a<br/>"
+    "Cronos cards.csv open (Card values tab) each level holds the cards it shows in the game's Cards menu.<br/>"
+    "A level past Lv7 deals only when it holds a normal card (vanilla Lv8 is boss cards: nothing).")
 
 TOOLTIP_REGION_GAME_RULES = (
     "<b>Current region rules</b><br/>"
@@ -509,17 +513,41 @@ MAP_ROLE = Qt.ItemDataRole.UserRole + 2  # tree item data of a map row: its JsmC
 
 
 class CardImages:
-    """Card names and thumbnails from the shared card data (card.json + the card sheet)."""
+    """Card names and thumbnails from the shared card data (card.json + the card sheet), and the Cronos new
+    cards (ids 110-254) of an open cards.csv: their names, and their own picture or their art card's.
+    names is one list for every id (kept as the same object, so its users see a cards.csv opened later)."""
 
     def __init__(self, game_data):
         self.card_info = game_data.card_data_json["card_info"]
         self.names = [card["name"] for card in self.card_info]
+        self.names += [f"Card {card_id}" for card_id in range(len(self.names), cronoscards.MAX_ID + 1)]
+        self.__vanilla_count = len(self.card_info)
+        self.__table = None
+        self.__pictures = {}
         self.__pixmaps = {}
+
+    def set_cronos(self, table, pictures=None):
+        """Name and draw the new cards of a cards.csv (None: none)."""
+        self.__table = table
+        self.__pictures = dict(pictures or {})
+        self.__pixmaps.clear()
+        for card_id in range(cronoscards.FIRST_NEW, cronoscards.MAX_ID + 1):
+            card = table.new_card(card_id) if table is not None else None
+            self.names[card_id] = card.name if card is not None else f"Card {card_id}"
+
+    def image(self, card_id: int):
+        """The card's picture (PIL): vanilla, a new card's own one, or the vanilla card it borrows."""
+        if card_id < cronoscards.FIRST_NEW and card_id < self.__vanilla_count:
+            return self.card_info[card_id]["img"]
+        if card_id in self.__pictures:
+            return self.__pictures[card_id]
+        card = self.__table.new_card(card_id) if self.__table is not None else None
+        return self.card_info[card.art if card is not None else 0]["img"]
 
     def pixmap(self, card_id: int, size: int = CARD_THUMBNAIL_SIZE):
         key = (card_id, size)
         if key not in self.__pixmaps:
-            image = self.card_info[card_id]["img"].resize((size, size))
+            image = self.image(card_id).resize((size, size))
             self.__pixmaps[key] = QPixmap.fromImage(ImageQt(image))
         return self.__pixmaps[key]
 
@@ -1174,7 +1202,7 @@ class CardPlayerWidget(QWidget):
             ComboParamRow(player.params[PARAM_AI_STRATEGY], "AI strategy", TOOLTIP_AI_STRATEGY,
                           AI_STRATEGY_NAMES, kept_bits_mask=~0x07 & 0xFFFFFF),
             BitmaskParamRow(player.params[PARAM_LEVEL_MASK], "Card levels", TOOLTIP_LEVEL_MASK,
-                            [(1 << level, f"Lv{level + 1}") for level in range(7)],
+                            [(1 << level, f"Lv{level + 1}") for level in range(cardlocation.nb_levels())],
                             variable_option=self.__script_levels_option(player.params[PARAM_LEVEL_MASK])),
         ]
         for row_index, row in enumerate(self.rows):
@@ -1267,6 +1295,8 @@ class NpcCardGameWidget(QWidget):
         if getattr(game_data, "card_data_json", None) is None:
             game_data.load_card_data()
         self.card_images = CardImages(game_data)
+        self.card_table = None  # Cronos cards.csv (cronoscards.CardTable), followed with the Cronos options
+        self.card_pictures = {}  # its new cards' own pictures {id: PIL image}
         self.game_data = game_data
         self.__player_items = {}  # id(player) -> its tree item
         self.manager = CardGameFolderManager(game_data)
@@ -1287,6 +1317,7 @@ class NpcCardGameWidget(QWidget):
         if settings is not None:
             self.cronos_options_checkbox.setChecked(settings.value("ccgroup/cronos_options", False, type=bool))
         self.cronos_options_checkbox.toggled.connect(self.__cronos_options_toggled)
+        self.__apply_cronos()
 
         # Where the card players come from and where Save writes, at a glance
         self.__sources_label = QLabel()
@@ -1405,9 +1436,29 @@ class NpcCardGameWidget(QWidget):
         self.__reload()
         return True
 
+    def set_card_table(self, table, pictures=None):
+        """A Cronos cards.csv (None: closed): with the Cronos options, levels and decks follow it."""
+        self.card_table = table
+        self.card_pictures = pictures or {}
+        self.__apply_cronos()
+        self.__refresh_shown_player()
+
+    def __apply_cronos(self):
+        cronos = self.cronos_options_checkbox.isChecked()
+        table = self.card_table if cronos else None
+        cardlocation.set_cronos(table, cronos)
+        self.card_images.set_cronos(table, self.card_pictures if table is not None else None)
+
+    def __refresh_shown_player(self):
+        current = self.__tree.currentItem()
+        player = current.data(0, Qt.ItemDataRole.UserRole) if current is not None else None
+        if player is not None:
+            self.__show_editor(player)
+
     def __cronos_options_toggled(self, checked: bool):
         if self.settings is not None:
             self.settings.setValue("ccgroup/cronos_options", checked)
+        self.__apply_cronos()
         self.table_widget.set_cronos_options(checked)
         for player, item in ((item.data(0, Qt.ItemDataRole.UserRole), item) for item in self.__player_items.values()):
             item.setText(0, self.player_label(player))

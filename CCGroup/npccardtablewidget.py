@@ -261,8 +261,12 @@ class NpcCardTableWidget(QWidget):
         self.__parameter_changed(0)
 
     def __operations(self):
-        if self.cronos_options:
-            return {**BULK_OPERATIONS, **CRONOS_BULK_OPERATIONS}
+        if self.cronos_options:  # level 8 too (Cronos MoreCards), and the clock
+            level_bits = [(1 << level, f"Lv{level + 1}") for level in range(cardlocation.CRONOS_NB_LEVELS)]
+            levels = [(label, function, kind, level_bits if kind == "bits" else
+                       (-(cardlocation.CRONOS_NB_LEVELS - 1), cardlocation.CRONOS_NB_LEVELS - 1, 1, " level(s)"))
+                      for label, function, kind, _config in BULK_OPERATIONS["Card levels"]]
+            return {**BULK_OPERATIONS, "Card levels": levels, **CRONOS_BULK_OPERATIONS}
         return BULK_OPERATIONS
 
     def set_manager(self, manager):

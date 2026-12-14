@@ -98,32 +98,34 @@ def set_ai_strategy(player, strategy: int, override_game_state=False):
 
 
 def set_levels(player, mask: int, override_game_state=False):
-    return _set_literal(player.params[PARAM_LEVEL_MASK], mask & LEVEL_MASK_ALL, override_game_state)
+    return _set_literal(player.params[PARAM_LEVEL_MASK], mask & cardlocation.level_mask_all(), override_game_state)
 
 
 def add_levels(player, mask: int, override_game_state=False):
-    return _modify_literal(player.params[PARAM_LEVEL_MASK], lambda value: value | (mask & LEVEL_MASK_ALL))
+    return _modify_literal(player.params[PARAM_LEVEL_MASK], lambda value: value | (mask & cardlocation.level_mask_all()))
 
 
 def remove_levels(player, mask: int, override_game_state=False):
     """Never empties the mask (the game would silently fall back to level 1): a player that
     would lose every level is left unchanged."""
     def remove(value):
-        remaining = value & ~(mask & LEVEL_MASK_ALL)
-        if remaining & LEVEL_MASK_ALL:
+        remaining = value & ~(mask & cardlocation.level_mask_all())
+        if remaining & cardlocation.level_mask_all():
             return remaining
         return value  # nothing would be left: leave this player unchanged
     return _modify_literal(player.params[PARAM_LEVEL_MASK], remove)
 
 
 def shift_levels(player, steps: int, override_game_state=False):
-    """Move every allowed level up (steps > 0, stronger deck) or down, stopping at Lv1 / Lv7."""
+    """Move every allowed level up (steps > 0, stronger deck) or down, stopping at Lv1 / the last level
+    (Lv7, Lv8 with the Cronos options)."""
     def shift(value):
-        levels = [level for level in range(cardlocation.NB_LEVELS) if value & (1 << level)]
+        count = cardlocation.nb_levels()
+        levels = [level for level in range(count) if value & (1 << level)]
         if not levels:
             return value
-        shifted = {clamp(level + steps, 0, cardlocation.NB_LEVELS - 1) for level in levels}
-        return (value & ~LEVEL_MASK_ALL) | sum(1 << level for level in shifted)
+        shifted = {clamp(level + steps, 0, count - 1) for level in levels}
+        return (value & ~cardlocation.level_mask_all()) | sum(1 << level for level in shifted)
     return _modify_literal(player.params[PARAM_LEVEL_MASK], shift)
 
 
