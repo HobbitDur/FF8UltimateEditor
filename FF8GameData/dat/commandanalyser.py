@@ -756,11 +756,11 @@ class CommandAnalyser:
                     for i in range(last_line_ability_index + 1):
                         if self.info_stat_data['abilities_high'][i] != 0:
                             if self.info_stat_data['abilities_high'][i]['type'] == 2:  # Magic
-                                high_text = self.game_data.magic_data_json["magic"][self.info_stat_data['abilities_high'][i]['id']]['name']
+                                high_text = self.__magic_name(self.info_stat_data['abilities_high'][i]['id'])
                             elif self.info_stat_data['abilities_high'][i]['type'] == 4:  # Item
                                 high_text = self.__item_name(self.info_stat_data['abilities_high'][i]['id'])
                             elif self.info_stat_data['abilities_high'][i]['type'] in (8, 236):  # Ability
-                                high_text = self.game_data.enemy_abilities_data_json["abilities"][self.info_stat_data['abilities_high'][i]['id']]['name']
+                                high_text = self.__enemy_ability_name(self.info_stat_data['abilities_high'][i]['id'])
                             elif self.info_stat_data['abilities_high'][i]['type'] == 0:  # Emptyness
                                 high_text = "None"
                             else:
@@ -769,11 +769,11 @@ class CommandAnalyser:
                             high_text = "None"
                         if self.info_stat_data['abilities_med'][i] != 0:
                             if self.info_stat_data['abilities_med'][i]['type'] == 2:  # Magic
-                                med_text = self.game_data.magic_data_json["magic"][self.info_stat_data['abilities_med'][i]['id']]['name']
+                                med_text = self.__magic_name(self.info_stat_data['abilities_med'][i]['id'])
                             elif self.info_stat_data['abilities_med'][i]['type'] == 4:  # Item
                                 med_text = self.__item_name(self.info_stat_data['abilities_med'][i]['id'])
                             elif self.info_stat_data['abilities_med'][i]['type'] in (8, 236):  # Ability
-                                med_text = self.game_data.enemy_abilities_data_json["abilities"][self.info_stat_data['abilities_med'][i]['id']]['name']
+                                med_text = self.__enemy_ability_name(self.info_stat_data['abilities_med'][i]['id'])
                             elif self.info_stat_data['abilities_med'][i]['type'] == 0:  # Emptyness
                                 med_text = "None"
                             else:
@@ -782,11 +782,11 @@ class CommandAnalyser:
                             med_text = "None"
                         if self.info_stat_data['abilities_low'][i] != 0:
                             if self.info_stat_data['abilities_low'][i]['type'] == 2:  # Magic
-                                low_text = self.game_data.magic_data_json["magic"][self.info_stat_data['abilities_low'][i]['id']]['name']
+                                low_text = self.__magic_name(self.info_stat_data['abilities_low'][i]['id'])
                             elif self.info_stat_data['abilities_low'][i]['type'] == 4:  # Item
                                 low_text = self.__item_name(self.info_stat_data['abilities_low'][i]['id'])
                             elif self.info_stat_data['abilities_low'][i]['type'] in (8, 236):  # Ability
-                                low_text = self.game_data.enemy_abilities_data_json["abilities"][self.info_stat_data['abilities_low'][i]['id']]['name']
+                                low_text = self.__enemy_ability_name(self.info_stat_data['abilities_low'][i]['id'])
                             elif self.info_stat_data['abilities_low'][i]['type'] == 0:  # Emptyness
                                 low_text = "None"
                             else:
@@ -946,6 +946,22 @@ class CommandAnalyser:
     def __get_possible_magic_type(self):
         return [{'id': val_dict['id'], 'data': val_dict['name']} for id, val_dict in enumerate(self.game_data.magic_data_json["magic_type"])]
 
+
+    def __enemy_ability_name(self, ability_id):
+        """The name of an enemy attack id. enemy_abilities.json holds the game's 0-383; a mod's kernel.bin
+        (opened next to the file, or its renames file) adds the ones it adds (Cronos: 384-389). Without it
+        an added attack gets a placeholder name instead of making the file unreadable."""
+        for ability in self.game_data.enemy_abilities_data_json["abilities"]:
+            if ability["id"] == ability_id:
+                return ability["name"]
+        return f"Enemy attack {ability_id}"
+
+    def __magic_name(self, magic_id):
+        """The name of a spell id, a placeholder for one a mod's kernel.bin adds when none is open."""
+        magic = self.game_data.magic_data_json["magic"]
+        if 0 <= magic_id < len(magic):
+            return magic[magic_id]["name"]
+        return f"Magic {magic_id}"
 
     def __item_name(self, item_id, default="UNKNOWN ITEM"):
         """The name of an item id. item.json is a list of ids, not a list indexed by them: it goes on
