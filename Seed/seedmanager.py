@@ -201,7 +201,18 @@ class SeedManager:
         return Image.merge('RGBA', (red, green, blue, alpha))
 
     def _build_texture_data(self, model: FieldModel) -> List[SeedTextureData]:
-        """One texture per distinct face tex id, ordered to match the sorted
+        """The viewer's textures: _texture_images as QPixmaps (one shared pixmap per shared image)."""
+        texture_of_image = {}
+        return [texture_of_image.setdefault(id(image), SeedTextureData(image))
+                for image in self._texture_images(model)]
+
+    def gltf_texture_images(self) -> List[Image.Image]:
+        """The glTF export's textures (Qt-free, GltfExporter._texture_images): the same images
+        the viewer shows."""
+        return self._texture_images(self.enemy)
+
+    def _texture_images(self, model: FieldModel) -> List[Image.Image]:
+        """One PIL image per distinct face tex id, ordered to match the sorted
         unique ids (the viewer maps ids to this list by rank). ABE faces keep
         the semi-transparent TIM, the others get an opaque copy — see
         mchanalyser.mch_texture_id()."""
@@ -212,10 +223,10 @@ class SeedManager:
             for quad in obj.quads:
                 used_ids.add(quad.tex_id_1)
 
-        # Ids differing only by attributes the texture doesn't depend on share one texture
-        # object (same pixmap): one per (TIM group, semi-transparent or opaque variant).
+        # Ids differing only by attributes the texture doesn't depend on share one image
+        # object (so one pixmap): one per (TIM group, semi-transparent or opaque variant).
         variants = {}
-        texture_data = []
+        images = []
         for tex_id in sorted(used_ids):
             group = mch_texture_group(tex_id)
             key = (group, mch_texture_is_semi(tex_id))
@@ -226,9 +237,9 @@ class SeedManager:
                     image = model.tim_images[group].image
                     if not key[1]:
                         image = self._force_opaque(image)
-                variants[key] = SeedTextureData(image)
-            texture_data.append(variants[key])
-        return texture_data
+                variants[key] = image
+            images.append(variants[key])
+        return images
 
     # ---------------------------------------------------- viewer support
     # Same math as IfritManager: transforms bone-local vertices with the

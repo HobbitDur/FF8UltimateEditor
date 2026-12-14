@@ -4,7 +4,7 @@ Ifrit CLI Tool (monster .dat — non-AI parts; AI has its own 'ifrit-ai' tool).
 Headless monster editing, same operations as the Ifrit GUI tabs:
   • export-xlsx    (c0m .dat file(s) → one Excel workbook, Stat/StatExcel tab data)
   • import-xlsx    (Excel workbook → the matching c0m .dat files, in place)
-  • export-gltf    (c0m .dat → .glb: mesh, skeleton, every animation; no textures)
+  • export-gltf    (c0m .dat → .glb: mesh, textures, skeleton, every animation)
   • import-gltf    (.glb mesh → back into a c0m .dat; other sections preserved)
   • export-seq-xml (section 5 animation sequences → XML)
   • import-seq-xml (XML → section 5 of a c0m .dat)
@@ -25,16 +25,16 @@ from .common import PROJECT_ROOT
 
 
 class _Holder:
-    """Minimal stand-in for IfritManager so GltfExporter can read the model
-    without Qt textures."""
+    """Minimal stand-in for IfritManager so GltfExporter can read the model. The exporter
+    decodes the textures itself from the model's texture section (Qt-free, the same images
+    as the GUI export), so no texture list is needed here."""
 
     def __init__(self, enemy):
         self.enemy = enemy
-        self.texture_data = []  # exporter falls back to a flat material
 
 
 def _load_enemy(dat_path: str):
-    """Headless monster load (no QApplication, no textures)."""
+    """Headless monster load (no QApplication)."""
     from FF8GameData.gamedata import GameData
     from FF8GameData.dat.monsteranalyser import MonsterAnalyser
     from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
@@ -101,8 +101,11 @@ def _cmd_import_xlsx(args) -> int:
 def _cmd_export_gltf(args) -> int:
     from Ifrit.Ifrit3D.gltfexporter import GltfExporter
     _, enemy = _load_enemy(args.input)
-    GltfExporter(_Holder(enemy)).export(args.output)
-    print(f"[ok] {args.input} exported to {args.output} (mesh + skeleton + animations, no textures)")
+    exporter = GltfExporter(_Holder(enemy))
+    nb_texture = len(exporter._texture_images())
+    exporter.export(args.output)
+    textures = f"{nb_texture} texture(s)" if nb_texture else "no texture found, flat material"
+    print(f"[ok] {args.input} exported to {args.output} (mesh, {textures}, skeleton, animations)")
     return 0
 
 
@@ -285,7 +288,7 @@ class IfritModelCliTool(BaseCliTool):
                                help="Only these monster ids (default: every sheet in the workbook)")
         p_xlsx_in.set_defaults(func=_cmd_import_xlsx)
 
-        p_gltf_out = sub.add_parser("export-gltf", help="Export a monster to .glb (mesh/skeleton/animations)")
+        p_gltf_out = sub.add_parser("export-gltf", help="Export a monster to .glb (mesh/textures/skeleton/animations)")
         p_gltf_out.add_argument("--input", "-i", required=True, help="Path to the c0mNNN.dat")
         p_gltf_out.add_argument("--output", "-o", required=True, help="Output .glb path")
         p_gltf_out.set_defaults(func=_cmd_export_gltf)

@@ -364,6 +364,10 @@ def test_ifrit_gltf_export_import(tmp_path):
     out = tmp_path / "c0m001_rebuilt.dat"
     assert _run(IfritModelCliTool, ["export-gltf", "--input", str(dat), "--output", str(glb)]) == 0
     assert glb.read_bytes()[:4] == b"glTF"
+    from FF8GameData.gltf.glbbuilder import read_glb
+    gltf, _binary = read_glb(str(glb))
+    assert len(gltf["images"]) == len(gltf["textures"]) == 3      # c0m001: 3 TIMs, embedded
+    assert all("baseColorTexture" in material["pbrMetallicRoughness"] for material in gltf["materials"])
     assert _run(IfritModelCliTool, ["import-gltf", "--input", str(dat), "--glb", str(glb),
                                     "--output", str(out)]) == 0
     assert out.exists() and out.stat().st_size > 0

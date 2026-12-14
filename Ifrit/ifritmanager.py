@@ -21,7 +21,7 @@ from FF8GameData.dat.animchain import analyse_animation_chain
 from FF8GameData.dat.animsplitter import (split_and_convert_animation, get_converted_frame_count,
                                           get_max_frame_for_animation, get_nb_part_needed,
                                           can_split_animation, MAX_ANIMATION_ID, MAX_ANIMATION_FRAME)
-from FF8GameData.dat import dat30, battlememory, weapongrip
+from FF8GameData.dat import dat30, battlememory, battletextures, weapongrip
 from FF8GameData.dat.entranceanimation import EntranceAnimationView
 from FF8GameData.tim.timfile import (decode_tim, force_opaque, word_to_rgba, PalettedTim,
                                      encode_clut, encode_indices)
@@ -1055,33 +1055,26 @@ class IfritManager:
         7, Edea 9, reduced weapon 5), each drawn on a 128 x 128 canvas at its place in the texture
         page - the layout its geometry's UVs address (as the VincentTim path's
         _create_bigger_image_with_placement); saving crops it back (_build_tims_native)."""
+        placed = self.enemy.entity_type in self._PLACED_TEXTURE_TYPES
         if self.enemy.entity_type == EntityType.MONSTER:
             tims = self._tims_in_file(pathlib.Path(file_path_to_analyze).read_bytes())
-        elif self.enemy.entity_type in self._PLACED_TEXTURE_TYPES:
-            entries = (self.enemy.texture_data or {}).get('texture_data') or []
-            tims = [(bytes(entry['data']), PalettedTim.parse(bytes(entry['data']))) for entry in entries]
-            if not tims or any(tim is None for _raw, tim in tims):
-                return False
+        elif placed:
+            tims = battletextures.section_tims(self.enemy)
         else:
             return False
         if not tims:
             return False
+        # The same Qt-free decoding as the glTF export (battletextures.battle_texture_images)
+        images = battletextures.decode_texture_images(tims, placed)
+        if images is None:
+            return False
         textures = []
-        for raw, tim in tims:
-            decoded = decode_tim(raw, 0, palette_index=0)
-            if decoded is None:
-                return False
+        for (raw, tim), image in zip(tims, images):
             meta = MetaData()
             meta.depth = 4 if tim.bpp == 0 else 8
             meta.imageX, meta.imageY = tim.image_x, tim.image_y
             meta.paletteX, meta.paletteY = tim.clut_x, tim.clut_y
             texture = TextureData(meta)
-            # Monster faces do not enable ABE by default, so STP texels render opaque
-            image = force_opaque(decoded.image)
-            if self.enemy.entity_type in self._PLACED_TEXTURE_TYPES:
-                canvas = Image.new('RGBA', (self._PLACED_TEXTURE_SIZE, self._PLACED_TEXTURE_SIZE), (0, 0, 0, 0))
-                canvas.paste(image, self._texture_place(meta))
-                image = canvas
             texture.texture_image = self._pil_to_pixmap(image)
             palette = Image.new('RGBA', (len(tim.clut_rows[0]), len(tim.clut_rows)))
             palette.putdata([(r, g, b, 255 if a else 0) for row in tim.clut_rows
@@ -1094,13 +1087,12 @@ class IfritManager:
         return True
 
     # character / weapon textures: drawn at their place on a 128 x 128 canvas (see _analyze_native)
-    _PLACED_TEXTURE_TYPES = (EntityType.CHARACTER, EntityType.CHARACTER_NO_WEAPON, EntityType.WEAPON,
-                             EntityType.WEAPON_NO_ANIM)
-    _PLACED_TEXTURE_SIZE = 128
+    _PLACED_TEXTURE_TYPES = battletextures.PLACED_TEXTURE_TYPES
+    _PLACED_TEXTURE_SIZE = battletextures.PLACED_TEXTURE_SIZE
 
     @staticmethod
     def _texture_place(meta):
-        return meta.imageX % 128, meta.imageY % 128
+        return battletextures.texture_place(meta.imageX, meta.imageY)
 
     @staticmethod
     def _pil_to_pixmap(img: Image.Image) -> QPixmap:

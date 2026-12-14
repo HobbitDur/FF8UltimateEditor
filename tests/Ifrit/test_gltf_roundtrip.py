@@ -39,13 +39,12 @@ pytestmark = pytest.mark.skipif(
 
 
 class _Holder:
-    """Minimal stand-in for IfritManager so GltfExporter can read the model; an
-    empty texture list makes the exporter fall back to a flat material, so no
-    QImage/texture handling is needed."""
+    """Minimal stand-in for IfritManager so GltfExporter can read the model (the CLI's
+    own). The exporter decodes the textures itself from the model's texture section
+    (Qt-free), so no texture list is needed."""
 
     def __init__(self, enemy):
         self.enemy = enemy
-        self.texture_data = []
 
 
 def _load(dat_path, game_data, decompiler):
@@ -206,3 +205,115 @@ def test_glb_import_touches_only_the_geometry_section(qapp, game_data, decompile
                   for index in changed if index not in (HEADER_SECTION, GEOMETRY_SECTION)]
     assert not unexpected, f"c0m{monster_id}: sections changed by a mesh-only import: " \
                            f"{', '.join(unexpected)}"
+
+
+# ----------------------------------------------------------------------
+# Textures: the CLI and the GUI export embed the same images, decoded without Qt
+# ----------------------------------------------------------------------
+
+# number of TIMs in the file's texture section
+TEXTURED_MONSTERS = {"078": 2, "001": 3}
+
+
+def _glb_images(glb_path):
+    """(gltf json, [RGBA numpy array per embedded image])."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from FF8GameData.gltf.glbbuilder import bufferview_bytes, read_glb
+    gltf, binary = read_glb(str(glb_path))
+    images = [np.asarray(Image.open(io.BytesIO(bufferview_bytes(gltf, binary, image["bufferView"])))
+                         .convert("RGBA"))
+              for image in gltf.get("images", [])]
+    return gltf, images
+
+
+def _cli_export(dat_path, glb_path):
+    from Cli.ifrit_model import IfritModelCliTool
+    tool = IfritModelCliTool()
+    args = tool.build_parser().parse_args(["export-gltf", "--input", str(dat_path), "--output", str(glb_path)])
+    assert tool.execute(args) == 0
+
+
+@pytest.mark.parametrize("monster_id, nb_texture", TEXTURED_MONSTERS.items())
+def test_cli_export_embeds_the_textures(monster_id, nb_texture, tmp_path):
+    """The CLI .glb carries the model's textures: one PNG image and one texture per TIM, every
+    material samples one of them (it used to be a flat material: no QApplication, no texture)."""
+    dat_path = BATTLE_DIR / f"c0m{monster_id}.dat"
+    if not dat_path.exists():
+        pytest.skip(f"monster .dat not available (copyright, not committed): {dat_path.name}")
+    glb = tmp_path / f"c0m{monster_id}.glb"
+    _cli_export(dat_path, glb)
+
+    gltf, images = _glb_images(glb)
+    assert len(gltf["images"]) == nb_texture
+    assert all(image["mimeType"] == "image/png" for image in gltf["images"])
+    assert len(gltf["textures"]) == nb_texture
+    assert gltf["samplers"]
+    assert gltf["materials"]
+    for material in gltf["materials"]:
+        texture = material["pbrMetallicRoughness"]["baseColorTexture"]
+        assert 0 <= texture["index"] < nb_texture
+        assert material["alphaMode"] in ("MASK", "BLEND")
+    # every texture is used by a material
+    assert {m["pbrMetallicRoughness"]["baseColorTexture"]["index"] for m in gltf["materials"]} \
+        == set(range(nb_texture))
+    assert all(image.shape[2] == 4 and image.size for image in images)
+
+
+def test_cli_export_does_not_load_qt(tmp_path):
+    """No QApplication / display for the CLI export: Qt is not even imported."""
+    import subprocess
+    dat_path = BATTLE_DIR / "c0m078.dat"
+    if not dat_path.exists():
+        pytest.skip(f"monster .dat not available (copyright, not committed): {dat_path.name}")
+    glb = tmp_path / "c0m078.glb"
+    code = ("import sys\n"
+            "from Cli.ifrit_model import IfritModelCliTool\n"
+            "tool = IfritModelCliTool()\n"
+            f"args = tool.build_parser().parse_args(['export-gltf', '-i', {str(dat_path)!r}, '-o', {str(glb)!r}])\n"
+            "assert tool.execute(args) == 0\n"
+            "print('QT_LOADED' if any(m.startswith('PyQt6') for m in sys.modules) else 'QT_FREE')\n")
+    result = subprocess.run([sys.executable, "-c", code], cwd=str(PROJECT_ROOT),
+                            capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    assert "QT_FREE" in result.stdout
+    assert len(_glb_images(glb)[1]) == 2
+
+
+def _qpixmap_rgba(pixmap):
+    import numpy as np
+    from PyQt6.QtGui import QImage
+    image = pixmap.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+    ptr = image.bits()
+    ptr.setsize(image.sizeInBytes())
+    rows = np.frombuffer(bytes(ptr), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4)
+
+
+@pytest.mark.parametrize("monster_id", TEXTURED_MONSTERS)
+def test_gui_and_cli_exports_are_the_same(qapp, game_data, monster_id, tmp_path):
+    """The Ifrit 3D view's export (a loaded IfritManager, Ifrit3DWidget.export_gltf) and the CLI
+    write the same file, and its images are exactly what the viewer shows (its QPixmaps, real
+    CLUT alpha: the pixels the export embedded before it went Qt-free)."""
+    from Ifrit.ifritmanager import IfritManager
+    dat_path = BATTLE_DIR / f"c0m{monster_id}.dat"
+    if not dat_path.exists():
+        pytest.skip(f"monster .dat not available (copyright, not committed): {dat_path.name}")
+    manager = IfritManager(game_data=game_data)
+    manager.init_from_file(str(dat_path))
+    manager._ensure_matrices()          # as export_gltf does
+    gui_glb = tmp_path / "gui.glb"
+    GltfExporter(manager).export(str(gui_glb))
+    cli_glb = tmp_path / "cli.glb"
+    _cli_export(dat_path, cli_glb)
+
+    assert gui_glb.read_bytes() == cli_glb.read_bytes()
+    viewer = [_qpixmap_rgba(texture.texture_image) for texture in manager.texture_data]
+    _gltf, embedded = _glb_images(gui_glb)
+    assert len(embedded) == len(viewer) == TEXTURED_MONSTERS[monster_id]
+    for shown, written in zip(viewer, embedded):
+        assert shown.shape == written.shape
+        assert (shown == written).all()

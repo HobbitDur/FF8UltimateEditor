@@ -9,7 +9,10 @@ Why glTF and not FBX?
 
 What is exported (everything in one .glb file):
 - The mesh, with per-face UVs, split into one primitive per FF8 texture.
-- The textures (PNG extracted by VincentTim), embedded in the file.
+- The textures, embedded in the file as PNG. They are decoded from the TIMs without Qt
+  (no QApplication / display needed, the CLI export writes the same images as the GUI):
+  a battle model's from its in-memory texture section (FF8GameData.dat.battletextures),
+  a manager with other textures gives them with gltf_texture_images() (Seed field models).
 - The skeleton, one joint per FF8 bone.
 - The skinning: each FF8 vertex follows exactly one bone (weight = 1.0).
 - Every animation of the .dat file, one glTF animation (a Blender "action") each.
@@ -35,14 +38,14 @@ How the FF8 data is mapped to glTF:
   with glTranslate) is baked into the world matrices, so it ends up in the root joint.
 """
 
+import io
 import math
 import struct
 
 import numpy as np
+from PIL import Image
 
-from PyQt6.QtCore import QBuffer, QIODevice
-from PyQt6.QtGui import QImage
-
+from FF8GameData.dat.battletextures import battle_texture_images
 # Shared, Qt-free glTF binary core (also used by the Alexander battle-stage tool).
 from FF8GameData.gltf.glbbuilder import (
     GlbBuilder as _GlbBuilder, write_glb as _write_glb,
@@ -63,8 +66,6 @@ class GltfExporter:
         self.ifrit_manager = ifrit_manager
         self.fps = float(getattr(ifrit_manager, 'anim_native_fps', self.FPS))
         self.axis_signs = getattr(ifrit_manager, 'vertex_axis_signs', self.VERTEX_AXIS_SIGNS)
-        # Field textures carry real alpha; battle ones use pure black as the transparent color.
-        self.black_is_transparent = getattr(ifrit_manager, 'texture_black_is_transparent', True)
 
     def export(self, filepath: str, first_animation_id: int = None):
         """
@@ -247,16 +248,29 @@ class GltfExporter:
     # Materials and textures
     # ------------------------------------------------------------------
 
+    def _texture_images(self):
+        """
+        The PIL images to embed, one per texture of the viewer's list (the faces' sorted
+        texture ids map to it by rank). Qt-free on purpose: the export never reads the
+        viewer's QPixmaps, so the GUI and the CLI write the same images.
+        A manager whose textures are not a battle .dat section (Seed field models) gives
+        them with gltf_texture_images(); a battle model's come from its in-memory texture
+        section, as the viewer decodes them (IfritManager._analyze_native).
+        """
+        provider = getattr(self.ifrit_manager, 'gltf_texture_images', None)
+        if provider is not None:
+            return list(provider())
+        return battle_texture_images(self.ifrit_manager.enemy)
+
     def _build_materials(self, builder, gltf):
         """
         Create one material per texture id used by the faces, and embed the texture
         PNGs in the binary buffer. Returns {tex_id: material_index}.
         """
         used_tex_ids = sorted({tex_id for _, _, tex_id in self._collect_triangulated_faces()})
-        pixmaps = [texture.texture_image for texture in self.ifrit_manager.texture_data
-                   if texture.texture_image is not None]
+        images = self._texture_images()
 
-        if not pixmaps:
+        if not images:
             # No texture extracted: flat materials, same color as the viewer. Still one per
             # texture id: the importer reads the id back from the material name.
             gltf["materials"] = [{
@@ -280,18 +294,18 @@ class GltfExporter:
         gltf["images"] = []
         gltf["textures"] = []
         semi_transparent = []  # per texture: has partly transparent texels (PSX STP blending)
-        image_of_pixmap = {}   # the same pixmap listed for several ids is embedded once
-        for pixmap in pixmaps:
-            key = pixmap.cacheKey()
-            if key not in image_of_pixmap:
-                png_bytes, has_partial_alpha = _pixmap_to_png_bytes(pixmap, self.black_is_transparent)
-                image_of_pixmap[key] = (len(gltf["images"]), has_partial_alpha)
+        image_of_texture = {}  # the same image listed for several ids is embedded once
+        for image in images:
+            key = id(image)
+            if key not in image_of_texture:
+                png_bytes, has_partial_alpha = _image_to_png_bytes(image)
+                image_of_texture[key] = (len(gltf["images"]), has_partial_alpha)
                 gltf["images"].append({
                     "name": f"texture_{len(gltf['images'])}",
                     "mimeType": "image/png",
                     "bufferView": builder.add_buffer_view(png_bytes),
                 })
-            image_index, has_partial_alpha = image_of_pixmap[key]
+            image_index, has_partial_alpha = image_of_texture[key]
             semi_transparent.append(has_partial_alpha)
             gltf["textures"].append({"sampler": 0, "source": image_index})
 
@@ -301,7 +315,7 @@ class GltfExporter:
         gltf["materials"] = []
         material_of_tex_id = {}
         for rank, tex_id in enumerate(used_tex_ids):
-            texture_index = min(rank, len(pixmaps) - 1)
+            texture_index = min(rank, len(images) - 1)
             material = {
                 "name": f"ff8_texture_{tex_id}",
                 "pbrMetallicRoughness": {
@@ -309,7 +323,7 @@ class GltfExporter:
                     "metallicFactor": 0.0,
                     "roughnessFactor": 1.0,
                 },
-                # Cut out the transparent (originally black) texels, like the viewer
+                # Cut out the transparent texels (CLUT word 0x0000), like the viewer
                 "alphaMode": "MASK",
                 "alphaCutoff": 0.5,
                 "doubleSided": True,
@@ -645,29 +659,16 @@ def _quat_from_matrix(matrix):
 # at the top of this module) so the Alexander battle-stage tool can share them.
 
 
-def _pixmap_to_png_bytes(pixmap, black_is_transparent=True):
+def _image_to_png_bytes(image):
     """
-    Encode a QPixmap as PNG bytes (in memory). Returns (png_bytes, has_partial_alpha).
+    Encode a PIL image as RGBA PNG bytes (in memory). Returns (png_bytes, has_partial_alpha).
 
-    Battle textures use pure black as the transparency color, so it is made transparent
-    (the viewer does the same before uploading to OpenGL, FF8OpenGLWidget). Field textures
-    already carry their real alpha (opaque black kept, semi-transparent texels at half
-    alpha): pass black_is_transparent=False to keep it as is.
+    The images come from the TIM decoder, so they carry their real alpha (a texel is
+    transparent iff its CLUT word is 0x0000; opaque black stays opaque): it is kept as is.
     """
-    image = pixmap.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
-    ptr = image.bits()
-    ptr.setsize(image.sizeInBytes())
-    pixels = bytearray(ptr)
-    if black_is_transparent:
-        for i in range(0, len(pixels), 4):
-            if pixels[i] == 0 and pixels[i + 1] == 0 and pixels[i + 2] == 0:
-                pixels[i + 3] = 0  # black -> fully transparent
-    has_partial_alpha = any(0 < alpha < 255 for alpha in pixels[3::4])
-    transparent_image = QImage(bytes(pixels), image.width(), image.height(),
-                               image.bytesPerLine(), QImage.Format.Format_RGBA8888)
-
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    transparent_image.save(buffer, "PNG")
-    buffer.close()
-    return bytes(buffer.data()), has_partial_alpha
+    image = image.convert('RGBA')
+    alpha = np.asarray(image.getchannel('A'))
+    has_partial_alpha = bool(((alpha > 0) & (alpha < 255)).any())
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue(), has_partial_alpha
