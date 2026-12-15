@@ -159,21 +159,26 @@ A magazine is an item of type *Magazine* whose two parameters are its first and 
   - Each text overlay's line is edited in place, and **New line** adds one to the book text at the
     next id (256 per section). The Item menu always reads the book text, whatever the page's text
     file index. A line shown by several pages changes on all of them.
-  - **Replace picture from PNG** (256x192): the game alone shows 30 pictures, the menu textures
-    `mag00-19.TEX` and `mc00-09.TEX`, picked by the page's mngrp slot (shown next to the page
-    texture). Every page on that slot, the game's own included, shows the new picture.
-  - **Add new picture from PNG** (256x192): a picture of its own, in the next free mngrp slot after
-    the last one it uses (206-255), and the page pointed at it. Save writes its TIM in `mngrp.bin` and
-    `menu/magNNN.TEX`, which a Junction VIII mod ships in its `direct/menu/` folder. In game it needs
-    FFNx with AddMorePictures (julianxhokaxhiu/FFNx#1111, draft).
+  - **Page picture** picks the picture behind the page, by group and number; the line under it gives
+    its mngrp slot, its `.TEX` and the other pages showing it. A picture added in Shiva (below) is
+    under the group *Any slot*, its number being its slot.
   - The text file, the page picture and the overlay ids are picked from lists: the pictures the
     category reaches, the sprites with their size (the size a picture has on the page: sprites are
     drawn 1:1, their rectangles are edited in Shiva, *Sprites*), the book text lines with their start.
-  - Save writes `mmag.bin`, and `mngrp.bin` + the replaced `.TEX` only when a line or a picture
-    changed. Another editor of `mngrp.bin` (Shiva, ShumiTranslator) has to Reload before saving.
-- The same `mngrp.bin` edits are also in **ShumiTranslator** (**+ Add entry** on *Book text*) and
-  **Shiva** (*Magazine pictures*). Pages that crop a picture differently use new sprites (Shiva,
-  *Sprites*).
+  - Save writes `mmag.bin`, and `mngrp.bin` only when a book text line changed. Zone, Shiva and
+    ShumiTranslator each edit their own copy of `mngrp.bin`: after saving it in one, Reload in the
+    others before editing there, or their save overwrites it.
+- **Shiva** (`mngrp.bin`), *Magazine pictures*, edits the pictures themselves (256x192):
+  - **Replace from PNG...** changes an existing one. The game alone shows 30 pictures, the menu
+    textures `mag00-19.TEX` and `mc00-09.TEX`, picked by the page's mngrp slot. Every page on that
+    slot, the game's own included, shows the new picture.
+  - **+ Add new picture** makes a new one, in the next free mngrp slot after the last one used
+    (206-255). It starts grey: set its image with **Replace from PNG...**. In game it needs an FFNx
+    build with [FFNx#1111](https://github.com/julianxhokaxhiu/FFNx/pull/1111) (merged on 2026-11-27).
+  - Save writes the picture in `mngrp.bin` and its `.TEX` next to it (`magNNN.TEX`, NNN the slot, for
+    an added one). A Junction VIII mod ships an added picture's `.TEX` in its `direct/menu/` folder.
+  - Pages that crop a picture differently use new sprites (*Sprites* tab).
+- **ShumiTranslator** also edits the book text (**+ Add entry** on *Book text*).
 
 ### Nida — SeeD written test editor (`mngrp.bin`)
 Edits the 30 SeeD written tests (tutorial menu): the question texts, the expected answer of each
