@@ -20,6 +20,7 @@ scripts, names, encounters and draw-point positions. See the
 | Draw-ID ranges defining group contents | `wmsetxx.obj` | Same updated `.obj` |
 | Spell names displayed by CID | Optional complementary `kernel.bin` | None; read-only |
 | Triangle positions displayed by CID | Optional complementary `wmx.obj` | None; read-only |
+| 3D world map | `wmx.obj`, with `wmsetxx.obj` and `texl.obj` for the textures | `.glb`, then a new `wmx.obj` ([below](#the-3d-world-map-in-blender)) |
 | Landscape details and original texture preview | `wmx.obj` plus the already loaded `wmsetxx.obj` | None; view only |
 
 **Import complementary** offers a menu with **kernel.bin** and **wmx.obj**, just
@@ -297,3 +298,48 @@ References: [Papastew draw-point guide](https://www.papastew.co.uk/ff8draw),
 [wmx terrain format](https://hobbitdur.github.io/FF8ModdingWiki/technical-reference/worldmap/worldmap-wmx-file-format/).
 The runtime conclusions above were checked against the local English 2013
 executable in IDA, rather than inferred from the guide image.
+
+## The 3D world map in Blender
+
+**World map to .glb** and **World map from .glb** (enabled once wmx.obj is loaded) export the terrain with its
+textures and put an edited version back. The command line does the same with `cid export-world-glb` and
+`cid import-world-glb`. `wmsetxx.obj` and `texl.obj` are taken next to `wmx.obj`.
+
+**Export**: the whole map (about 60 MB), the segments around a place, or a list of segments. A segment is a square of
+4 x 4 blocks and is always exported whole, as one object (`wmx_segment_264 Deling City`). The story states replace
+segments of the base map by those the game shows while, for example, Balamb Garden still stands.
+
+In Blender:
+
+- Import with **Merge Vertices** ticked; without it every face is loose and moving a vertex tears the ground.
+- 1 unit is 1 block (2048 units of the game), Z is up, and block x, y is the square X x to x+1, Y -y to -(y+1). Block
+  edges are therefore at whole numbers. Do not move the objects.
+- Keep the second UV map (`UVMap.001`): it holds the number of each polygon, which is how it gets back its place, its
+  ground type and its flags. Nothing has to be ticked in the glTF export dialog.
+- Delete the objects you do not change, they keep their original bytes. A face missing from an object that is there is
+  a deleted face.
+- To move a vertex on the edge of two segments, edit both objects at the same time (select both, then Tab).
+
+**What each face becomes**
+
+- An untouched block is not rewritten, so importing an unedited export gives back the same file.
+- An edited face keeps its index, ground type and flags. Cut, copied and extruded faces inherit those of the face they
+  come from. A face made from scratch takes those of the closest polygon, one with the same texture first.
+- Texture: the material. `wmx_p13_02` is page 13, palette 2 of texl.obj, `wmx_sea_01` and `wmx_road_12` are the sea and
+  road textures of wmset. Faces must use one of these names; you can create a missing one.
+- Ground type and flags: add words to the name of a copy of the material. `wmx_p13_02 ground28` sets the ground type
+  (the numbers the Landscape readout shows), `wmx_p13_02 flags80B1` the last two bytes of the polygon, in hexadecimal.
+  The second one says who can go there: 80 on foot and by chocobo, 40 cars, 20 Balamb Garden, 10 the large ships.
+- New faces take the index of deleted ones, then go at the end of their block. Draw points refer to a triangle by its
+  index: when an edit changes the index of a triangle, the import says which draw points to correct.
+- A moved or new vertex gets a normal (its light) computed from the faces around it.
+- Some walls are two polygons on the same three corners, one per side, and Blender keeps only one of them when it merges
+  the vertices. The import puts the other one back and moves it along; deleting the one you see deletes both.
+
+**Refused, with the block and the place, and nothing is written**: more than 255 polygons, vertices or normals in a
+block, more than 0x9000 bytes in a segment, a face that sticks out of its block (the game looks for the ground only in
+the block under the player, so cut it along the edge), UVs outside the texture, an unknown material, a block without
+any face.
+
+**Warnings**: edge vertices moved in one block and not in the next one (a crack), a segment whose story version was not
+changed, faces that look down, and blocks over 90 vertices, which the game draws with its routine for distant blocks.

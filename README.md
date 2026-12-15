@@ -82,7 +82,9 @@ in `wmsetxx.obj`, according to the edited data. The **Groups and phases** tab
 edits the five draw-ID ranges
 (wmset) and the ordered groups searched in each world story phase (Hext).
 The **Phase info** icon beside the phase checkboxes explains the story transitions with verified script references.
-See [CID files, map positions and world phases](docs/Cid.md).
+**World map to .glb** exports the 3D world map (`wmx.obj`), or the part around a place, with its textures, to edit it
+in Blender; **World map from .glb** puts the edited file back into `wmx.obj`.
+See [CID files, map positions, world phases and the 3D world map](docs/Cid.md).
 
 <img src="Resources/screenshots/draweditor.png" width="800">
 
@@ -320,7 +322,7 @@ reference data load it automatically from `FF8GameData/`.
 | `nida` | SeeD written tests (`mngrp.bin`) | `show`, `export-csv`, `import-csv`, `set-answer` |
 | `quezacotl` | new-game starting data (`init.out`) | `export-json`, `import-json` |
 | `ccgroup` | Triple Triad NPC card players (field `.jsm`) | `list`, `export-csv`, `import-csv`, `set-param` |
-| `cid` | draw points (exe `.hext` + world positions in `wmset`) | `export-csv`, `import-csv` |
+| `cid` | draw points (exe `.hext` + world positions in `wmset`), 3D world map (`wmx.obj`) | `export-csv`, `import-csv`, `list-places`, `export-world-glb`, `import-world-glb` |
 | `julia` | battle sounds (`audio.fmt` / `audio.dat`) | `list`, `export-wav`, `export-all`, `replace` |
 | `alexander` | battle stages (`a0stgXXX.x`) | `export-glb`, `import-glb` |
 | `seed` | field model containers (`chara.one`) | `list-models` |
@@ -391,6 +393,8 @@ python cli.py cid import-csv --csv draws.csv --exe FF8_EN.exe --wmset wmset.obj 
 python cli.py ifrit     export-gltf --input c0m071.dat --output c0m071.glb
 python cli.py ifrit     export-xlsx --input extracted_files/battle --output monsters.xlsx
 python cli.py alexander export-glb  --input a0stg001.x --output stage.glb
+python cli.py cid export-world-glb --wmx world/dat/wmx.obj --around "Deling City" --radius 6 --output deling.glb
+python cli.py cid import-world-glb --wmx world/dat/wmx.obj --glb deling_edited.glb --output wmx_new.obj
 python cli.py julia      export-wav  --fmt audio.fmt --index 1 --output sound.wav
 python cli.py julia      replace     --fmt audio.fmt --index 1 --wav new.wav
 ```

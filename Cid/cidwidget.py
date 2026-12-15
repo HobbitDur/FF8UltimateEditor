@@ -2,6 +2,7 @@ import csv
 import json
 import os
 import struct
+from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt, QSignalBlocker
 from PyQt6.QtGui import QIcon, QPixmap, QShortcut, QKeySequence
@@ -19,12 +20,16 @@ from Cid.worlddrawphases import WorldDrawPhases
 from Cid.drawgroupswidget import DrawGroupsWidget
 from Cid.drawmapwidget import DrawMapWidget
 from Cid.phasestory import PhaseStoryDialog
+from Cid.worldglbdialog import WorldGlbExportDialog
+from Cid.worldglbmanager import WorldGlbManager, describe_segments
 from Common.filebinding import FileBinding
-from Common.fileregistry import FileRegistry
+from Common.fileregistry import FileRegistry, busy_cursor
 from Common.undo import UndoStack
 from FF8GameData.gamedata import GameData
 
 HEXT_FILE_KEY = "Cid draw .hext"  # registry key of the last .hext saved by Cid
+WORLD_GLB_KEY = "Cid world map .glb"  # registry key of the folder the world map is exported to
+MAX_IMPORT_LINES = 20  # of the import report shown in a message box
 
 
 class CidWidget(QWidget):
@@ -143,6 +148,17 @@ class CidWidget(QWidget):
         self._phase_info_button.setAccessibleName('Phase info')
         self._layout_top.addWidget(self._phase_info_label)
         self._layout_top.addWidget(self._phase_info_button)
+
+        self._glb_export_button = QPushButton('World map to .glb')
+        self._glb_export_button.setToolTip('Export the 3D world map (wmx.obj), or a part of it, with its textures,\n'
+                                           'to open it in Blender')
+        self._glb_export_button.clicked.connect(self._export_world_glb)
+        self._glb_import_button = QPushButton('World map from .glb')
+        self._glb_import_button.setToolTip('Put an edited .glb back into the loaded wmx.obj, and save the result')
+        self._glb_import_button.clicked.connect(self._import_world_glb)
+        for button in (self._glb_export_button, self._glb_import_button):
+            button.setEnabled(False)  # until wmx.obj is loaded
+            self._layout_top.addWidget(button)
         self._layout_top.addStretch(1)
 
         self._save_status = QLabel()
@@ -395,7 +411,8 @@ class CidWidget(QWidget):
 
     def _on_tab_changed(self, index):
         for widget in (self._csv_upload_button, self._csv_save_button,
-                       self._field_check, self._phase_widget, self._map_status):
+                       self._field_check, self._phase_widget, self._map_status,
+                       self._glb_export_button, self._glb_import_button):
             widget.setVisible(index == 0)
         if index == 1:
             self._groups_widget.refresh()
@@ -543,6 +560,8 @@ class CidWidget(QWidget):
             self._show_error('Cid - Failed to read wmx.obj', str(error))
             return
         self._illustration.map.set_geometry(geometry, overview)
+        self._glb_export_button.setEnabled(True)
+        self._glb_import_button.setEnabled(True)
         self._map_status.setText('Map: base-world terrain and trigger triangles from wmx.obj. '
                                  'Story replacement terrain can differ. Numbers count overlapping records; '
                                  'click cycles them. Drag chooses a destination triangle; wheel zooms.')
@@ -550,6 +569,8 @@ class CidWidget(QWidget):
 
     def _on_wmx_closed(self, _path):
         self._illustration.map.set_geometry(None)
+        self._glb_export_button.setEnabled(False)
+        self._glb_import_button.setEnabled(False)
         self._map_status.setText(self.APPROXIMATE_MAP_STATUS)
         self._illustration.refresh()
 
@@ -693,6 +714,79 @@ class CidWidget(QWidget):
             self._show_error("Draw Editor - Failed to save wmset", str(error))
             return False
         return True
+
+    # ---- 3D world map ------------------------------------------------------
+    def _export_world_glb(self):
+        try:
+            manager = WorldGlbManager(self.game_data, self.wmx_binding.current_path, self.wmset_file_path)
+            dialog = WorldGlbExportDialog([name for name, _x, _y in manager.landmarks()], self)
+            if not dialog.exec():
+                return
+            segments = manager.select_segments(**dialog.selection())
+        except Exception as error:
+            self._show_error('Cid - Cannot export the world map', str(error))
+            return
+        if manager.texl_path is None:
+            path = QFileDialog.getOpenFileName(self, 'Open texl.obj (the textures of the ground)',
+                                               str(manager.wmx_path.parent), 'texl.obj')[0]
+            if not path:
+                return
+            manager.texl_path = Path(path)
+        output = QFileDialog.getSaveFileName(
+            self, 'Export the world map to glTF',
+            os.path.join(self.file_registry.last_folder(WORLD_GLB_KEY), 'worldmap.glb'), 'glTF binary (*.glb)')[0]
+        if not output:
+            return
+        self.file_registry.remember_folder(WORLD_GLB_KEY, os.path.dirname(output))
+        try:
+            with busy_cursor():
+                faces = manager.export_glb(output, segments)
+        except Exception as error:
+            self._show_error('Cid - Cannot export the world map', str(error))
+            return
+        QMessageBox.information(self, 'Cid', f'{describe_segments(segments)}, {faces} faces exported to '
+                                             f'{os.path.basename(output)}')
+
+    def _import_world_glb(self):
+        """Show what the .glb changes, then save the new wmx.obj where the user wants it."""
+        glb = QFileDialog.getOpenFileName(self, 'Import an edited world map',
+                                          self.file_registry.last_folder(WORLD_GLB_KEY), 'glTF binary (*.glb)')[0]
+        if not glb:
+            return
+        self.file_registry.remember_folder(WORLD_GLB_KEY, os.path.dirname(glb))
+        wmx_path = self.wmx_binding.current_path
+        try:
+            with busy_cursor():
+                manager = WorldGlbManager(self.game_data, wmx_path, self.wmset_file_path)
+                result = manager.import_glb(glb)
+        except Exception as error:
+            self._show_error('Cid - Cannot import this world map',
+                             'Nothing was written.\n\n' + self._shortened(str(error).splitlines()))
+            return
+        if not result.changes:
+            QMessageBox.information(self, 'Cid', self._shortened(
+                ['This .glb changes nothing in the loaded wmx.obj.'] + result.lines()[1:]))
+            return
+        buttons = QMessageBox.StandardButton
+        if QMessageBox.question(self, 'Cid', self._shortened(result.lines()),
+                                buttons.Save | buttons.Cancel) != buttons.Save:
+            return
+        output = QFileDialog.getSaveFileName(self, 'Save wmx.obj', wmx_path, '*.obj')[0]
+        if not output:
+            return
+        try:
+            manager.save(result, output)
+        except OSError as error:
+            self._show_error('Cid - Cannot save wmx.obj', str(error))
+            return
+        self.wmx_binding.open_path(output)  # the map shows what was saved, and the next import adds to it
+
+    @staticmethod
+    def _shortened(lines):
+        """Warnings first: they are what must be read when the list is cut."""
+        lines = lines[:1] + sorted(lines[1:], key=lambda line: not line.startswith('Warning'))
+        hidden = len(lines) - MAX_IMPORT_LINES
+        return '\n'.join(lines[:MAX_IMPORT_LINES] + ([f'... and {hidden} more lines'] if hidden > 0 else []))
 
     # ---- CSV ---------------------------------------------------------------
     def _save_csv(self):

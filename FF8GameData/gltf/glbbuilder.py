@@ -68,6 +68,21 @@ class GlbBuilder:
         self.accessors.append(accessor)
         return len(self.accessors) - 1
 
+    def add_array_accessor(self, array, accessor_type, target=None, with_min_max=False):
+        """add_accessor for a float32 numpy array of shape (count, components): the same entries
+        without going through Python lists, for meshes of hundreds of thousands of vertices."""
+        accessor = {
+            "bufferView": self.add_buffer_view(array.astype("<f4").tobytes(), target),
+            "componentType": COMPONENT_FLOAT,
+            "count": len(array),
+            "type": accessor_type,
+        }
+        if with_min_max:
+            accessor["min"] = array.min(axis=0).tolist()
+            accessor["max"] = array.max(axis=0).tolist()
+        self.accessors.append(accessor)
+        return len(self.accessors) - 1
+
 
 def write_glb(filepath, gltf, binary_data):
     """Write a .glb file: 12-byte header + JSON chunk + binary chunk."""
@@ -130,3 +145,15 @@ def read_accessor(gltf, binary, accessor_index):
     for i in range(count):
         out.append(struct.unpack_from("<" + fmt_char * ncomp, binary, base + i * stride))
     return out
+
+
+def read_accessor_array(gltf, binary, accessor_index):
+    """The accessor as a numpy array of shape (count, components)."""
+    import numpy as np
+    acc = gltf["accessors"][accessor_index]
+    dtype = np.dtype(_COMPONENT_PACK_FORMAT[acc["componentType"]]).newbyteorder("<")
+    ncomp = _NB_COMPONENTS[acc["type"]]
+    view = gltf["bufferViews"][acc["bufferView"]]
+    start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = view.get("byteStride", dtype.itemsize * ncomp)
+    return np.ndarray((acc["count"], ncomp), dtype, binary, start, (stride, dtype.itemsize))

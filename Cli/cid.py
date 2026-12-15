@@ -7,6 +7,10 @@ Headless draw-point editing (same data as the Cid GUI). Draw points
 position in wmset Section 34 (X, Y, Sub ID, saved back into wmsetxx.obj):
   • export-csv  (FF8 exe + wmset → CSV, same columns as the GUI CSV)
   • import-csv  (CSV → .hext patch and/or new wmsetxx.obj)
+and the 3D world map (wmx.obj), through the same WorldGlbManager as the GUI:
+  • list-places       (the names and positions --around takes)
+  • export-world-glb  (wmx.obj + textures → .glb, the whole map or a part of it)
+  • import-world-glb  (edited .glb + wmx.obj → new wmx.obj)
 
 The CSV format is identical to the GUI's, so files can be exchanged freely.
 """
@@ -116,8 +120,39 @@ def _cmd_import_csv(args) -> int:
     return 0
 
 
+def _world_manager(args):
+    from Cid.worldglbmanager import WorldGlbManager
+    return WorldGlbManager(load_game_data(), args.wmx, args.wmset, getattr(args, "texl", None))
+
+
+def _cmd_list_places(args) -> int:
+    for name, x, y in _world_manager(args).landmarks():
+        print(f"{name}: {x:.2f},{y:.2f}")
+    return 0
+
+
+def _cmd_export_world_glb(args) -> int:
+    from Cid.worldglbmanager import describe_segments
+    manager = _world_manager(args)
+    segments = manager.select_segments(args.around or "", args.radius, args.segments or "",
+                                       [name.strip() for name in args.story.split(",")] if args.story else ())
+    pathlib.Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    faces = manager.export_glb(args.output, segments)
+    print(f"[ok] {describe_segments(segments)}, {faces} faces exported to {args.output}")
+    return 0
+
+
+def _cmd_import_world_glb(args) -> int:
+    manager = _world_manager(args)
+    result = manager.import_glb(args.glb)
+    manager.save(result, args.output)
+    print("\n".join(result.lines()))
+    print(f"[ok] World map written to {args.output}")
+    return 0
+
+
 class CidCliTool(BaseCliTool):
-    """CLI tool for draw points (EXE hext + wmset world positions)."""
+    """CLI tool for draw points (EXE hext + wmset world positions) and the 3D world map."""
 
     @property
     def name(self) -> str:
@@ -125,7 +160,7 @@ class CidCliTool(BaseCliTool):
 
     @property
     def description(self) -> str:
-        return "Draw point editor: export/import draw points as CSV, save .hext + wmsetxx.obj"
+        return "Draw points (CSV, .hext + wmsetxx.obj) and 3D world map (wmx.obj to .glb and back)"
 
     def build_parser(self) -> argparse.ArgumentParser:
         parser = argparse.ArgumentParser(
@@ -147,6 +182,30 @@ class CidCliTool(BaseCliTool):
         p_import.add_argument("--output-hext", help="Write the EXE draw data as this .hext patch")
         p_import.add_argument("--output-wmset", help="Write the world positions as this wmsetxx.obj")
         p_import.set_defaults(func=_cmd_import_csv)
+
+        p_places = sub.add_parser("list-places", help="List the named places of the world map, in blocks")
+        p_world_export = sub.add_parser("export-world-glb", help="Export the world map, or a part of it, to .glb")
+        p_world_import = sub.add_parser("import-world-glb", help="Put an edited .glb back into wmx.obj")
+        for p_world in (p_places, p_world_export, p_world_import):
+            p_world.add_argument("--wmx", required=True, help="Path to wmx.obj")
+            p_world.add_argument("--wmset", help="Path to wmsetxx.obj (default: the one next to wmx.obj)")
+        p_places.set_defaults(func=_cmd_list_places)
+
+        p_world_export.add_argument("--texl", help="Path to texl.obj (default: the one next to wmx.obj)")
+        area = p_world_export.add_mutually_exclusive_group()
+        area.add_argument("--around", help='A place ("Deling City", see list-places) or x,y in blocks')
+        area.add_argument("--segments", help='Segments, as "264,300-303", or "all" for the story ones too '
+                                             "(default: the base map, 0-767)")
+        p_world_export.add_argument("--radius", type=float, default=6, help="Blocks around --around (default 6)")
+        p_world_export.add_argument("--story", help="Story states whose segments replace the base ones, separated by "
+                                                    "commas: esthar-hidden, galbadia-garden, balamb-garden, "
+                                                    "missile-base, desert-prison")
+        p_world_export.add_argument("--output", "-o", required=True, help="Output .glb path")
+        p_world_export.set_defaults(func=_cmd_export_world_glb)
+
+        p_world_import.add_argument("--glb", "-g", required=True, help="Edited .glb (from export-world-glb)")
+        p_world_import.add_argument("--output", "-o", required=True, help="Path of the wmx.obj to write")
+        p_world_import.set_defaults(func=_cmd_import_world_glb)
 
         return parser
 
