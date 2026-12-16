@@ -4,7 +4,7 @@ from Watts.compositemodel import (CompositeVictoryModel, party_slot_offsets,
 
 
 class _FakeGeometry:
-    """Same signatures as the real GeometryData, `include_hidden` included: the composite passes
+    """Same signatures as the real GeometryData: the composite passes
     it straight down, so a fake without it would hide a break rather than catch one."""
 
     def __init__(self, verts, tris, quads):
@@ -13,22 +13,22 @@ class _FakeGeometry:
     def get_vertices(self):
         return self._verts
 
-    def get_triangles(self, include_hidden=False):
+    def get_triangles(self):
         return self._tris
 
-    def get_quads(self, include_hidden=False):
+    def get_quads(self):
         return self._quads
 
-    def get_triangles_with_uv(self, include_hidden=False):
+    def get_triangles_with_uv(self):
         return []
 
-    def get_quads_with_uv(self, include_hidden=False):
+    def get_quads_with_uv(self):
         return []
 
-    def get_triangles_hidden_mask(self, include_hidden=False):
+    def get_triangles_see_through(self):
         return [False] * len(self._tris)
 
-    def get_quads_hidden_mask(self, include_hidden=False):
+    def get_quads_see_through(self):
         return [False] * len(self._quads)
 
 
@@ -101,10 +101,10 @@ class _UVGeometry:
     def __init__(self, tri_uv, quad_uv):
         self._tri_uv, self._quad_uv = tri_uv, quad_uv
 
-    def get_triangles_with_uv(self, include_hidden=False):
+    def get_triangles_with_uv(self):
         return self._tri_uv
 
-    def get_quads_with_uv(self, include_hidden=False):
+    def get_quads_with_uv(self):
         return self._quad_uv
 
 
@@ -138,8 +138,8 @@ def test_composite_animated_vertices_offset_and_clamped():
 
 def test_the_composite_answers_every_call_the_real_geometry_does():
     """The composite stands in for a GeometryData in front of Ifrit3DWidget, and the viewer calls
-    it with the same arguments it uses on a real model. When the real class grew `include_hidden`
-    and the hidden-face masks, the composite did not follow, and the whole multi-character preview
+    it with the same arguments it uses on a real model. When the real class grew an argument
+    and the per-face masks, the composite did not follow, and the whole multi-character preview
     fell back to "3D preview unavailable" - a TypeError swallowed into a placeholder, which no
     unit test noticed because the fakes had drifted too.
 
@@ -150,7 +150,7 @@ def test_the_composite_answers_every_call_the_real_geometry_does():
     from Watts.compositemodel import _CompositeGeometry
 
     for name in ("get_vertices", "get_triangles", "get_quads", "get_triangles_with_uv",
-                 "get_quads_with_uv", "get_triangles_hidden_mask", "get_quads_hidden_mask",
+                 "get_quads_with_uv", "get_triangles_see_through", "get_quads_see_through",
                  "get_colored_triangles_with_color", "get_colored_quads_with_color"):
         real = getattr(GeometrySection, name, None)
         assert real is not None, f"the real geometry no longer has {name}"

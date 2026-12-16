@@ -128,10 +128,10 @@ def _mesh_snapshot(manager):
     edits, but re-skinning (reset_skeleton) rewrites section 2, so it is worth pinning too."""
     geometry = manager.enemy.geometry_data
     return (tuple(_round_point(vertex) for vertex in geometry.get_vertices()),
-            tuple(geometry.get_triangles_with_uv(include_hidden=True)),
-            tuple(geometry.get_quads_with_uv(include_hidden=True)),
-            len(geometry.get_colored_triangles_with_color(include_hidden=True)),
-            len(geometry.get_colored_quads_with_color(include_hidden=True)))
+            tuple(geometry.get_triangles_with_uv()),
+            tuple(geometry.get_quads_with_uv()),
+            len(geometry.get_colored_triangles_with_color()),
+            len(geometry.get_colored_quads_with_color()))
 
 
 def _assert_3d_survives_save_and_reopen(manager, tmp_path, game_data, what):

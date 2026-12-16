@@ -205,6 +205,9 @@ class Bone:
         return data
 
 # Section 2 data
+SEE_THROUGH_BITS = 0xFE00  # of a face's TPage word; the vanilla files only use 0x200
+
+
 class GeometryTriangle:
     SECTION_GEOMETRY_TRIANGLE_VERTEX_INDEXES = {'offset': 0x00, 'size': 6, 'byteorder': 'little', 'name': 'nb_vertices_data', 'pretty_name': 'Mesh position'}
     SECTION_GEOMETRY_TRIANGLE_TEX_COORD_1 = {'offset': 0x06, 'size': 2, 'byteorder': 'little', 'name': 'nb_vertices_data', 'pretty_name': 'Mesh position'}
@@ -236,9 +239,11 @@ class GeometryTriangle:
     def get_uv_str(self):
         return f"{self.vta}{self.vtb}{self.vtc}"
 
-    def is_hidden(self):
-        """Faces whose TPage word has any 0xFE00 bits set are skipped by the renderer."""
-        return (self.tex_id_2 & 0xFE00) != 0
+    def is_see_through(self):
+        """Any 0xFE00 bit of the TPage word: ParsePolygons (0x50FDF0) turns on the semi-transparency
+        of the face (command 0x24/0x2C becomes 0x26/0x2E). The blend mode is TPage bits 5-6: additive
+        in every vanilla battle model (wings, lantern, Lion Heart's blade)."""
+        return (self.tex_id_2 & SEE_THROUGH_BITS) != 0
 
     def get_byte(self) -> bytearray:
         data = bytearray()
@@ -292,9 +297,11 @@ class GeometryQuad:
     def get_uv_str(self):
         return f"{self.vta}{self.vtb}{self.vtc}{self.vtd}"
 
-    def is_hidden(self):
-        """Faces whose TPage word has any 0xFE00 bits set are skipped by the renderer."""
-        return (self.tex_id_2 & 0xFE00) != 0
+    def is_see_through(self):
+        """Any 0xFE00 bit of the TPage word: ParsePolygons (0x50FDF0) turns on the semi-transparency
+        of the face (command 0x24/0x2C becomes 0x26/0x2E). The blend mode is TPage bits 5-6: additive
+        in every vanilla battle model (wings, lantern, Lion Heart's blade)."""
+        return (self.tex_id_2 & SEE_THROUGH_BITS) != 0
 
     def get_byte(self) -> bytearray:
         data = bytearray()
@@ -659,14 +666,12 @@ class GeometrySection:
             vertices_list.extend(object.get_vertices())
         return vertices_list
 
-    def get_triangles(self, include_hidden=False):
+    def get_triangles(self):
         all_tri = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for tri in obj.triangles + obj.colored_triangles:
-                if tri.is_hidden() and not include_hidden:
-                    continue
                 all_tri.append((
                     tri.vertex_indexes[0] + offset,
                     tri.vertex_indexes[1] + offset,
@@ -674,14 +679,12 @@ class GeometrySection:
                 ))
             offset += obj_vert_count
         return all_tri
-    def get_quads(self, include_hidden=False):
+    def get_quads(self):
         all_quads = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for quad in obj.quads + obj.colored_quads:
-                if quad.is_hidden() and not include_hidden:
-                    continue
                 all_quads.append((
                     quad.vertex_indexes[0] + offset,
                     quad.vertex_indexes[1] + offset,
@@ -691,17 +694,13 @@ class GeometrySection:
             offset += obj_vert_count
         return all_quads
 
-    def get_triangles_with_uv(self, include_hidden=False):
-        """Returns list of (vertex_indices_tuple, uvs_tuple, tex_id, depth_bias) for every triangle.
-        include_hidden also returns faces whose TPage word sets the 0xFE00 "hide" bits (a real
-        engine mechanic the runtime renderer itself skips - see GeometryTriangle.is_hidden)."""
+    def get_triangles_with_uv(self):
+        """Returns list of (vertex_indices_tuple, uvs_tuple, tex_id, depth_bias) for every triangle."""
         result = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for tri in obj.triangles:
-                if tri.is_hidden() and not include_hidden:
-                    continue
                 indices = (
                     tri.vertex_indexes[2] + offset,  # C
                     tri.vertex_indexes[0] + offset,  # A
@@ -720,15 +719,13 @@ class GeometrySection:
             offset += obj_vert_count
         return result
 
-    def get_quads_with_uv(self, include_hidden=False):
+    def get_quads_with_uv(self):
         """Returns list of (vertex_indices_tuple, uvs_tuple, tex_id, depth_bias) for every quad."""
         result = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for quad in obj.quads:
-                if quad.is_hidden() and not include_hidden:
-                    continue
                 indices = (
                     quad.vertex_indexes[0] + offset,  # A
                     quad.vertex_indexes[1] + offset,  # B
@@ -746,29 +743,21 @@ class GeometrySection:
             offset += obj_vert_count
         return result
 
-    def get_triangles_hidden_mask(self, include_hidden=False):
-        """Bool per entry, aligned 1:1 with get_triangles_with_uv(include_hidden): True where the
-        face is hidden (TPage 0xFE00, never drawn by the engine). Lets a caller count only the
-        drawn faces for the packet-buffer budget independently of whether the viewer is currently
-        displaying hidden faces."""
-        return [tri.is_hidden() for obj in self.object_data for tri in obj.triangles
-                if include_hidden or not tri.is_hidden()]
+    def get_triangles_see_through(self):
+        """Bool per entry of get_triangles_with_uv: the face is drawn see-through."""
+        return [tri.is_see_through() for obj in self.object_data for tri in obj.triangles]
 
-    def get_quads_hidden_mask(self, include_hidden=False):
-        """Bool per entry, aligned 1:1 with get_quads_with_uv(include_hidden). See
-        get_triangles_hidden_mask."""
-        return [quad.is_hidden() for obj in self.object_data for quad in obj.quads
-                if include_hidden or not quad.is_hidden()]
+    def get_quads_see_through(self):
+        """Bool per entry of get_quads_with_uv: the face is drawn see-through."""
+        return [quad.is_see_through() for obj in self.object_data for quad in obj.quads]
 
-    def get_colored_triangles_with_color(self, include_hidden=False):
+    def get_colored_triangles_with_color(self):
         """Returns list of (vertex_indices_tuple, rgb_norm_tuple, depth_bias) for every colored triangle."""
         result = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for tri in obj.colored_triangles:
-                if tri.is_hidden() and not include_hidden:
-                    continue
                 indices = (
                     tri.vertex_indexes[0] + offset,
                     tri.vertex_indexes[1] + offset,
@@ -778,15 +767,13 @@ class GeometrySection:
             offset += obj_vert_count
         return result
 
-    def get_colored_quads_with_color(self, include_hidden=False):
+    def get_colored_quads_with_color(self):
         """Returns list of (vertex_indices_tuple, rgb_norm_tuple, depth_bias) for every colored quad."""
         result = []
         offset = 0
         for obj in self.object_data:
             obj_vert_count = sum(vd.nb_vertices for vd in obj.vertices_data)
             for quad in obj.colored_quads:
-                if quad.is_hidden() and not include_hidden:
-                    continue
                 indices = (
                     quad.vertex_indexes[0] + offset,
                     quad.vertex_indexes[1] + offset,

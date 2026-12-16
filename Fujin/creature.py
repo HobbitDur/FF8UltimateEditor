@@ -90,15 +90,14 @@ class CreatureLoader:
         offset = 0
         for obj in geometry.object_data:
             for tri in obj.triangles:
-                if not tri.is_hidden():   # vertices C, A, B carry uvs a, b, c (see get_triangles_with_uv)
-                    faces.append([tri.vertex_indexes[2] + offset, tri.vertex_indexes[0] + offset,
-                                  tri.vertex_indexes[1] + offset])
-                    textures.append(([uv(tri.vta), uv(tri.vtb), uv(tri.vtc)], tri.tex_id_1, tri.tex_id_2))
+                # vertices C, A, B carry uvs a, b, c (see get_triangles_with_uv)
+                faces.append([tri.vertex_indexes[2] + offset, tri.vertex_indexes[0] + offset,
+                              tri.vertex_indexes[1] + offset])
+                textures.append(([uv(tri.vta), uv(tri.vtb), uv(tri.vtc)], tri.tex_id_1, tri.tex_id_2))
             for quad in obj.quads:
-                if not quad.is_hidden():
-                    faces.append([quad.vertex_indexes[i] + offset for i in (0, 1, 3, 2)])
-                    textures.append(([uv(quad.vta), uv(quad.vtb), uv(quad.vtd), uv(quad.vtc)],
-                                     quad.tex_id_1, quad.tex_id_2))
+                faces.append([quad.vertex_indexes[i] + offset for i in (0, 1, 3, 2)])
+                textures.append(([uv(quad.vta), uv(quad.vtb), uv(quad.vtd), uv(quad.vtc)],
+                                 quad.tex_id_1, quad.tex_id_2))
             for tri in obj.colored_triangles:
                 faces.append([i + offset for i in tri.vertex_indexes[:3]])
                 textures.append(None)

@@ -121,17 +121,16 @@ def test_roundtrip_is_stable_on_second_pass(qapp, enemy, tmp_path):
 
 
 def _texture_words(geometry):
-    """Visible faces counted per (CLUT, TPage), a quad as the two triangles it is exported as."""
+    """Faces counted per (CLUT, TPage), a quad as the two triangles it is exported as."""
     words = Counter()
     for obj in geometry.object_data:
         for faces, triangles in ((obj.triangles, 1), (obj.quads, 2)):
             for face in faces:
-                if not face.is_hidden():
-                    words[(face.tex_id_1, face.tex_id_2)] += triangles
+                words[(face.tex_id_1, face.tex_id_2)] += triangles
     return words
 
 
-# c0m121: five textures over the pages 0xAA, 0xAB and 0xAC; c0m089: has hidden faces
+# c0m121: five textures over the pages 0xAA, 0xAB and 0xAC; c0m089: has see-through faces
 @pytest.mark.parametrize("monster_id", ROUNDTRIP_IDS + ["089", "121"])
 @pytest.mark.parametrize("zeroed", [False, True], ids=["original", "saved_by_old_import"])
 def test_import_keeps_the_clut_and_tpage_of_every_face(qapp, game_data, decompiler, monster_id,

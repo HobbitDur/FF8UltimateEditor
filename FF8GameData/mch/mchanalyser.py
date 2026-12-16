@@ -228,7 +228,7 @@ def parse_model_data(data, base: int, vertex_scale_factor: float = 1.0) -> Field
             triangle.vtb = uvs[0]
             triangle.vtc = uvs[1]
             triangle.tex_id_1 = tex_id
-            # tex_id_2 is the battle TPage word (0xFE00 bits = hidden face): none here
+            # tex_id_2 is the battle TPage word (0xFE00 bits = see-through face): none here
             triangle.tex_id_2 = 0
             object_data.triangles.append(triangle)
         elif opcode == MCH_QUAD_OPCODE:

@@ -158,16 +158,16 @@ class TestVertexSwizzleRoundtrip:
 class TestMaterialTexId:
     def test_recovers_id_from_exporter_material_name(self):
         gltf = {"materials": [{"name": "ff8_texture_7"}]}
-        assert GltfImporter._material_tex_id(gltf, 0, {}) == 7
+        assert GltfImporter._material_look(gltf, 0, {}) == (7, False)
 
     def test_no_material_index_returns_zero(self):
-        assert GltfImporter._material_tex_id({"materials": []}, None, {}) == 0
+        assert GltfImporter._material_look({"materials": []}, None, {}) == (0, False)
 
     def test_unnamed_material_gets_stable_sequential_fallback(self):
         gltf = {"materials": [{"name": "blob"}, {"name": "blob2"}]}
         fallback = {}
-        first = GltfImporter._material_tex_id(gltf, 0, fallback)
-        second = GltfImporter._material_tex_id(gltf, 1, fallback)
+        first = GltfImporter._material_look(gltf, 0, fallback)
+        second = GltfImporter._material_look(gltf, 1, fallback)
         # same material index keeps its assigned id
-        assert GltfImporter._material_tex_id(gltf, 0, fallback) == first
-        assert first == 0 and second == 1
+        assert GltfImporter._material_look(gltf, 0, fallback) == first
+        assert first == (0, False) and second == (1, False)

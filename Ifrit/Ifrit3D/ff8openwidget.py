@@ -81,7 +81,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         # mask recomputed once per paint (see _build_cull_topology / _recompute_cull_masks).
         self._tri_idx3 = self._tri_mult = self._quad_idx3 = self._quad_mult = None
         self._tri_cull_mask = self._quad_cull_mask = None
-        self._tri_hidden = self._quad_hidden = None   # per-entry hidden flags for the budget count
+        self._tri_see_through = self._quad_see_through = None   # per entry of triangles_uv / quads_uv
         self._last_drawn_count = -1        # last emitted drawn_primitive_count (change detection)
         # Colored (untextured) primitives — battle stages and magic models
         self.colored_triangles = []  # list of (indices_tuple, rgb_tuple, depth_bias)
@@ -307,35 +307,27 @@ class FF8OpenGLWidget(QOpenGLWidget):
         self._quad_cull_mask = self._cull_mask_for(getattr(self, '_quad_idx3', None),
                                                    getattr(self, '_quad_mult', None), mode)
 
-    def set_budget_hidden_masks(self, tri_hidden, quad_hidden):
-        """Per-entry hidden flags aligned with the current triangles_uv / quads_uv lists (from
-        GeometrySection.get_*_hidden_mask). drawn_primitive_count() subtracts these so the budget
-        always excludes engine-hidden faces even while the viewer is displaying them."""
-        self._tri_hidden = np.asarray(tri_hidden, dtype=bool) if tri_hidden else None
-        self._quad_hidden = np.asarray(quad_hidden, dtype=bool) if quad_hidden else None
-        self._last_drawn_count = -1        # force the next paint to re-emit
+    def set_see_through_masks(self, tri_see_through, quad_see_through):
+        """Per-entry flags aligned with the current triangles_uv / quads_uv lists (from
+        GeometrySection.get_*_see_through): these faces are drawn last, additively."""
+        self._tri_see_through = np.asarray(tri_see_through, dtype=bool) if any(tri_see_through) else None
+        self._quad_see_through = np.asarray(quad_see_through, dtype=bool) if any(quad_see_through) else None
 
     def drawn_primitive_count(self):
         """Primitives actually submitted for the CURRENT view: textured triangles + quads that
-        survive backface culling AND are not engine-hidden, plus colored faces. Mirrors what the
-        PSX engine writes into its per-frame packet buffer - it culls back-faces (GTE NCLIP) before
-        adding a polygon to the ordering table and never draws 0xFE00-hidden faces, so raw geometry
-        counts overstate the real per-frame cost. Hidden exclusion is unconditional (independent of
-        the 'show hidden faces' display toggle)."""
-        def visible(cull, hidden, lst):
+        survive backface culling, plus colored faces. Mirrors what the PSX engine writes into its
+        per-frame packet buffer - it culls back-faces (GTE NCLIP) before adding a polygon to the
+        ordering table, so raw geometry counts overstate the real per-frame cost."""
+        def visible(cull, lst):
             if not lst:
                 return 0
-            n = len(lst)
             # The cull mask is a per-paint cache and can be one geometry behind here: a weapon
             # swap replaces the face list (and asks for this count) before the next paint
             # recomputes the mask, so a mask whose length no longer matches the list is stale and
             # ignored - the next paint rebuilds it against the new geometry.
-            drop = cull.copy() if cull is not None and len(cull) == n else np.zeros(n, dtype=bool)
-            if hidden is not None and len(hidden) == n:
-                drop |= hidden
-            return int((~drop).sum())
-        return (visible(self._tri_cull_mask, self._tri_hidden, getattr(self, 'triangles_uv', None))
-                + visible(self._quad_cull_mask, self._quad_hidden, getattr(self, 'quads_uv', None))
+            return int((~cull).sum()) if cull is not None and len(cull) == len(lst) else len(lst)
+        return (visible(self._tri_cull_mask, getattr(self, 'triangles_uv', None))
+                + visible(self._quad_cull_mask, getattr(self, 'quads_uv', None))
                 + len(getattr(self, 'colored_triangles', []) or [])
                 + len(getattr(self, 'colored_quads', []) or []))
 
@@ -838,6 +830,13 @@ class FF8OpenGLWidget(QOpenGLWidget):
             self._draw_textured_triangles()
             self._draw_textured_quads()
             self._draw_colored_faces()
+            # See-through faces go last, over everything opaque: their colour is added to what is
+            # behind (PSX blend mode 1), and they hide nothing
+            if self._tri_see_through is not None or self._quad_see_through is not None:
+                glDepthMask(GL_FALSE)
+                self._draw_textured_triangles(see_through=True)
+                self._draw_textured_quads(see_through=True)
+                glDepthMask(GL_TRUE)
         else:
             # Flat-color fallback (original code)
             glColor3f(*self.face_color)
@@ -997,14 +996,18 @@ class FF8OpenGLWidget(QOpenGLWidget):
                 self._missing_tex_logged = True
             return False
 
-    def _draw_textured_triangles(self):
-        """Draw triangles with PSX-style per-face backface culling."""
-        if not self.triangles_uv:
+    def _draw_textured_triangles(self, see_through=False):
+        """Draw triangles with PSX-style per-face backface culling: the opaque ones, or the
+        see-through ones (additive)."""
+        marked = self._tri_see_through
+        if marked is not None and len(marked) != len(self.triangles_uv):
+            marked = None
+        if not self.triangles_uv or (see_through and marked is None):
             return
 
         glEnable(GL_TEXTURE_2D)
         glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE if see_through else GL_ONE_MINUS_SRC_ALPHA)
         # Discard fully transparent texels like the PSX does (a texel whose
         # CLUT word is 0x0000 is not rasterized at all). Without this, keyed
         # texels still write the depth buffer and punch "black" holes that
@@ -1029,7 +1032,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         current_batch_key = None
         batch_open = False
         for i, (indices, uvs, raw_id, depth_bias) in enumerate(self.triangles_uv):
-            if cull is not None and cull[i]:
+            if (cull is not None and cull[i]) or (marked is not None and marked[i] != see_through):
                 continue
             verts = [self.vertices_array[idx] for idx in indices]
             batch_key = (raw_id, depth_bias)
@@ -1120,14 +1123,18 @@ class FF8OpenGLWidget(QOpenGLWidget):
 
         return np.array([nx, ny, nz])
 
-    def _draw_textured_quads(self):
-        """Draw quads with PSX-style per-face backface culling."""
-        if not self.quads_uv:
+    def _draw_textured_quads(self, see_through=False):
+        """Draw quads with PSX-style per-face backface culling: the opaque ones, or the
+        see-through ones (additive)."""
+        marked = self._quad_see_through
+        if marked is not None and len(marked) != len(self.quads_uv):
+            marked = None
+        if not self.quads_uv or (see_through and marked is None):
             return
 
         glEnable(GL_TEXTURE_2D)
         glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE if see_through else GL_ONE_MINUS_SRC_ALPHA)
         # Discard fully transparent texels (see _draw_textured_triangles)
         glEnable(GL_ALPHA_TEST)
         glAlphaFunc(GL_GREATER, 0.5)
@@ -1144,7 +1151,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         current_batch_key = None
         batch_open = False
         for i, (indices, uvs, raw_id, depth_bias) in enumerate(self.quads_uv):
-            if cull is not None and cull[i]:
+            if (cull is not None and cull[i]) or (marked is not None and marked[i] != see_through):
                 continue
             verts = [self.vertices_array[idx] for idx in indices]
             batch_key = (raw_id, depth_bias)

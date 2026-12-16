@@ -26,11 +26,11 @@ What the mesh rebuild recovers vs. loses
 ----------------------------------------
 Recovered: vertex positions (exact, via the skin's inverse-bind matrices),
 per-vertex bone assignment (JOINTS_0), UVs, the texture id = CLUT word (from the
-``ff8_texture_<id>`` material name), the TPage word (``tex_id_2``, see
-``_tpage_by_clut``), and face connectivity.
+``ff8_texture_<id>`` material name), the see-through faces (``_see_through`` at the end of that
+name), the TPage word (``tex_id_2``, see ``_tpage_by_clut``), and face connectivity.
 
 Lost (inherent to the glTF export): quads become triangle pairs; per-corner
-vertices are merged back by (bone, position); per-face depth bias; hidden/colored faces (the
+vertices are merged back by (bone, position); per-face depth bias; colored faces (the
 exporter never writes them). A saved model therefore renders correctly in the
 viewer but is not byte-identical to the original section 2.
 """
@@ -38,11 +38,12 @@ viewer but is not byte-identical to the original section 2.
 import re
 
 from FF8GameData.monsterdata import (
-    GeometrySection, ObjectData, VerticesData, Vertex, UV, GeometryTriangle,
+    GeometrySection, ObjectData, VerticesData, Vertex, UV, GeometryTriangle, SEE_THROUGH_BITS,
 )
 from FF8GameData.gltf.glbbuilder import read_glb, read_accessor
 
-_MATERIAL_NAME_RE = re.compile(r"ff8_texture_(\d+)")
+_MATERIAL_NAME_RE = re.compile(r"ff8_texture_(\d+)(_see_through)?")
+_SEE_THROUGH = 0x200              # the bit the vanilla files set (TPage word)
 _VERTEX_SCALE = 2048.0            # Vertex.SCALE == 1/2048
 _UV_SCALE = 128.0                 # UV.get_u_norm() == (_u & 0xFF) / 128
 _MAX_OBJECT_VERTICES = 0x1000     # 12-bit face indices
@@ -149,7 +150,7 @@ class GltfImporter:
             vd.nb_vertices = len(vd.vertices)
             obj.vertices_data.append(vd)
 
-        for (c0, c1, c2, uv0, uv1, uv2, tex_id) in triangles:
+        for (c0, c1, c2, uv0, uv1, uv2, (tex_id, see_through)) in triangles:
             # Exporter emitted glb corners in (C, A, B) order (see
             # GeometrySection.get_triangles_with_uv). Rebuild so that method
             # returns the same (C, A, B) with matching UVs:
@@ -161,6 +162,8 @@ class GltfImporter:
             tri.vtc = self._make_uv(uv2)   # B
             tri.tex_id_1 = tex_id & 0xFFFF  # the CLUT word
             tri.tex_id_2 = tpage_by_clut.get(tri.tex_id_1) or self._default_tpage(tri.tex_id_1)
+            if see_through:
+                tri.tex_id_2 |= _SEE_THROUGH
             obj.triangles.append(tri)
         obj.nb_triangle = len(obj.triangles)
         obj.nb_quad = obj.nb_colored_triangle = obj.nb_colored_quad = 0
@@ -175,20 +178,19 @@ class GltfImporter:
             "vertices": total_vertices,
             "triangles": len(obj.triangles),
             "bones_used": len(bones_used),
-            "textures": len({t[6] for t in triangles}),
+            "textures": len({t[6][0] for t in triangles}),
         }
         return geometry
 
     @staticmethod
     def _tpage_by_clut(geometry) -> dict:
-        """{CLUT word: TPage word} of the visible faces of ``geometry``. Every vanilla battle
-        model uses a single TPage per CLUT. Hidden faces are left out: their TPage carries the
-        0xFE00 hide bits, which would make the imported faces invisible."""
+        """{CLUT word: TPage word, without the see-through bits} of the faces of ``geometry``.
+        Every vanilla battle model uses a single TPage per CLUT."""
         if not geometry:
             return {}
-        return {face.tex_id_1: face.tex_id_2
+        return {face.tex_id_1: face.tex_id_2 & ~SEE_THROUGH_BITS
                 for obj in geometry.object_data
-                for face in (*obj.triangles, *obj.quads) if not face.is_hidden()}
+                for face in (*obj.triangles, *obj.quads)}
 
     @staticmethod
     def _default_tpage(clut: int) -> int:
@@ -217,7 +219,7 @@ class GltfImporter:
         """Flatten every primitive into per-corner arrays and a triangle list.
 
         Returns (corner_bone, corner_pos, corner_uv, triangles) where triangles
-        is a list of (c0, c1, c2, uv0, uv1, uv2, tex_id); cN are corner ids and
+        is a list of (c0, c1, c2, uv0, uv1, uv2, (tex_id, see_through)); cN are corner ids and
         uvN are (u, v) floats. corner_pos holds integer FF8 raw (x, y, z).
         """
         corner_bone = []
@@ -238,8 +240,7 @@ class GltfImporter:
                           if "JOINTS_0" in attrs else None)
                 indices = ([t[0] for t in read_accessor(gltf, binary, prim["indices"])]
                            if "indices" in prim else list(range(len(positions))))
-                tex_id = self._material_tex_id(gltf, prim.get("material"),
-                                               fallback_tex_for_material)
+                look = self._material_look(gltf, prim.get("material"), fallback_tex_for_material)
 
                 # Map this primitive's local corners to global corner ids.
                 local_to_global = {}
@@ -258,23 +259,24 @@ class GltfImporter:
                     ga, gb, gc = local_to_global[a], local_to_global[b], local_to_global[c]
                     triangles.append((ga, gb, gc,
                                       corner_uv[ga], corner_uv[gb], corner_uv[gc],
-                                      tex_id))
+                                      look))
         return corner_bone, corner_pos, corner_uv, triangles
 
     @staticmethod
-    def _material_tex_id(gltf, material_index, fallback):
-        """Recover the FF8 texture id (CLUT word) from the material name written by
-        the exporter (``ff8_texture_<id>``); fall back to a stable sequential id."""
+    def _material_look(gltf, material_index, fallback):
+        """Recover (FF8 texture id = CLUT word, see-through) from the material name written by
+        the exporter (``ff8_texture_<id>``, ``ff8_texture_<id>_see_through``); fall back to a
+        stable sequential id."""
         if material_index is None:
-            return 0
+            return 0, False
         name = gltf.get("materials", [])[material_index].get("name", "") \
             if material_index < len(gltf.get("materials", [])) else ""
         m = _MATERIAL_NAME_RE.search(name)
         if m:
-            return int(m.group(1))
+            return int(m.group(1)), m.group(2) is not None
         if material_index not in fallback:
             fallback[material_index] = len(fallback)
-        return fallback[material_index]
+        return fallback[material_index], False
 
     @staticmethod
     def _world_to_raw(px, py, pz, bone, ibms, axis_signs=(1.0, -1.0, -1.0)):

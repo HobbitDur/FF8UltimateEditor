@@ -2,8 +2,7 @@
 buffer only holds what the engine actually submits, so the % is based on the DRAWN count:
 
   * back-faces culled for the current view (the engine culls via GTE NCLIP before adding a polygon
-    to the ordering table), and
-  * 0xFE00 hidden faces excluded ALWAYS - independent of the 'show hidden faces' display toggle.
+    to the ordering table).
 
 The 4096/object VERTEX cap stays a raw-storage figure. See Ifrit3DWidget._geometry_budget_html /
 FF8OpenGLWidget.drawn_primitive_count.
@@ -55,23 +54,11 @@ def _raw_prims(v):
 
 def test_backface_culling_lowers_the_count_below_raw():
     w = _widget()
-    v = _viewer_for(w, "d0c000.dat")             # Squall: no hidden faces, so this isolates cull
+    v = _viewer_for(w, "d0c000.dat")
     raw = _raw_prims(v)
     drawn = v.gl_widget.drawn_primitive_count()
     assert 0 < drawn < raw                        # some faces face away -> fewer than raw
     assert drawn < 0.75 * raw                      # a closed body culls a big chunk
-
-
-def test_hidden_faces_excluded_regardless_of_display_toggle():
-    w = _widget()
-    v = _viewer_for(w, "d0w006.dat")             # Lion Heart: ~65% of faces flagged hidden
-    v._show_hidden_faces = True                   # display them...
-    v._refresh_static_geometry(); v.gl_widget._recompute_cull_masks()
-    shown = v.gl_widget.drawn_primitive_count()
-    v._show_hidden_faces = False                  # ...now hide them
-    v._refresh_static_geometry(); v.gl_widget._recompute_cull_masks()
-    hidden = v.gl_widget.drawn_primitive_count()
-    assert shown == hidden                         # budget never counts engine-hidden faces
 
 
 def test_info_label_reports_drawn_and_raw():
@@ -84,7 +71,7 @@ def test_info_label_reports_drawn_and_raw():
 
 
 def test_count_survives_a_geometry_change_before_the_next_paint():
-    """The cull mask is a per-paint cache. A weapon swap (or toggling hidden faces) replaces the
+    """The cull mask is a per-paint cache. A weapon swap replaces the
     face lists and immediately updates the info bar - drawn_primitive_count() - BEFORE the next
     paint recomputes the mask, so the count meets a mask one geometry behind. It must fall back to
     the raw list rather than broadcast a stale mask against the new one (the crash this guards)."""
@@ -96,13 +83,9 @@ def test_count_survives_a_geometry_change_before_the_next_paint():
     assert gl._tri_cull_mask is not None
 
     # Now the face lists grow/shrink with no repaint - exactly _refresh_static_geometry's order:
-    # it swaps the UV lists AND the aligned hidden masks, but not the cull mask (a paint's job).
-    # The original crash was the stale cull mask OR'd against a hidden mask of the NEW length, so
-    # the hidden mask has to be re-aligned here for this to reproduce it.
+    # it swaps the UV lists, but not the cull mask (a paint's job).
     def swap_tris(new_list):
         gl.set_triangles_with_uv(new_list)
-        gl.set_budget_hidden_masks([False] * len(new_list),
-                                   [False] * len(gl.quads_uv))
 
     swap_tris(list(gl.triangles_uv) + list(gl.triangles_uv)[:20])   # mask shorter than the list
     assert gl.drawn_primitive_count() >= 0         # no ValueError

@@ -124,13 +124,6 @@ class Ifrit3DWidget(QWidget):
         self.interp_step = 0.0
         self.next_frame_index = 1
 
-        # Some files (e.g. Lion Heart/d0w006) have most of their mesh flagged "hidden" via the
-        # TPage 0xFE00 bit the real renderer also skips - a legitimate per-face flag, but one
-        # some files use so heavily that the visible mesh alone looks broken/incomplete in this
-        # static viewer (it can't simulate whatever dynamically reveals those faces in-game). On
-        # by default so a file opens whole rather than looking damaged; see _refresh_static_geometry.
-        self._show_hidden_faces = self.settings.value("ifrit/3d/show_hidden_faces", True, type=bool)
-
         # Loop detection of a character body needs its weapon file, keep what was read
         # so the file is not searched again on every conversion.
         self._animation_usage_cache = {}
@@ -218,16 +211,6 @@ class Ifrit3DWidget(QWidget):
             self.cb_wire.toggled.connect(self._on_wire_toggle)
             toolbar_layout.addWidget(self.cb_wire)
 
-            self.cb_hidden_faces = QCheckBox("Show hidden faces")
-            self.cb_hidden_faces.setChecked(self._show_hidden_faces)
-            self.cb_hidden_faces.setStyleSheet("color:white;")
-            self.cb_hidden_faces.setToolTip(
-                "Some faces are flagged 'hidden' in the file (a TPage bit the real renderer also\n"
-                "skips), but a few files use it so heavily the visible mesh alone looks broken\n"
-                "(e.g. Lion Heart/d0w006). Checked shows the full mesh anyway.")
-            self.cb_hidden_faces.toggled.connect(self._on_hidden_faces_toggle)
-            toolbar_layout.addWidget(self.cb_hidden_faces)
-
             self.cb_axis = QCheckBox("Axis")
             self.cb_axis.setChecked(self.settings.value("ifrit/3d/show_axis", False, type=bool))
             self.cb_axis.setStyleSheet("color:white;")
@@ -266,8 +249,7 @@ class Ifrit3DWidget(QWidget):
             self._propagate_action.setChecked(True)
             self._skeleton_menu.addAction(self._propagate_action)
             # Apply every restored view toggle to the GL widget (setChecked above did not fire the
-            # handlers when the value matched the widget's initial state, so push them explicitly;
-            # _show_hidden_faces is read straight into the geometry build by load_file()).
+            # handlers when the value matched the widget's initial state, so push them explicitly).
             self.gl_widget.set_show_gizmo(self._gizmo_action.isChecked())
             self.gl_widget.set_show_skeleton(self.cb_skeleton.isChecked())
             self.gl_widget.set_show_texture(self.cb_texture.isChecked())
@@ -1039,7 +1021,7 @@ class Ifrit3DWidget(QWidget):
         Two different limits, measured differently:
           * Verts vs the 4096/object STORAGE cap -> raw geometry_data (every vertex is stored).
           * Prims vs the per-frame PACKET-BUFFER budget -> the DRAWN count (backface-culled for
-            the current view + hidden faces skipped), because the engine culls back-faces (GTE
+            the current view), because the engine culls back-faces (GTE
             NCLIP) before writing a polygon to the ordering table, so raw counts overstate the
             real per-frame cost. This is why the % moves as the model rotates/animates - that is
             the real per-frame packet-buffer load. Raw is still shown alongside for reference.
@@ -1067,8 +1049,8 @@ class Ifrit3DWidget(QWidget):
         else:
             vcol = "#7fd07f"
 
-        # The per-frame budget holds only what the engine actually submits (back-faces culled,
-        # hidden faces skipped), so score the % on the DRAWN count for the current view; fall back
+        # The per-frame budget holds only what the engine actually submits (back-faces culled),
+        # so score the % on the DRAWN count for the current view; fall back
         # to raw before the first paint (no camera yet -> nothing culled).
         drawn = (self.gl_widget.drawn_primitive_count()
                  if self.gl_widget is not None else total_prims)
@@ -1160,36 +1142,33 @@ class Ifrit3DWidget(QWidget):
         _WEAPON_TEX_OFFSET. Only the vertex POSITIONS change per animation frame (update_animated_
         mesh); these index/uv lists stay put, so this runs on load and on weapon change, not per
         frame."""
-        ih = self._show_hidden_faces
         body = self.ifrit_manager.enemy.geometry_data
         self._body_vertex_count = len(body.get_vertices())
-        tris = body.get_triangles(include_hidden=ih)
-        quads = body.get_quads(include_hidden=ih)
-        tri_uv = body.get_triangles_with_uv(include_hidden=ih)
-        quad_uv = body.get_quads_with_uv(include_hidden=ih)
-        col_tri = body.get_colored_triangles_with_color(include_hidden=ih)
-        col_quad = body.get_colored_quads_with_color(include_hidden=ih)
-        # Per-entry hidden flags (aligned with tri_uv/quad_uv) so the budget count always excludes
-        # engine-hidden faces even when the viewer is displaying them.
-        tri_hidden = body.get_triangles_hidden_mask(include_hidden=ih)
-        quad_hidden = body.get_quads_hidden_mask(include_hidden=ih)
+        tris = body.get_triangles()
+        quads = body.get_quads()
+        tri_uv = body.get_triangles_with_uv()
+        quad_uv = body.get_quads_with_uv()
+        col_tri = body.get_colored_triangles_with_color()
+        col_quad = body.get_colored_quads_with_color()
+        tri_see_through = body.get_triangles_see_through()   # aligned with tri_uv / quad_uv
+        quad_see_through = body.get_quads_see_through()
 
         off = self._body_vertex_count
         for k, (manager, _anim) in enumerate(self._attached_models(), start=1):
             wgeo = manager.enemy.geometry_data
             wt = k * FF8OpenGLWidget._WEAPON_TEX_OFFSET
-            tris = tris + [tuple(i + off for i in t) for t in wgeo.get_triangles(include_hidden=ih)]
-            quads = quads + [tuple(i + off for i in q) for q in wgeo.get_quads(include_hidden=ih)]
+            tris = tris + [tuple(i + off for i in t) for t in wgeo.get_triangles()]
+            quads = quads + [tuple(i + off for i in q) for q in wgeo.get_quads()]
             tri_uv = tri_uv + [self._offset_uv(e, off, wt)
-                               for e in wgeo.get_triangles_with_uv(include_hidden=ih)]
+                               for e in wgeo.get_triangles_with_uv()]
             quad_uv = quad_uv + [self._offset_uv(e, off, wt)
-                                 for e in wgeo.get_quads_with_uv(include_hidden=ih)]
+                                 for e in wgeo.get_quads_with_uv()]
             col_tri = col_tri + [self._offset_colored(e, off)
-                                 for e in wgeo.get_colored_triangles_with_color(include_hidden=ih)]
+                                 for e in wgeo.get_colored_triangles_with_color()]
             col_quad = col_quad + [self._offset_colored(e, off)
-                                   for e in wgeo.get_colored_quads_with_color(include_hidden=ih)]
-            tri_hidden = tri_hidden + wgeo.get_triangles_hidden_mask(include_hidden=ih)
-            quad_hidden = quad_hidden + wgeo.get_quads_hidden_mask(include_hidden=ih)
+                                   for e in wgeo.get_colored_quads_with_color()]
+            tri_see_through = tri_see_through + wgeo.get_triangles_see_through()
+            quad_see_through = quad_see_through + wgeo.get_quads_see_through()
             off += len(wgeo.get_vertices())
 
         self.gl_widget.set_triangles(tris)
@@ -1198,7 +1177,7 @@ class Ifrit3DWidget(QWidget):
         self.gl_widget.set_quads_with_uv(quad_uv)
         self.gl_widget.set_colored_triangles(col_tri)
         self.gl_widget.set_colored_quads(col_quad)
-        self.gl_widget.set_budget_hidden_masks(tri_hidden, quad_hidden)
+        self.gl_widget.set_see_through_masks(tri_see_through, quad_see_through)
         self._push_textures_to_gl()
 
     def _current_body_verts(self):
@@ -1672,16 +1651,6 @@ class Ifrit3DWidget(QWidget):
         self.gl_widget.set_show_wireframe(checked)
         self.settings.setValue("ifrit/3d/show_wireframe", checked)
 
-    def _on_hidden_faces_toggle(self, checked):
-        """Unlike the other toggles this changes WHICH faces are in the mesh (not just a draw
-        flag), so the triangle/quad/UV index lists must be rebuilt - re-run the same geometry
-        refresh load_file() does, then repose this frame's vertices on top of it."""
-        self._show_hidden_faces = checked
-        self.settings.setValue("ifrit/3d/show_hidden_faces", checked)
-        self._refresh_static_geometry()
-        self.update_animated_mesh()
-        self.update_skeleton()
-
     def _on_axis_toggle(self, checked):
         self.gl_widget.set_show_axis(checked)
         self.settings.setValue("ifrit/3d/show_axis", checked)
@@ -1716,12 +1685,12 @@ class Ifrit3DWidget(QWidget):
 
     def share_view_toggles(self, other):
         """Keep the view toggles of this view and `other` in step (two views of the same file:
-        Ifrit's 3D and Entrance tabs): texture, wireframe, hidden faces, axis, skeleton, rotation
+        Ifrit's 3D and Entrance tabs): texture, wireframe, axis, skeleton, rotation
         handle, "apply to all following frames" and playback fps. Both start from the same saved settings; changing one changes
         the other (setChecked / setValue of an unchanged value emits nothing: no loop)."""
         if not hasattr(self, 'cb_texture') or not hasattr(other, 'cb_texture'):
             return
-        for name in ('cb_texture', 'cb_wire', 'cb_hidden_faces', 'cb_axis', 'cb_ground', 'cb_skeleton',
+        for name in ('cb_texture', 'cb_wire', 'cb_axis', 'cb_ground', 'cb_skeleton',
                      '_gizmo_action', '_propagate_action'):
             mine, theirs = getattr(self, name), getattr(other, name)
             mine.toggled.connect(theirs.setChecked)

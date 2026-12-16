@@ -54,6 +54,9 @@ from FF8GameData.gltf.glbbuilder import (
 )
 
 
+SEE_THROUGH_SUFFIX = "_see_through"  # of the material name: the importer reads it back
+
+
 class GltfExporter:
     # Battle .dat animations play at 15 frames per second; a manager can say otherwise
     # with anim_native_fps (field models: 30).
@@ -101,9 +104,9 @@ class GltfExporter:
             world_positions = raw_positions
 
         # --- Materials, textures and mesh primitives ---
-        material_of_tex_id = self._build_materials(builder, gltf)
+        material_of_look = self._build_materials(builder, gltf)
         primitives = self._build_primitives(builder, world_positions, vertex_bone_ids,
-                                            skinned, material_of_tex_id)
+                                            skinned, material_of_look)
         gltf["meshes"] = [{"name": self.model_name(), "primitives": primitives}]
 
         mesh_node = {"name": self.model_name(), "mesh": 0}
@@ -178,7 +181,7 @@ class GltfExporter:
 
     def _collect_triangulated_faces(self):
         """
-        Return every face of the model as a triangle: (vertex_indices, uvs, tex_id).
+        Return every face of the model as a triangle: (vertex_indices, uvs, (tex_id, see_through)).
         Quads (PSX strip order: A B on top, C D below) are split into the same two
         triangles as the OpenGL viewer, both wound like the quad (A,B,C): A,B,D then
         A,D,C. A,C,D would flip the second half - the viewer culls back faces like the
@@ -187,27 +190,29 @@ class GltfExporter:
         # depth_bias (the 4th element of get_*_with_uv) is a PSX rendering hint with no
         # glTF equivalent, so it's dropped here rather than threaded through the exporter.
         geometry = self.ifrit_manager.enemy.geometry_data
-        faces = [(indices, uvs, tex_id)
-                 for indices, uvs, tex_id, _depth_bias in geometry.get_triangles_with_uv()]
-        for (a, b, c, d), (uv_a, uv_b, uv_c, uv_d), tex_id, _depth_bias in geometry.get_quads_with_uv():
-            faces.append(((a, b, d), (uv_a, uv_b, uv_d), tex_id))
-            faces.append(((a, d, c), (uv_a, uv_d, uv_c), tex_id))
+        faces = [(indices, uvs, (tex_id, see_through))
+                 for (indices, uvs, tex_id, _depth_bias), see_through
+                 in zip(geometry.get_triangles_with_uv(), geometry.get_triangles_see_through())]
+        for ((a, b, c, d), (uv_a, uv_b, uv_c, uv_d), tex_id, _depth_bias), see_through in zip(
+                geometry.get_quads_with_uv(), geometry.get_quads_see_through()):
+            faces.append(((a, b, d), (uv_a, uv_b, uv_d), (tex_id, see_through)))
+            faces.append(((a, d, c), (uv_a, uv_d, uv_c), (tex_id, see_through)))
         return faces
 
     def _build_primitives(self, builder, world_positions, vertex_bone_ids, skinned,
-                          material_of_tex_id):
+                          material_of_look):
         """
-        Build one glTF primitive per texture id.
+        Build one glTF primitive per look: texture id, opaque or see-through.
         FF8 UVs belong to face corners (not to vertices), so vertices are not shared:
         each triangle gets its own three vertices. Simple, and Blender can always
         merge them back with "Merge by distance".
         """
-        faces_by_tex_id = {}
+        faces_by_look = {}
         for face in self._collect_triangulated_faces():
-            faces_by_tex_id.setdefault(face[2], []).append(face)
+            faces_by_look.setdefault(face[2], []).append(face)
 
         primitives = []
-        for tex_id, faces in sorted(faces_by_tex_id.items()):
+        for look, faces in sorted(faces_by_look.items()):
             positions = []
             uvs = []
             joints = []
@@ -240,7 +245,7 @@ class GltfExporter:
 
             primitives.append({
                 "attributes": attributes,
-                "material": material_of_tex_id[tex_id],
+                "material": material_of_look[look],
             })
         return primitives
 
@@ -264,25 +269,29 @@ class GltfExporter:
 
     def _build_materials(self, builder, gltf):
         """
-        Create one material per texture id used by the faces, and embed the texture
-        PNGs in the binary buffer. Returns {tex_id: material_index}.
+        Create one material per look (texture id, see-through or not) used by the faces, and
+        embed the texture PNGs in the binary buffer. Returns {look: material_index}.
         """
-        used_tex_ids = sorted({tex_id for _, _, tex_id in self._collect_triangulated_faces()})
+        looks = sorted({look for _, _, look in self._collect_triangulated_faces()})
+        used_tex_ids = sorted({tex_id for tex_id, _ in looks})
+        names = [f"ff8_texture_{tex_id}" + (SEE_THROUGH_SUFFIX if see_through else "")
+                 for tex_id, see_through in looks]
+        material_of_look = {look: rank for rank, look in enumerate(looks)}
         images = self._texture_images()
 
         if not images:
             # No texture extracted: flat materials, same color as the viewer. Still one per
             # texture id: the importer reads the id back from the material name.
             gltf["materials"] = [{
-                "name": f"ff8_texture_{tex_id}",
+                "name": name,
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [0.45, 0.65, 0.95, 1.0],
                     "metallicFactor": 0.0,
                     "roughnessFactor": 1.0,
                 },
                 "doubleSided": True,
-            } for tex_id in used_tex_ids]
-            return {tex_id: rank for rank, tex_id in enumerate(used_tex_ids)}
+            } for name in names]
+            return material_of_look
 
         # Pixel-art look: nearest filtering and repeat wrapping, like the viewer.
         gltf["samplers"] = [{
@@ -313,11 +322,31 @@ class GltfExporter:
         # (FF8OpenGLWidget.set_texture_pixmaps): sorted unique ids, clamped to
         # the number of available textures.
         gltf["materials"] = []
-        material_of_tex_id = {}
-        for rank, tex_id in enumerate(used_tex_ids):
-            texture_index = min(rank, len(images) - 1)
+        for (tex_id, see_through), name in zip(looks, names):
+            texture_index = min(used_tex_ids.index(tex_id), len(images) - 1)
+            if see_through:
+                # The game adds these faces to what is behind: black shows nothing. glTF has no
+                # additive blending, so the brightness of a texel becomes its opacity.
+                png_bytes, _ = _image_to_png_bytes(_light_as_alpha(images[texture_index]))
+                gltf["images"].append({
+                    "name": name,
+                    "mimeType": "image/png",
+                    "bufferView": builder.add_buffer_view(png_bytes),
+                })
+                gltf["textures"].append({"sampler": 0, "source": len(gltf["images"]) - 1})
+                gltf["materials"].append({
+                    "name": name,
+                    "pbrMetallicRoughness": {
+                        "baseColorTexture": {"index": len(gltf["textures"]) - 1},
+                        "metallicFactor": 0.0,
+                        "roughnessFactor": 1.0,
+                    },
+                    "alphaMode": "BLEND",
+                    "doubleSided": True,
+                })
+                continue
             material = {
-                "name": f"ff8_texture_{tex_id}",
+                "name": name,
                 "pbrMetallicRoughness": {
                     "baseColorTexture": {"index": texture_index},
                     "metallicFactor": 0.0,
@@ -333,8 +362,7 @@ class GltfExporter:
                 material["alphaMode"] = "BLEND"
                 del material["alphaCutoff"]
             gltf["materials"].append(material)
-            material_of_tex_id[tex_id] = rank
-        return material_of_tex_id
+        return material_of_look
 
     # ------------------------------------------------------------------
     # Skeleton and animations
@@ -657,6 +685,15 @@ def _quat_from_matrix(matrix):
 # ----------------------------------------------------------------------
 # _GlbBuilder and _write_glb now live in FF8GameData.gltf.glbbuilder (imported
 # at the top of this module) so the Alexander battle-stage tool can share them.
+
+
+def _light_as_alpha(image):
+    """The texture of see-through faces for a renderer without additive blending: opacity = the
+    brightest channel, colour divided by it (over black, the same picture)."""
+    texels = np.asarray(image.convert('RGBA')).astype(np.uint16)
+    light = texels[..., :3].max(axis=-1) * (texels[..., 3] > 0)
+    result = np.dstack((texels[..., :3] * 255 // np.maximum(light, 1)[..., None], light))
+    return Image.fromarray(result.clip(0, 255).astype(np.uint8), 'RGBA')
 
 
 def _image_to_png_bytes(image):
