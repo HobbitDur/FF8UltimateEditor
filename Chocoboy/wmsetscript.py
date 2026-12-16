@@ -113,9 +113,9 @@ OPCODE_LIST = [
     Opcode(0xFF07, "CHECK_TILE_POSITION", CONDITION, WORD,
            "The player stands on the 2048-unit map square param = tile_x + tile_y * 128."),
     Opcode(0xFF09, "CHECK_VEHICLE_TYPE", CONDITION, WORD,
-           "The vehicle the player rides matches param. 33 bike, 48 Balamb Garden, 49 the two "
-           "big ships, 50 the Ragnarok, 128 on foot, 129 the walking party, 130 Galbadia "
-           "aircraft, 131 trains, 132/133 cars."),
+           "The vehicle the player rides matches param. 33 the yellow car with tail "
+           "fins, 48 Balamb Garden, 49 the chocobo, 50 the Ragnarok, 128 on foot, 129 the walking "
+           "party, 130 Galbadia aircraft, 131 trains, 132/133 cars."),
     Opcode(0xFF0F, "X_GREATER_THAN", CONDITION, WORD,
            "param is greater than the player X inside the current segment (X & 0x1FFF)."),
     Opcode(0xFF10, "Y_GREATER_THAN", CONDITION, WORD,
@@ -201,9 +201,9 @@ OPCODE_LIST = [
     Opcode(0xFF13, "ADD_ENTITY", ACTION, TWO_BYTES,
            "Spawns world object of model class param1 at position record param2 of section 10 "
            "(0xFF means it places itself). Model classes are their own numbering, not the vehicle "
-           "codes: 0 Squall, 1 the Ragnarok, 64/65 Balamb Garden, 2/3 the two big ships, 70 a "
-           "train, 73-87 cars and chocobos, 94 the Jumbo Cactuar (spawned only while GF 13, "
-           "Cactuar, is not owned). Section 9 only."),
+           "codes: 0 Squall, 1 the Ragnarok, 2 the chocobo, 3 Boko (only with a Chocobo World "
+           "save), 64/65 Balamb Garden, 70 a train, 73-75 and 81-87 cars, 79/80 Galbadia Garden, 94 "
+           "the Jumbo Cactuar (spawned only while GF 13, Cactuar, is not owned). Section 9 only."),
     Opcode(0xFF14, "ADD_ENTITY_ALT", ACTION, TWO_BYTES,
            "Same fields and same handling as ADD_ENTITY."),
     Opcode(0xFF1F, "SHOW_TEXT_BOX", ACTION, TWO_BYTES,
@@ -746,7 +746,7 @@ WORLD_MAP_STATE_NAMES = {
 # the Ragnarok cockpit. So 48 is the Garden and 50 the Ragnarok, as the community notes had it -
 # and the IDB's model tables, which say the opposite, have their labels swapped.
 VEHICLE_NAMES = {
-    33: "bike", 48: "Balamb Garden", 49: "the two big ships", 50: "the Ragnarok",
+    33: "the yellow car with tail fins", 48: "Balamb Garden", 49: "the chocobo", 50: "the Ragnarok",
     128: "on foot", 129: "the walking party", 130: "Galbadia aircraft", 131: "trains",
     132: "cars", 133: "cars",
 }
@@ -767,7 +767,7 @@ def button_mask_text(mask):
 # maps vehicle 50 (the Ragnarok) to model 1 and vehicle 48 (Balamb Garden) to model 64, so the two
 # numberings cross over exactly where it is easiest to get them backwards.
 MODEL_CLASS_NAMES = {
-    0: "Squall", 1: "the Ragnarok", 3: "Boko (only with a Chocobo World save)",
+    0: "Squall", 1: "the Ragnarok", 2: "the chocobo", 3: "Boko (only with a Chocobo World save)",
     64: "Balamb Garden", 65: "Balamb Garden (second model)",
     70: "a train", 94: "the Jumbo Cactuar (gone once GF 13 is owned)",
 }
