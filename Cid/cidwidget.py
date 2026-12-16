@@ -151,7 +151,9 @@ class CidWidget(QWidget):
 
         self._glb_export_button = QPushButton('World map to .glb')
         self._glb_export_button.setToolTip('Export the 3D world map (wmx.obj), or a part of it, with its textures,\n'
-                                           'to open it in Blender')
+                                           'to open it in Blender.\n\n'
+                                           'In Blender, tick "Merge Vertices" in the glTF import options:\n'
+                                           'without it the faces are not joined, and moving a vertex tears the ground.')
         self._glb_export_button.clicked.connect(self._export_world_glb)
         self._glb_import_button = QPushButton('World map from .glb')
         self._glb_import_button.setToolTip('Put an edited .glb back into the loaded wmx.obj, and save the result')

@@ -329,7 +329,7 @@ In Blender:
   road textures of wmset. Faces must use one of these names; you can create a missing one.
 - Ground type and flags: add words to the name of a copy of the material. `wmx_p13_02 ground28` sets the ground type
   (the numbers the Landscape readout shows), `wmx_p13_02 flags80B1` the last two bytes of the polygon, in hexadecimal.
-  The second one says who can go there: 80 on foot and by chocobo, 40 cars, 20 Balamb Garden, 10 the large ships.
+  The second one says who can go there: 80 on foot, 40 cars, 20 Balamb Garden, 10 the chocobo.
 - New faces take the index of deleted ones, then go at the end of their block. Draw points refer to a triangle by its
   index: when an edit changes the index of a triangle, the import says which draw points to correct.
 - A moved or new vertex gets a normal (its light) computed from the faces around it.
