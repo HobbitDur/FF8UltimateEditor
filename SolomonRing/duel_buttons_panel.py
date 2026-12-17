@@ -18,9 +18,10 @@ DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second colu
                "input (None = a single button).\n"
                "Not offered: twice the same button, two directions (the analog stick only gives one at a time) "
                "and L2 + R2 (running away).\n"
-               "The status menu shows both buttons. In battle the Duel window only shows one of them, and both have "
-               "to be pressed in the very same input poll (15 a second): one after the other they count as two "
-               "inputs, even with the first still held.\n"
+               "The status menu shows both buttons. In battle the vanilla Duel window only shows one of them, and both "
+               "have to be pressed in the very same input poll (15 a second). Cronos's DuelDoubleButton DLL shows both "
+               "in battle, and the second one may come 0.2 s after the first, still held.\n"
+               "Avoid giving another move a single button that is the first half of a double one: it would win at once.\n"
                "The order of the two buttons does not matter: the game shows them in its own order.")
 
 
@@ -122,7 +123,7 @@ class DuelButtonsPanel(QWidget):
             editor.loaded.connect(self._on_loaded)
             tab._field_widgets[field["name"]] = ("custom", field, editor)
             self.editors.append(editor)
-        self.note = QLabel("Both buttons pressed together. The Duel window in battle only shows one of them.")
+        self.note = QLabel("Both buttons pressed together. In battle, showing both needs Cronos's DuelDoubleButton DLL.")
         self.note.setStyleSheet("color: gray; font-size: 9pt;")
         # Beside the lists, so that ticking the box does not move anything.
         grid.addWidget(self.note, 1, 3)
