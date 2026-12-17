@@ -13,6 +13,7 @@ from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.menu_refine_reference import MenuRefineReference
 from SolomonRing.formula_popup import FormulaPopup
 from SolomonRing.attack_behaviour import AttackBehaviourPanel
+from SolomonRing.duel_buttons_panel import DuelButtonsPanel
 from SolomonRing.gf_learn_panel import GfLearnPanel
 from SmallWidget.listsearchbar import ListSearchBar
 from SmallWidget.nowheel import NoWheelComboBox, NoWheelSpinBox
@@ -596,6 +597,13 @@ class KernelSectionTab(QWidget):
             self._enable_syncs.append(self._learn_panel.refresh)
             vbox.addWidget(self._learn_panel)
             fields = [f for f in fields if not f.get("gf_learn")]
+
+        # Zell's Duel: the 5 inputs on one row, their second buttons under them, "Ends the Duel" below.
+        duel_fields = [f for f in fields if f.get("lookup") == "duel_button"]
+        if duel_fields:
+            vbox.addWidget(DuelButtonsPanel(self, duel_fields, [f for f in fields if f not in duel_fields],
+                                            self.registry.resolve("duel_button")["entries"]))
+            return
 
         # Group fields by editor kind so like-widgets line up: spinboxes, then combos, then
         # bitfields; fields sharing a "row" stay on one line together.

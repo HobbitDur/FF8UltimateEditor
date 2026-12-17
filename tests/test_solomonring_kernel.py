@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication, QGroupBox, QMessageBox, QPushButton
 
 from FF8GameData.gamedata import GameData, SectionType
 from FF8GameData.kernel.kernelmanager import KernelManager
+from SolomonRing.duel_buttons_panel import DuelButtonsPanel
 from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.kernellookups import LookupRegistry
 from SolomonRing.kernelsectiontab import KernelSectionTab
@@ -257,7 +258,7 @@ def test_the_duel_finisher_flag_is_its_own_checkbox(qapp, tmp_path):
 
     # Different Beat reads as the button it really is, plus a ticked finisher box.
     duel.list_widget.setCurrentRow(different_beat)
-    button = duel._field_widgets["button_1"][2]
+    button = duel._field_widgets["button_1"][2].first
     kind, _, finisher = duel._field_widgets["duel_is_finisher"]
     # A single bit renders as a plain labelled checkbox - not a flags group box.
     assert kind == "bool"
@@ -268,7 +269,7 @@ def test_the_duel_finisher_flag_is_its_own_checkbox(qapp, tmp_path):
     # Untick it here, and tick it on a move that is not a finisher.
     finisher.setChecked(False)
     duel.list_widget.setCurrentRow(punch_rush)          # commits Different Beat
-    assert duel._field_widgets["button_1"][2].currentData() == 0x0020
+    assert duel._field_widgets["button_1"][2].first.currentData() == 0x0020
     assert not duel._field_widgets["duel_is_finisher"][2].isChecked()
     duel._field_widgets["duel_is_finisher"][2].setChecked(True)
     widget._save_kernel()
@@ -281,10 +282,10 @@ def test_the_duel_finisher_flag_is_its_own_checkbox(qapp, tmp_path):
     reloaded.load_file(str(work))
     duel2 = reloaded._section_tabs[23]
     duel2.list_widget.setCurrentRow(punch_rush)
-    assert duel2._field_widgets["button_1"][2].currentData() == 0x0020
+    assert duel2._field_widgets["button_1"][2].first.currentData() == 0x0020
     assert duel2._field_widgets["duel_is_finisher"][2].isChecked()
     duel2.list_widget.setCurrentRow(different_beat)
-    assert duel2._field_widgets["button_1"][2].currentData() == 0x0010
+    assert duel2._field_widgets["button_1"][2].first.currentData() == 0x0010
     assert not duel2._field_widgets["duel_is_finisher"][2].isChecked()
 
 
@@ -1761,7 +1762,7 @@ def test_duel_buttons_leave_no_hidden_bits(qapp, tmp_path):
             if kind == "bool":
                 field_widget.setChecked(value)
             else:
-                field_widget.setCurrentIndex(field_widget.findData(value))
+                field_widget.first.setCurrentIndex(field_widget.first.findData(value))
         widget._save_kernel()
         return _duel_words(kernel, move)
 
@@ -1774,6 +1775,60 @@ def test_duel_buttons_leave_no_hidden_bits(qapp, tmp_path):
     assert edit(6, duel_is_finisher=False)[0] == 0x1000
     assert edit(6, duel_is_finisher=True)[0] == 0x1100
     assert edit(6, button_1=none)[0] == 0xFFFF
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_duel_double_button(qapp, tmp_path):
+    """The "Double button" box opens a second column of buttons: two buttons pressed together are one input."""
+    kernel = tmp_path / "kernel.bin"
+    kernel.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(kernel))
+    tab = widget._section_tabs[DUEL_SECTION]
+    panel = tab.findChild(DuelButtonsPanel)
+    first, second = panel.editors[0], panel.editors[1]
+    l2, r2, l1, circle, down, left, none = 0x1, 0x2, 0x4, 0x20, 0x4000, 0x8000, 0xF0FF
+
+    def pick(combo, button):
+        combo.setCurrentIndex(combo.findData(button))
+
+    def offered(editor):
+        model = editor.second.model()
+        return {editor.second.itemData(i) for i in range(model.rowCount()) if model.item(i).isEnabled()}
+
+    tab.list_widget.setCurrentRow(0)                       # Punch Rush: Circle, Cross
+    assert not panel.double.isChecked() and not any(e.second.isEnabled() for e in panel.editors)
+    panel.double.click()
+    # Only next to an input that exists.
+    assert [e.second.isEnabled() for e in panel.editors] == [True, True, False, False, False]
+    pick(first.second, l1)
+    widget._save_kernel()
+    assert _duel_words(kernel, 0) == [0x0824, 0x40, 0xFFFF, 0xFFFF, 0xFFFF]
+
+    # Loading: the box follows the move shown, both columns hold the pair.
+    tab.list_widget.setCurrentRow(1)
+    assert not panel.double.isChecked()
+    tab.list_widget.setCurrentRow(0)
+    assert panel.double.isChecked()
+    assert (first.first.currentData(), first.second.currentData()) == (l1, circle)
+    assert second.second.currentData() == none
+
+    # What a player cannot do is not offered, and goes when the first button changes to it.
+    assert l1 not in offered(first)
+    pick(first.first, down)
+    assert not [button for button in offered(first) if button != none and button & 0xF000]
+    pick(first.first, l2)
+    assert r2 not in offered(first) and down in offered(first)
+    pick(first.second, down)
+    pick(first.first, left)
+    assert first.second.currentData() == none
+
+    # Unticked: single buttons again, and the bit that says "two buttons" goes.
+    pick(first.first, circle)
+    pick(first.second, l1)
+    panel.double.click()
+    widget._save_kernel()
+    assert _duel_words(kernel, 0)[0] == 0x20
 
 
 def _duel_entry(word):
