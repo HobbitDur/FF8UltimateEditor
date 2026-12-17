@@ -19,6 +19,15 @@ from the same pose (Selphie's 9, 23 and 29). A sequence ending (A2: the next seq
 the battle, the idle of a weak character is not the normal one), a loop, a held pose, or
 followers starting from different poses keep the conversion's own rule.
 
+A charge pose is a loop too (Bomb's magic: `05 A0 05`, then a poll of the flag 0x10 the spell's
+effect code raises once it is ready). The interpreter takes the flag as raised, so the pose seems to
+play once and be cut to the throw; in the game it repeats until the spell is ready, 3 to 60 ticks
+after the cast in the films, and nothing in the file tells how long. A last frame blended toward the
+throw then shows on every loop: Bomb's body jumped 40 degrees 5 times a second (20 monsters of Cronos
+corrected by hand, 2026-12-17). So every sequence also runs with the flag never raised, and a pose
+that wraps there is a loop. When the spell happens to be ready at the first poll, the pose plays once
+and only loses that in-between: its last tick stays in the pose, as in the 15 fps game.
+
 The root (skeleton position) of an animation is reset at every animation start: it is not
 where the model stands, the entity's own position is added to it, and the root counts in the
 skeleton's units: the engine draws it at raw * model scale / 256 (header +0x02, 175 for Squall).
@@ -49,6 +58,8 @@ _CONTEXT_LIST = (
     {'seed': 1},
     {'is_monster': False, 'seed': 1},
 )
+# The spell never ready: what the sequence repeats while it waits for it (the module docstring).
+_WAITING_CONTEXT = {'effect_signal_ready': False}
 _MAX_FRAME = 600
 
 # The entity moves AT a cut when its position changes there by more than this many units and
@@ -146,6 +157,21 @@ def _record(frame_list, outcome_dict, moved_dict=None):
         outcome_dict.setdefault(anim_id, set()).add(outcome)
 
 
+def _record_waiting_loops(vm, sequence_by_id, seq_id, animation_frame_count, outcome_dict):
+    """Add to outcome_dict the loops the sequence plays while it waits for the spell's effect. Only the
+    loops: the run never goes past the wait, so it says nothing of the animations after it."""
+    try:
+        result = bake_sequence(vm, sequence_by_id, seq_id, animation_frame_count,
+                               BattleContext(**_WAITING_CONTEXT), max_frame=_MAX_FRAME, follow_chain=True)
+    except Exception:
+        return  # the other contexts already decided what an unreadable sequence means
+    waiting_dict = {}
+    _record(result.frame_list, waiting_dict)
+    for anim_id, outcome_set in waiting_dict.items():
+        if _WRAP in outcome_set:
+            outcome_dict.setdefault(anim_id, set()).add(_WRAP)
+
+
 def _pose_key(frame):
     """The pose a frame draws, angles folded onto one turn (4096 raw units)."""
     return (tuple(int(position.get_pos_raw()) for position in frame.position),
@@ -193,6 +219,7 @@ def get_animation_chain_dict(vm, seq_animation_data, animation_list, group_by_po
                     outcome_dict.setdefault(anim_id, set()).add(_END)
                 break
             _record(result.frame_list, outcome_dict, moved_dict)
+        _record_waiting_loops(vm, sequence_by_id, seq_id, animation_frame_count, outcome_dict)
     chain_dict = AnimationChain()
     for anim_id, outcome_set in outcome_dict.items():
         if not all(isinstance(outcome, int) and outcome != anim_id for outcome in outcome_set):

@@ -211,6 +211,30 @@ class TestChainedCut:
         body.origin_path = str(BATTLE_PATH / "dac021.dat")
         assert analyse_animation_chain(manager.game_data, body) == chain
 
+    def test_a_charge_pose_waiting_for_the_spell_is_a_loop(self, manager, tmp_path):
+        """Bomb's magic: `05 A0 05` repeats anim 5 until the spell is ready (flag 0x10), then the throw
+        (6). Blended toward 6, the last frame drew his body 40 degrees away on every loop."""
+        from FF8GameData.dat.animchain import analyse_animation_chain
+        bomb = _load(manager, BATTLE_PATH / "c0m043.dat")
+        chain = analyse_animation_chain(manager.game_data, bomb)
+        assert not {5, 13, 18} & set(chain)     # magic, physical attack and Suicide, Bomb Expand
+        assert chain[4] == 5 and chain[6] == 7  # the animations around the wait keep their follower
+        copy, = _copy(tmp_path, "c0m043.dat")
+        assert [r['error'] for r in manager.convert_file_list_to_fps([copy], 30)] == [""]
+        body = lambda frame: frame.rotation_vector_data[0][0].get_rotate_deg()
+        vanilla = [body(f) for f in bomb.animation_data.animations[5].frames]
+        frames = _load(manager, copy).animation_data.animations[5].frames
+        assert len(frames) == 2 * len(vanilla)
+        assert abs(body(frames[-1]) - (vanilla[-1] + vanilla[0]) / 2) < 0.2
+
+    def test_a_pose_waiting_for_the_spell_is_a_loop_for_a_body_and_its_weapon(self, manager):
+        """Squall's 24 (sequence 15) waits too: his body and his weapons take the same decision."""
+        from FF8GameData.dat.animchain import analyse_animation_chain
+        for name in ("d0c000.dat", "d0w000.dat"):
+            model = _load(manager, BATTLE_PATH / name)
+            model.origin_path = str(BATTLE_PATH / name)
+            assert 24 not in analyse_animation_chain(manager.game_data, model)
+
     def test_ward_lands_without_swinging_back(self, manager, tmp_path):
         vanilla = _load(manager, BATTLE_PATH / "dac021.dat").animation_data.animations
         body, weapon = _copy(tmp_path, "dac021.dat", "daw039.dat")
