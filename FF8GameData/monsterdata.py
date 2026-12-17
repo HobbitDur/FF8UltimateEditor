@@ -1497,7 +1497,8 @@ class Animation:
                 continue
             if is_last_frame and chain_frame is not None:
                 before = self._neighbour_frame(source_frames, frame_index - 1, False)
-                plan = self._step_plan(before, frame, chain_frame, None, bones, last_long_way_dict)
+                plan = self._step_plan(before, frame, chain_frame, None, bones, last_long_way_dict,
+                                       self._neighbour_frame(source_frames, frame_index - 2, False))
                 for step_index in range(1, factor):
                     new_frames.append(self._create_frame_between(frame, chain_frame, step_index / factor,
                                                                  bones, mode=mode, frame_before=before,
@@ -1517,7 +1518,9 @@ class Animation:
             # two ends, and every mode falls back to the segment alone there.
             before = self._neighbour_frame(source_frames, frame_index - 1, smooth_loop)
             after = self._neighbour_frame(source_frames, frame_index + 2, smooth_loop)
-            plan = self._step_plan(before, frame, next_frame, after, bones, last_long_way_dict)
+            plan = self._step_plan(before, frame, next_frame, after, bones, last_long_way_dict,
+                                   self._neighbour_frame(source_frames, frame_index + (3 if before is None else -2),
+                                                         smooth_loop))
             for step_index in range(1, factor):
                 step = step_index / factor
                 new_frames.append(self._create_frame_between(frame, next_frame, step, bones,
@@ -1595,9 +1598,13 @@ class Animation:
         return rotation_list
 
     @staticmethod
-    def _flap_bone_set(frame_before, frame_a, frame_b, frame_after, nb_bone) -> set:
+    def _flap_bone_set(frame_before, frame_a, frame_b, frame_after, nb_bone, frame_beyond=None) -> set:
         """The bones swinging from frame_a to frame_b that swing straight back on the steps on
-        either side (FLAP_MIN_DEGREES), on every side there is: a bone flapping at the frame rate."""
+        either side (FLAP_MIN_DEGREES), on every side there is: a bone flapping at the frame rate.
+        On the first and the last step of an animation there is one side only, and one swing back is
+        no flap yet: Cerberus's neck (c0m065 anim 13) and Squall's knee (d0c000 anim 7) go and come
+        back once. Held there while their parents moved, they left their place for one frame.
+        frame_beyond, the frame one step further on that side, must show the swing once more."""
         flap_set = set()
         check_raw = round(Animation.FLAP_MIN_DEGREES * 4096 / 360)
         for bone_index in range(nb_bone):
@@ -1616,20 +1623,25 @@ class Animation:
                 side_list.append(rotation3d.angle_between_raw(pose_before, pose_b) <= limit)
             if pose_after is not None:
                 side_list.append(rotation3d.angle_between_raw(pose_after, pose_a) <= limit)
+            if len(side_list) == 1:
+                pose_beyond = Animation._bone_pose_raw(frame_beyond, bone_index)
+                side_list.append(pose_beyond is not None and rotation3d.angle_between_raw(
+                    pose_beyond, pose_a if pose_after is None else pose_b) <= limit)
             if side_list and all(side_list):
                 flap_set.add(bone_index)
         return flap_set
 
     @staticmethod
-    def _step_plan(frame_before, frame_a, frame_b, frame_after, bones, last_long_way_dict):
+    def _step_plan(frame_before, frame_a, frame_b, frame_after, bones, last_long_way_dict, frame_beyond=None):
         """How the in-betweens of one step blend the bones that turn far, or None when every bone
         is blended on its own: {'held': flapping bones (keep frame_a's pose), 'world': bones
         blended in the model's space, 'long': those turning the long way round, 'frozen': those of
         'world' keeping frame_a's place in the model (a snap), 'rotation_a' / 'rotation_b': every
         bone's rotation in the model's space}. last_long_way_dict carries the
-        long-way choices from one step to the next."""
+        long-way choices from one step to the next. frame_beyond: on a first or last step, the frame
+        one further than the only neighbour (_flap_bone_set)."""
         nb_bone = min(len(frame_a.rotation_vector_data), len(frame_b.rotation_vector_data), len(bones))
-        held_set = Animation._flap_bone_set(frame_before, frame_a, frame_b, frame_after, nb_bone)
+        held_set = Animation._flap_bone_set(frame_before, frame_a, frame_b, frame_after, nb_bone, frame_beyond)
         parent_list = []
         for bone_index in range(nb_bone):
             parent = bones[bone_index].parent_id
@@ -1737,7 +1749,8 @@ class Animation:
         for index in range(len(frames) - 1):
             before = frames[index - 1] if index > 0 else None
             after = frames[index + 2] if index + 2 < len(frames) else None
-            plan = Animation._step_plan(before, frames[index], frames[index + 1], after, bones, last_long_way_dict)
+            plan = Animation._step_plan(before, frames[index], frames[index + 1], after, bones, last_long_way_dict,
+                                        Animation._neighbour_frame(frames, index + (3 if before is None else -2), False))
             if plan is not None and plan.get('frozen'):
                 step_set.add(index)
         return step_set

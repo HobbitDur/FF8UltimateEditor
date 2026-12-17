@@ -462,6 +462,28 @@ class TestCharacterFamily:
                 assert rotation3d.angle_between_raw(pose(vanilla[index], bone), pose(vanilla[index + 1], bone)) > 80
                 assert pose(converted[2 * index + 1], bone) == pose(vanilla[index], bone)
 
+    @pytest.mark.parametrize("name, anim_id, frame", [
+        ("c0m065.dat", 13, 1), ("c0m017.dat", 1, 61), ("c0m064.dat", 1, 1)])
+    def test_one_swing_at_an_end_is_no_flap(self, manager, tmp_path, name, anim_id, frame):
+        """Cerberus's neck, Caterchipillar's head and a soldier's leg swing back once at the first or the
+        last step: taken for a flap, the bone was held while its parents moved, and the limb was out of
+        place for one frame. Every bone that turns less than 90 degrees in the model stays near the
+        straight turn between the two poses."""
+        import math
+        from FF8GameData.dat import rotation3d
+        path = _copy(tmp_path, name)[0]
+        assert manager.convert_file_list_to_fps([path], 30)[0]['error'] == ""
+        model = _load(manager, path)
+        frames = model.animation_data.animations[anim_id].frames
+        parent_list = [None if bone.parent_id == 0xFFFF else bone.parent_id for bone in model.bone_data.bones]
+        before, middle, after = (Animation._model_rotation_list(frames[index], parent_list)
+                                 for index in (frame - 1, frame, frame + 1))
+        size = lambda vector: math.dist(vector, (0, 0, 0))
+        for bone in range(len(parent_list)):
+            if size(rotation3d.turn_vector(before[bone], after[bone])) < 90:
+                straight = rotation3d.slerp_matrix(before[bone], after[bone], 0.5)
+                assert size(rotation3d.turn_vector(middle[bone], straight)) < 3, bone
+
     def test_fastitocalon_f_stays_out_of_the_ground(self, manager, tmp_path):
         """Fastitocalon-F's reveal (c0m021 anim 17, started by A0) ends in the pose it starts in, but
         3068 units higher: its last in-between was blended half-way back into the ground (-1261), a
