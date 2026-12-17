@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication, QGroupBox, QMessageBox, QPushButton
 
 from FF8GameData.gamedata import GameData, SectionType
 from FF8GameData.kernel.kernelmanager import KernelManager
+from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.kernellookups import LookupRegistry
 from SolomonRing.kernelsectiontab import KernelSectionTab
 from SolomonRing.solomonringwidget import SolomonRingWidget
@@ -1729,3 +1730,80 @@ def test_cronos_eva_halves_of_hp_c4(qapp, tmp_path):
     assert entry.get("hp_4") == 0xF5
     assert (entry.get("eva_base"), entry.get("eva_scaling")) == (5, 0xF0)   # KernelEntry: raw masked bits
     assert entry.get("hp_3") == widget._section_tabs[7]._entries[2].get("hp_3")
+
+
+DUEL_SECTION = 23
+
+
+def _duel_words(path, move):
+    """The 5 button words of a Duel move, read straight from the file."""
+    data = pathlib.Path(path).read_bytes()
+    section = int.from_bytes(data[0x5C:0x60], "little")
+    start = section + 32 * move + 16
+    return [int.from_bytes(data[start + 2 * i:start + 2 * i + 2], "little") for i in range(5)]
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_duel_buttons_leave_no_hidden_bits(qapp, tmp_path):
+    """The bits outside the button mask come from the old word: an empty slot (0xFFFF) given a button kept 0x0F00
+    (0x800 = "two buttons", a stray double arrow in the status menu), and a button set to None became 0xF0FF, which
+    is not an empty slot for the game (Cronos, 2026-12-17)."""
+    kernel = tmp_path / "kernel.bin"
+    kernel.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(kernel))
+    tab = widget._section_tabs[DUEL_SECTION]
+
+    def edit(move, **values):
+        tab.list_widget.setCurrentRow(move)
+        for name, value in values.items():
+            kind, _, field_widget = tab._field_widgets[name]
+            if kind == "bool":
+                field_widget.setChecked(value)
+            else:
+                field_widget.setCurrentIndex(field_widget.findData(value))
+        widget._save_kernel()
+        return _duel_words(kernel, move)
+
+    none = 0xF0FF   # "None (unused slot)" in the list
+    assert edit(0, button_3=0x10) == [0x20, 0x40, 0x10, 0xFFFF, 0xFFFF]
+    assert edit(0, button_2=none, button_3=none) == [0x20, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF]
+    # Button 1 shares its word with "Ends the Duel".
+    assert edit(6) == [0x4100, 0x4000, 0x4000, 0x4000, 0x20]
+    assert edit(6, button_1=0x1000)[0] == 0x1100
+    assert edit(6, duel_is_finisher=False)[0] == 0x1000
+    assert edit(6, duel_is_finisher=True)[0] == 0x1100
+    assert edit(6, button_1=none)[0] == 0xFFFF
+
+
+def _duel_entry(word):
+    """A Duel move whose 5 button words all hold `word` (no kernel.bin needed)."""
+    cfg_path = pathlib.Path(GAME_DATA_FOLDER) / "Resources" / "json" / "kernel_section_fields.json"
+    fields = json.loads(cfg_path.read_text(encoding="utf-8"))[str(DUEL_SECTION)]["fields"]
+    entry = object.__new__(KernelEntry)
+    entry._fields = {f["name"]: f for f in fields}
+    entry._payload, entry._payload_start = bytearray(word.to_bytes(2, "little") * 16), 0
+    return entry
+
+
+@pytest.mark.parametrize("word, name, value, expected", [
+    (0x0F10, "button_3", 0x10, 0x0010),     # a word left by the old editor is cleaned by the next save
+    (0xF0FF, "button_3", 0xF0FF, 0xFFFF),
+    (0x0824, "button_3", 0x24, 0x0824),     # two buttons keep the bit that says so
+    (0x0024, "button_3", 0x24, 0x0824),
+    (0x0924, "button_1", 0x20, 0x0120),
+    (0xFFFF, "duel_is_finisher", 0x100, 0xFFFF),
+    (0xFFFF, "duel_is_finisher", 0, 0xFFFF),
+])
+def test_duel_button_word(word, name, value, expected):
+    entry = _duel_entry(word)
+    entry.set(name, value)
+    offset = entry._fields[name]["offset"]
+    assert int.from_bytes(entry._payload[offset:offset + 2], "little") == expected
+
+
+def test_an_empty_duel_slot_has_no_flag():
+    """Every bit is set in 0xFFFF, "Ends the Duel" included: the empty slot must not show it ticked."""
+    entry = _duel_entry(0xFFFF)
+    assert entry.get("button_1") == 0xF0FF
+    assert entry.get("duel_is_finisher") == 0

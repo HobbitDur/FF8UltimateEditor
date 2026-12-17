@@ -44,6 +44,9 @@ class KernelEntry:
         offset = field["offset"] - self._payload_start
         raw = int.from_bytes(self._payload[offset: offset + field["size"]], "little")
         mask = field.get("mask")
+        if raw == field.get("empty"):
+            # An empty slot holds no flag: only the field that names the slot's content reads as "None".
+            return mask if "pair_bit" in field else 0
         return (raw & mask) if mask is not None else raw
 
     def set(self, field_name: str, value: int):
@@ -51,7 +54,8 @@ class KernelEntry:
         (a sub-byte bitfield sharing its offset with sibling fields, e.g. the
         battle-command menu-flags byte split into a 3-bit flag group and a 5-bit
         submenu id), only the masked bits are touched - the other fields sharing
-        that byte are read-modify-write preserved."""
+        that byte are read-modify-write preserved. A field with an ``empty`` word
+        (Zell's Duel buttons) goes through _slot_word instead."""
         field = self._fields[field_name]
         offset = field["offset"] - self._payload_start
         size = field["size"]
@@ -59,9 +63,30 @@ class KernelEntry:
         value = int(value)
         if mask is not None:
             raw = int.from_bytes(self._payload[offset: offset + size], "little")
-            value = (raw & ~mask) | (value & mask)
+            if "empty" in field:
+                value = self._slot_word(field, raw, value & mask)
+            else:
+                value = (raw & ~mask) | (value & mask)
         value &= (1 << (8 * size)) - 1
         self._payload[offset: offset + size] = value.to_bytes(length=size, byteorder="little")
+
+    @staticmethod
+    def _slot_word(field: dict, raw: int, value: int) -> int:
+        """The whole word of a slot the game tests as ``raw == empty`` (Zell's Duel buttons,
+        0xFFFF = unused). Keeping the bits outside the mask would turn an empty slot given a
+        button into 0x0F10 (bit 0x800 = two buttons: the status page draws a stray icon) and
+        a button set to "None" into 0xF0FF (not empty for the game: an input nobody can do).
+
+        The field naming the button (it has ``pair_bit``) owns every bit but ``keeps``, the
+        flag of the field sharing its word; ``pair_bit`` follows the number of buttons. The
+        flag's own field only changes its bit, and nothing on an empty slot."""
+        empty, mask = field["empty"], field["mask"]
+        if "pair_bit" not in field:
+            return empty if raw == empty else (raw & ~mask) | value
+        if value == mask:
+            return empty
+        kept = 0 if raw == empty else raw & field.get("keeps", 0)
+        return value | kept | (field["pair_bit"] if value.bit_count() > 1 else 0)
 
     # ------------------------------------------------------------------ text fields
     def has_text(self, text_index: int) -> bool:

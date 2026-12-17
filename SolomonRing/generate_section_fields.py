@@ -1561,9 +1561,12 @@ _DUEL_BUTTON_HELP = (
     "(0x4B0280) picks the on-screen icon from the index of the lowest set bit of "
     "(stored & 0xF0FF). Bits 0-7 come from the engine pad mask (read_pad_pressed_raw, truncated "
     "to its low byte by the caller), bits 12-15 from the D-pad. In vanilla every slot holds exactly "
-    "one bit after masking, so this is a single choice and not a combination - though the "
-    "matcher compares the whole masked word, so a direction+button combo would work if the "
-    "pad could ever emit both in one poll.\n"
+    "one bit after masking, so this is a single choice and not a combination. The matcher "
+    "compares the whole masked word, so two buttons pressed in the same input poll would match a "
+    "word holding both.\n"
+    "Bit 0x800 means \"two buttons\": with it, the limit page of the status menu (0x4CD190) draws "
+    "a second icon next to the first. On a word holding one button that second icon is a stray "
+    "double arrow (icon 127), so the bit is only written with two buttons.\n"
     "0xFFFF marks an unused slot. The matcher counts a move's inputs by walking BACK from "
     "button 5 while the slot reads 0xFFFF, so the used slots must be packed from button 1 "
     "with no gap in the middle.\n"
@@ -1593,9 +1596,9 @@ _DUEL_FINISHER_HELP = (
     "it ticked there).\n"
     "Vanilla sets it on exactly moves 6-9 - Burning Rave (0x4100), Meteor Barret "
     "(0x1100), Different Beat (0x0110) and My Final Heaven (0x1100).\n"
-    "Note it reads as ticked on an unused (0xFFFF) button-1 slot, since 0xFFFF carries every "
-    "bit; that combination does not occur in vanilla. Bits 0x0200/0x0400/0x0800, and bits 8-11 "
-    "of buttons 2-5, are masked off everywhere and read by nothing.")
+    "An unused (0xFFFF) button 1 has no such flag: it reads as unticked and stays 0xFFFF. Bit "
+    "0x0800 of any button means \"two buttons\" to the status menu (see the buttons); "
+    "0x0200/0x0400, and 0x0100 of buttons 2-5, are read by nothing.")
 
 for cfg in sections.values():
     new_fields = []
@@ -1605,13 +1608,17 @@ for cfg in sections.values():
         if f.get("lookup") == "duel_button":
             btn = dict(f)
             btn["mask"] = 0xF0FF
+            btn["empty"] = 0xFFFF      # the whole word of an unused slot (KernelEntry._slot_word)
+            btn["pair_bit"] = 0x0800   # set with two buttons, clear with one
+            if f["name"] == "button_1":
+                btn["keeps"] = 0x0100  # the "Ends the Duel" checkbox shares this word
             btn["help"] = _DUEL_BUTTON_HELP
             new_fields.append(btn)
             if f["name"] == "button_1":
                 # A plain masked checkbox, not a one-entry flags lookup: a single bit does
                 # not warrant a titled group box around itself.
                 ends = {"name": "duel_is_finisher", "offset": f["offset"], "size": f["size"],
-                        "mask": 0x0100, "bool": True,
+                        "mask": 0x0100, "empty": 0xFFFF, "bool": True,
                         "label": "Ends the Duel (needs hext on moves 0-5)",
                         "help": _DUEL_FINISHER_HELP}
                 for key in ("group", "row", "subgroup"):
