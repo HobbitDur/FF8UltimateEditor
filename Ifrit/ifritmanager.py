@@ -698,6 +698,8 @@ class IfritManager:
         body's own snaps together; the snaps of a weapon with a steady grip leave the body
         blending (those of one without, Ward's harpoon, which no pinning keeps in the hand, hold
         the body too).
+        The last frame's index is in the set when the end of one of these files does not meet its start:
+        the files that follow it hold their last pose too instead of going back to the start.
         {} for a monster (its own snaps hold the snapping bones only)."""
         if len(group) < 2 and not any(self.is_character_family_file(path) for path in group):
             return {}
@@ -720,7 +722,12 @@ class IfritManager:
                     and (body is None or weapongrip.has_steady_grip(body, model))):
                 continue
             for anim_id, animation in enumerate(model.animation_data.animations):
-                step_set = animation.snap_step_set(model.bone_data.bones)
+                step_set = set(animation.snap_step_set(model.bone_data.bones))
+                # The end too: Laguna's body (d8c017 anim 30) ends near enough to its start to pass for
+                # a loop, his machine gun (d8w035) does not. He ducked half-way back for one frame with
+                # his gun still up: they hold their last pose together.
+                if animation.does_not_wrap():
+                    step_set.add(len(animation.frames) - 1)
                 if step_set:
                     hold_step_dict.setdefault(anim_id, set()).update(step_set)
         return hold_step_dict

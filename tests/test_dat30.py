@@ -475,6 +475,19 @@ class TestCharacterFamily:
         assert root(vanilla[0])[1] == 273 and root(vanilla[-1])[1] == -2795
         assert root(converted[-1]) == root(converted[-2]) == root(vanilla[-1])
 
+    def test_laguna_and_his_gun_end_together(self, manager, tmp_path):
+        """Laguna's attack (d8c017 anim 30): his body ends near enough to its start to pass for a loop,
+        his machine gun (d8w035) does not. Decided apart, he ducked half-way back to his first pose for
+        one frame with his gun still up. Both hold their last pose."""
+        path_list = _copy(tmp_path, "d8c017.dat", "d8w035.dat")
+        assert all(report['error'] == "" for report in manager.convert_file_list_to_fps(path_list, 30))
+        for path in path_list:
+            frames = _load(manager, path).animation_data.animations[30].frames
+            vanilla = _load(manager, BATTLE_PATH / pathlib.Path(path).name).animation_data.animations[30].frames
+            assert len(frames) == 2 * len(vanilla)
+            root = lambda frame: [position.get_pos_raw() for position in frame.position]
+            assert root(frames[-1]) == root(frames[-2]) == root(vanilla[-1])
+
 
 class TestIfrit3DMenu:
     """The Ifrit3D 'Convert ALL animations' entry at 30 fps runs the same conversion on the

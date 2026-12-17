@@ -1466,7 +1466,8 @@ class Animation:
         30). The animation then neither loops nor holds its last pose.
         hold_step_set: the frames (indexes) whose step to the next frame is not blended at all:
         the frame is shown again in its place, then the next one (a character's snaps, decided
-        over the body and all its weapons: snap_step_set).
+        over the body and all its weapons: snap_step_set). The last frame's index in it: the end does
+        not go back to the start, even if this file's own poses would allow it.
         """
         if len(self.frames) < 2:
             return
@@ -1474,6 +1475,8 @@ class Animation:
         source_frames = self.frames
         if chain_frame is not None:
             smooth_loop = False
+        if smooth_loop and len(source_frames) - 1 in hold_step_set:
+            smooth_loop = False     # another file of the character does not loop it (does_not_wrap)
         if smooth_loop and not Animation._wraps_cleanly(
                 source_frames, wrap_frame if wrap_frame is not None else source_frames[0]):
             # The sequences loop it, but its end does not meet the pose it wraps to: it is in fact
@@ -1733,6 +1736,10 @@ class Animation:
             if plan is not None and plan.get('frozen'):
                 step_set.add(index)
         return step_set
+
+    def does_not_wrap(self) -> bool:
+        """Whether its end is too far from its start for a loop (_wraps_cleanly)."""
+        return len(self.frames) >= 2 and not Animation._wraps_cleanly(self.frames, self.frames[0])
 
     @staticmethod
     def _wraps_cleanly(frames: List['AnimationFrame'], wrap_frame: 'AnimationFrame') -> bool:
