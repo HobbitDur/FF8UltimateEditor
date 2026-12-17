@@ -1501,7 +1501,7 @@ class Animation:
                 for step_index in range(1, factor):
                     new_frames.append(self._create_frame_between(frame, chain_frame, step_index / factor,
                                                                  bones, mode=mode, frame_before=before,
-                                                                 frame_after=None, plan=plan))
+                                                                 frame_after=None, plan=plan, keep_chain=True))
                 continue
             if is_last_frame and not smooth_loop:
                 # Hold the last pose for the rest of its tick (see the docstring)
@@ -1522,7 +1522,7 @@ class Animation:
                 step = step_index / factor
                 new_frames.append(self._create_frame_between(frame, next_frame, step, bones,
                                                              mode=mode, frame_before=before,
-                                                             frame_after=after, plan=plan))
+                                                             frame_after=after, plan=plan, keep_chain=True))
 
         self.frames = new_frames
         self._recompute_frame_storage_types()
@@ -1547,6 +1547,11 @@ class Animation:
     # back, and the stick does not move. Blending each bone on its own sent the stick round for
     # 1/30 s (the "teleport in her hand"); in the model's space the in-between stays put.
     WORLD_BLEND_DEGREES = 90.0
+    # Below it, each bone is blended on its own, as long as what they add up to stays this near the
+    # straight turn of every bone in the model (_plan_with_drifting_bones); not looked at for a chain
+    # whose angles change by less than WORLD_DRIFT_MIN_REACH in all.
+    WORLD_DRIFT_DEGREES = 2.0
+    WORLD_DRIFT_MIN_REACH = 10.0
     # A bone that turns at least this far in one step (in the model's space) could as well have
     # gone the other way round: half a turn either way ends on the same pose. The way kept is the
     # one that changes the bone's spin the least from the step before (on the first step, from
@@ -1875,13 +1880,15 @@ class Animation:
                               bones: List[Bone], mode: str = interpolation.LINEAR,
                               frame_before: 'AnimationFrame' = None,
                               frame_after: 'AnimationFrame' = None,
-                              plan: dict = None) -> 'AnimationFrame':
+                              plan: dict = None, keep_chain: bool = False) -> 'AnimationFrame':
         """Create a new frame interpolated between frame_a (step=0.0) and frame_b (step=1.0).
 
         plan (create_interpolated_frames, _step_plan): the bones that flap at the frame rate keep
         frame_a's pose; the bones that turn far, and every bone below them, are blended in the
         model's space (one 3D turn each, the long way round where the plan says so) and written
         back as the angles the file stores.
+        keep_chain (create_interpolated_frames): so are the bones whose own blend, added to their
+        parents', leaves the straight way between the two frames (_plan_with_drifting_bones).
 
         `mode` picks the curve (FF8GameData/dat/interpolation.py). frame_before/frame_after are
         the frames just outside the segment, used by the curves that flow through the keyframes;
@@ -1922,6 +1929,9 @@ class Animation:
                 new_frame.rotation_vector_data[bone_index] = Animation._blend_bone_in_arc(
                     frame_a, frame_b, bone_index, arc_ratio)
 
+        if keep_chain:
+            plan = Animation._plan_with_drifting_bones(new_frame, frame_a, frame_b, bones, plan,
+                                                       interpolation.shaped_step(step, mode))
         if plan is not None:
             Animation._apply_step_plan(new_frame, frame_a, plan, interpolation.shaped_step(step, mode))
 
@@ -1946,6 +1956,52 @@ class Animation:
 
         new_frame.set_all_bones_matrix(bones)
         return new_frame
+
+    @staticmethod
+    def _plan_with_drifting_bones(new_frame: 'AnimationFrame', frame_a: 'AnimationFrame',
+                                  frame_b: 'AnimationFrame', bones: List[Bone], plan: dict, ratio: float):
+        """plan, with the bones added that the in-between, each bone blended on its own, draws more than
+        WORLD_DRIFT_DEGREES away from the straight turn between their two places in the model: they are
+        blended in the model's space too, with every bone below them. plan itself when there is none.
+
+        A leg is a chain: thigh, shin and foot each blended a little off add up in the foot. Squall's
+        escape run (d0c000 anim 31): in every frame of the file his foot stays in the plane he runs in,
+        and it swung 621 units aside on the in-between after the last frame, then back."""
+        nb_bone = min(len(frame_a.rotation_vector_data), len(frame_b.rotation_vector_data), len(bones))
+        parent_list = []
+        for bone_index in range(nb_bone):
+            parent = bones[bone_index].parent_id
+            if parent != 0xFFFF and not 0 <= parent < bone_index:
+                return plan
+            parent_list.append(None if parent == 0xFFFF else parent)
+        held_set = plan['held'] if plan is not None else set()
+        world_set = set(plan['world']) if plan is not None else set()
+        # A blend is only off by a share of the turns it adds up: nothing to look at below this
+        reach_list = []
+        for bone_index, parent in enumerate(parent_list):
+            change = Animation._largest_change_raw(Animation._bone_pose_raw(frame_a, bone_index),
+                                                   Animation._bone_pose_raw(frame_b, bone_index))
+            reach_list.append(change + (reach_list[parent] if parent is not None else 0))
+        if max(reach_list, default=0) < round(Animation.WORLD_DRIFT_MIN_REACH * 4096 / 360):
+            return plan
+        rotation_a = Animation._model_rotation_list(frame_a, parent_list)
+        rotation_b = Animation._model_rotation_list(frame_b, parent_list)
+        rotation_new = Animation._model_rotation_list(new_frame, parent_list)
+        nb_before = len(world_set)
+        for bone_index, parent in enumerate(parent_list):
+            if bone_index in world_set or bone_index in held_set or parent is None:
+                continue
+            if parent not in world_set:
+                straight = rotation3d.slerp_matrix(rotation_a[bone_index], rotation_b[bone_index], ratio)
+                drift = rotation3d.turn_vector(rotation_new[bone_index], straight)
+                if math.sqrt(sum(value * value for value in drift)) <= Animation.WORLD_DRIFT_DEGREES:
+                    continue
+            world_set.add(bone_index)
+        if len(world_set) == nb_before:
+            return plan
+        return {'held': held_set, 'world': world_set, 'long': plan.get('long', set()) if plan else set(),
+                'frozen': plan.get('frozen', set()) if plan else set(), 'parent': parent_list,
+                'rotation_a': rotation_a, 'rotation_b': rotation_b}
 
     @staticmethod
     def _apply_step_plan(new_frame: 'AnimationFrame', frame_a: 'AnimationFrame', plan: dict, ratio: float):

@@ -15,7 +15,7 @@ from FF8GameData.dat.animsplitter import rewrite_sequence_list_for_split
 from FF8GameData.dat.monsteranalyser import MonsterAnalyser
 from FF8GameData.dat.seqrewrite30 import rewrite_sequence_dict
 from FF8GameData.dat.sequencevm import entity_sequence_vm
-from FF8GameData.monsterdata import AnimationSection
+from FF8GameData.monsterdata import Animation, AnimationSection
 from Ifrit.ifritmanager import IfritManager
 from tests.dat30_verifier import read_sequence_dict, read_frame_count_list, verify_sequence
 
@@ -487,6 +487,28 @@ class TestCharacterFamily:
             assert len(frames) == 2 * len(vanilla)
             root = lambda frame: [position.get_pos_raw() for position in frame.position]
             assert root(frames[-1]) == root(frames[-2]) == root(vanilla[-1])
+
+    def test_squalls_feet_stay_in_the_plane_he_runs_in(self, manager, tmp_path):
+        """Squall's escape run (d0c000 anim 31): thigh, shin and foot blended one by one, his right foot
+        (bone 20) swung 6.5 degrees aside on the in-between that closes the loop, then back. Every leg
+        bone of every in-between stays on the straight turn between the two frames around it."""
+        import math
+        from FF8GameData.dat import rotation3d
+        path = _copy(tmp_path, "d0c000.dat", "d0w000.dat")[0]
+        assert manager.convert_file_list_to_fps([path], 30)[0]['error'] == ""
+        model = _load(manager, path)
+        frames = model.animation_data.animations[31].frames
+        vanilla = _load(manager, BATTLE_PATH / "d0c000.dat").animation_data.animations[31].frames
+        parent_list = [None if bone.parent_id == 0xFFFF else bone.parent_id for bone in model.bone_data.bones]
+        rotation_list = [Animation._model_rotation_list(frame, parent_list) for frame in frames]
+        pose = lambda frame: [Animation._bone_pose_raw(frame, bone) for bone in range(len(parent_list))]
+        assert all(pose(frames[2 * index]) == pose(frame) for index, frame in enumerate(vanilla))
+        for index in range(1, len(frames), 2):
+            before, after = rotation_list[index - 1], rotation_list[(index + 1) % len(frames)]
+            for bone in (11, 12, 15, 16, 19, 20):
+                off = rotation3d.turn_vector(rotation_list[index][bone],
+                                             rotation3d.slerp_matrix(before[bone], after[bone], 0.5))
+                assert math.dist(off, (0, 0, 0)) < 2.1, (index, bone)
 
 
 class TestIfrit3DMenu:
