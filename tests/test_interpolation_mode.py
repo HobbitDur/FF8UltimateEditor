@@ -282,10 +282,10 @@ def test_a_looping_animation_finds_its_neighbours_across_the_wrap():
     must use it, so the seam of a loop is interpolated differently from the same segment in a
     one-shot animation, where there is nothing behind frame 0.
 
-    4 frames: the bone's last pose is then 17 deg from its first, close enough to wrap (the 5-frame
-    one ends 22.5 deg away and is treated as chained, see the test below)."""
+    3 frames: the last one is then two steps from the first, bone and root, close enough to wrap
+    (the 5-frame one ends 22.5 deg away and is treated as chained, see the test below)."""
     looping, one_shot = (_converted_pair(interpolation.SPLINE, interpolation.SPLINE,
-                                         smooth_loop=wrap, nb_frames=4)[0] for wrap in (True, False))
+                                         smooth_loop=wrap, nb_frames=3)[0] for wrap in (True, False))
     assert (looping[1].position[2].get_pos_raw() != one_shot[1].position[2].get_pos_raw())
 
 
@@ -300,6 +300,24 @@ def test_a_loop_that_does_not_end_near_its_start_holds_its_last_pose():
         assert frame_loop.position[2].get_pos_raw() == frame_once.position[2].get_pos_raw()
         assert (int(frame_loop.rotation_vector_data[1][2].get_rotate_raw())
                 == int(frame_once.rotation_vector_data[1][2].get_rotate_raw()))
+
+
+@pytest.mark.parametrize("last_height, expected", [(-3000, -3000), (-40, -20)])
+def test_a_loop_that_ends_far_from_where_its_root_starts_holds_its_last_pose(last_height, expected):
+    """The pose can meet the start while the root does not (Fastitocalon-F's reveal, c0m021 anim 17:
+    out of the ground, 3068 units up): no frame is blended half-way back down. A root that comes
+    back near its start still wraps."""
+    anim, bones = _straight_line_animation(nb_frames=6)
+    for index, frame in enumerate(anim.frames):
+        height = [0, -10, -1500, -1600, last_height + 10, last_height][index]
+        frame.position = [PositionType(0, 0, axis=0), PositionType(0, height, axis=1), PositionType(0, 0, axis=2)]
+        for bone_index in range(2):
+            frame.rotation_vector_data[bone_index] = [RotationType(True, 0, 0) for _ in range(3)]
+        frame.set_all_bones_matrix(bones)
+    anim.create_interpolated_frames(bones, 2, True)
+    assert len(anim.frames) == 12
+    assert anim.frames[10].position[1].get_pos_raw() == last_height
+    assert anim.frames[11].position[1].get_pos_raw() == expected
 
 
 def test_smooth_and_linear_disagree_on_the_frames_they_insert():

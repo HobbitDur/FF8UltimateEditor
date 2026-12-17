@@ -1533,6 +1533,10 @@ class Animation:
     # 56 deg steps mid-way, 8 and 3 at its two ends, and a 109 deg jump back to its start).
     WRAP_MIN_DEGREES = 20.0
     WRAP_SEAM_STEPS = 2
+    # The same for the root, in its raw units: Fastitocalon-F's reveal (c0m021 anim 17) ends in nearly
+    # the pose it starts in, but 3068 units higher (out of the ground), with steps of 111 at its ends.
+    # Blended back to its start, it dropped half-way to the ground for one frame, then snapped back up.
+    WRAP_MIN_ROOT = 64
 
     # A bone that turns at least this far in one step is blended where it really is, in the
     # model's space, with every bone below it: the turn of a bone is often undone by its child.
@@ -1742,9 +1746,16 @@ class Animation:
                 turn = max(turn, rotation3d.angle_between_raw(pose_a, pose_b))
             return turn
 
+        def root_move(frame_a, frame_b):
+            return max((abs(a.get_pos_raw() - b.get_pos_raw())
+                        for a, b in zip(frame_a.position, frame_b.position)), default=0)
+
         nb_step = len(frames) - 1
         seam = Animation.WRAP_SEAM_STEPS
         seam_index = sorted(set(range(min(seam, nb_step))) | set(range(max(0, nb_step - seam), nb_step)))
+        seam_move = max(root_move(frames[index], frames[index + 1]) for index in seam_index)
+        if root_move(frames[-1], wrap_frame) > max(Animation.WRAP_MIN_ROOT, 2 * seam_move):
+            return False
         seam_step = max(largest_turn(frames[index], frames[index + 1]) for index in seam_index)
         return largest_turn(frames[-1], wrap_frame) <= max(Animation.WRAP_MIN_DEGREES, 2 * seam_step)
 

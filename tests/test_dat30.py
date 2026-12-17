@@ -462,6 +462,19 @@ class TestCharacterFamily:
                 assert rotation3d.angle_between_raw(pose(vanilla[index], bone), pose(vanilla[index + 1], bone)) > 80
                 assert pose(converted[2 * index + 1], bone) == pose(vanilla[index], bone)
 
+    def test_fastitocalon_f_stays_out_of_the_ground(self, manager, tmp_path):
+        """Fastitocalon-F's reveal (c0m021 anim 17, started by A0) ends in the pose it starts in, but
+        3068 units higher: its last in-between was blended half-way back into the ground (-1261), a
+        one-frame drop before its idle. It holds the last pose."""
+        path = _copy(tmp_path, "c0m021.dat")[0]
+        assert manager.convert_file_list_to_fps([path], 30)[0]['error'] == ""
+        vanilla = _load(manager, BATTLE_PATH / "c0m021.dat").animation_data.animations[17].frames
+        converted = _load(manager, path).animation_data.animations[17].frames
+        root = lambda frame: [position.get_pos_raw() for position in frame.position]
+        assert len(converted) == 2 * len(vanilla)
+        assert root(vanilla[0])[1] == 273 and root(vanilla[-1])[1] == -2795
+        assert root(converted[-1]) == root(converted[-2]) == root(vanilla[-1])
+
 
 class TestIfrit3DMenu:
     """The Ifrit3D 'Convert ALL animations' entry at 30 fps runs the same conversion on the
