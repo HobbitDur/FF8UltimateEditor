@@ -10,6 +10,8 @@
 	{"id":357, "name":"Cura (square)"},
 	{"id":358, "name":"Curaga (square)"},
 	{"id":359, "name":"Reflect breaks"},
-	{"id":360, "name":"Smoke Grenade"}
+	{"id":360, "name":"Smoke Grenade"},
+	{"id":361, "name":"Protect breaks"},
+	{"id":362, "name":"Shell breaks"}
 ]
 }
