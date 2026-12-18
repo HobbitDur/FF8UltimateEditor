@@ -251,6 +251,11 @@ class HyneWidget(QWidget):
         self.chocobo_page = ChocoboPage(self)
         self.load_screen_page = LoadScreenPage(self)
         self.field_variables_page = FieldVariablesPage(self)
+        # One Cronos box, shown on both tabs: the Battle tab's Duel buttons, the Variables tab's mod variables.
+        variables_cronos, battle_cronos = self.field_variables_page.cronos_check, self.battle_page.cronos_check
+        battle_cronos.setChecked(variables_cronos.isChecked())
+        variables_cronos.toggled.connect(battle_cronos.setChecked)
+        battle_cronos.toggled.connect(variables_cronos.setChecked)
         self.tabs.addTab(self.progress_page, "Progress")
         self.tabs.addTab(self.party_page, "Party")
         self.tabs.addTab(self.battle_page, "Battle")

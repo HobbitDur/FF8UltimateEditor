@@ -34,6 +34,13 @@ NB_WORLD_POSITIONS = 8
 WORLD_POSITION_VALUES = 6
 WORLD_PLACE_FORMAT = "<iihH"
 NAME_SIZE = 12
+# Cronos's DuelPadButtons.dll: each player's Zell Duel buttons, 12 nibbles in 24 bytes of the world map state no game
+# code reads (+0x48, World_SaveWorldmapStateToSavemap writes +0x00-0x47). Duel button i is done with pad button
+# (i + nibble) % 12; all 0 = every button its own, and a table that is not a permutation reads that way too.
+DUEL_BUTTONS_OFFSET = 72
+DUEL_BUTTON_NAMES = ("L2", "R2", "L1", "R1", "Triangle", "Circle", "Cross", "Square", "Up", "Right", "Down", "Left")
+DUEL_BUTTON_BITS = (0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x1000, 0x2000, 0x4000, 0x8000)
+NB_DUEL_BUTTONS = len(DUEL_BUTTON_NAMES)
 MAX_LEVEL = 100
 # FFNx moves the enemies scanned once here when scene.out uses a monster of its extra ones (com id
 # 160 and up, src/ff8/battle/monsters.cpp): field variables 785-816, one bit per com id.
@@ -516,8 +523,10 @@ class DrawPointsState(SaveView):
 
 
 class WorldMapState(SaveView):
-    """World map steps, rental car, displayed map, vehicles driven and the PuPu and Obel Lake quests."""
-    FIELDS = ("steps", "car_steps", "rental_car", "displayed_map", "vehicles", "pupu_quest", "obel_quest", "positions")
+    """World map steps, rental car, displayed map, vehicles driven and the PuPu and Obel Lake quests; and in 24
+    bytes the game never reads, Cronos's Duel buttons table."""
+    FIELDS = ("steps", "car_steps", "rental_car", "displayed_map", "vehicles", "pupu_quest", "obel_quest", "positions",
+              "duel_buttons")
 
     steps = Int("H", 96)
     rental_car = Int("B", 98)      # 0 forbidden, 255 none
@@ -539,6 +548,42 @@ class WorldMapState(SaveView):
     @property
     def obel_quest(self):
         return self.bits(118, 64)
+
+    # ---- Cronos's Duel buttons (DuelPadButtons.dll) ----
+    def _duel_nibble(self, index):
+        return self.buffer[self.base + DUEL_BUTTONS_OFFSET + index // 2] >> (4 * (index & 1)) & 0xF
+
+    @property
+    def duel_table_valid(self):
+        """Whether the 12 nibbles make a permutation (otherwise the DLL reads every button as its own)."""
+        pads = [(index + self._duel_nibble(index)) % NB_DUEL_BUTTONS for index in range(NB_DUEL_BUTTONS)]
+        return all(self._duel_nibble(index) < NB_DUEL_BUTTONS for index in range(NB_DUEL_BUTTONS)) and \
+            len(set(pads)) == NB_DUEL_BUTTONS
+
+    @property
+    def duel_buttons(self):
+        """For each Duel button (DUEL_BUTTON_NAMES order), the index of the pad button that does it."""
+        if not self.duel_table_valid:
+            return list(range(NB_DUEL_BUTTONS))
+        return [(index + self._duel_nibble(index)) % NB_DUEL_BUTTONS for index in range(NB_DUEL_BUTTONS)]
+
+    @duel_buttons.setter
+    def duel_buttons(self, pads):
+        if sorted(pads) != list(range(NB_DUEL_BUTTONS)):
+            raise ValueError(f"the Duel buttons must use each of the {NB_DUEL_BUTTONS} pad buttons once: {pads}")
+        for index in range(0, NB_DUEL_BUTTONS, 2):
+            low, high = ((pads[i] - i) % NB_DUEL_BUTTONS for i in (index, index + 1))
+            self.buffer[self.base + DUEL_BUTTONS_OFFSET + index // 2] = low | high << 4
+
+    def set_duel_button(self, index, pad):
+        """Duel button `index` takes pad button `pad`; the one that had it takes the old one (as the game's menu)."""
+        pads = self.duel_buttons
+        holder = pads.index(pad)
+        pads[holder], pads[index] = pads[index], pad
+        self.duel_buttons = pads
+
+    def reset_duel_buttons(self):
+        self.duel_buttons = list(range(NB_DUEL_BUTTONS))
 
     def place(self, row):
         """(x, y, height, angle) of a position row, what World_SaveWorldmapStateToSavemap@0x549E80 stores."""

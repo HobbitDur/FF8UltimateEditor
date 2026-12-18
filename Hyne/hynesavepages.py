@@ -7,7 +7,7 @@ import math
 import os
 import struct
 
-from PyQt6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap, QPolygonF, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
@@ -16,8 +16,9 @@ from PyQt6.QtWidgets import (
 )
 
 from CCGroup.npcfieldview import BackgroundView, FieldScene
+from SmallWidget.psxpad import GAME_ICONS, ICON_CANVAS, button_icon
 from Hyne.hynesavemap import (
-    BattleState, ChocoboWorld, DRAW_POINT_STATES, MAGIC_MOVED_BITS, NB_DRAW_POINTS, NB_SHOPS, NB_WORLD_POSITIONS, SCANNED_MOVED_BITS,
+    BattleState, ChocoboWorld, DRAW_POINT_STATES, DUEL_BUTTON_BITS, DUEL_BUTTON_NAMES, NB_DUEL_BUTTONS, MAGIC_MOVED_BITS, NB_DRAW_POINTS, NB_SHOPS, NB_WORLD_POSITIONS, SCANNED_MOVED_BITS,
     SHOP_NB_ITEMS, WORLD_POSITION_VALUES, field_var_tab,
 )
 
@@ -824,10 +825,20 @@ class BattlePage(SavePage):
         special_group.setToolTip("Summons that can appear, Angelo and Renzokuken")
         special_group.setLayout(special)
 
+        self.cronos_check = QCheckBox("Cronos")
+        self.cronos_check.setToolTip("Shows what the Cronos mod keeps in the save (Zell's Duel buttons). It means nothing "
+                                     "in another save. The same box as the Variables tab's.")
+        self.cronos_check.setProperty("read_only_preview", True)   # choosing what to show edits nothing
+        self.duel_group = self._duel_buttons_group()
+        self.cronos_check.toggled.connect(self.duel_group.setVisible)
+        self.duel_group.setVisible(False)
+
         left = QVBoxLayout()
+        left.addWidget(self.cronos_check)
         left.addWidget(counts_group)
         left.addWidget(first_group)
         left.addWidget(special_group)
+        left.addWidget(self.duel_group)
         left.addStretch(1)
 
         self.magic_group = self.bit_list("Magic drawn once", "battle", "magic_drawn",
@@ -870,6 +881,69 @@ class BattlePage(SavePage):
         layout.addLayout(left)
         layout.addLayout(magic_column, 1)
         layout.addLayout(scan_column, 1)
+
+    DUEL_HELP = ("Cronos's DuelPadButtons.dll: a Duel button (as kernel.bin names it) is done with the pad's own button of the "
+                 "same name, unless the player moved it in the Duel buttons menu of Zell's Duel-Auto status page. Kept in "
+                 "24 bytes of the world map state the game never reads (save +0x1428, 0x1CFEF00 in memory).\n"
+                 "Picking a pad button another Duel button uses swaps the two, as the game's menu does.")
+
+    def _duel_buttons_group(self):
+        """Each Duel button and the pad button that does it, in two columns as the game's menu shows them."""
+        group = QGroupBox("Duel buttons (Cronos)")
+        group.setToolTip(self.DUEL_HELP)
+        grid = QGridLayout(group)
+        shown = (4, 5, 6, 7, 2, 3, 0, 1, 8, 10, 11, 9)    # the game's menu order
+        self.duel_combos = []
+        for row, index in enumerate(shown):
+            label = QLabel(DUEL_BUTTON_NAMES[index])
+            icon = QLabel()
+            combo = QComboBox()
+            combo.setIconSize(QSize(*ICON_CANVAS))
+            for pad in range(NB_DUEL_BUTTONS):
+                combo.addItem(button_icon(DUEL_BUTTON_BITS[pad]), DUEL_BUTTON_NAMES[pad], pad)
+            combo.setToolTip(f"The pad button that does the Duel's {DUEL_BUTTON_NAMES[index]}.\n" + self.DUEL_HELP)
+            combo.activated.connect(lambda _i, index=index, combo=combo: self._duel_picked(index, combo.currentData()))
+            column = 0 if row < 6 else 3
+            grid.addWidget(icon, row % 6, column)
+            grid.addWidget(label, row % 6, column + 1)
+            grid.addWidget(combo, row % 6, column + 2)
+            self.duel_combos.append((index, icon, combo))
+        self.duel_warning = QLabel("These bytes do not make a table: the game reads every button as its own.")
+        self.duel_warning.setStyleSheet("color: #c06000;")
+        self.duel_warning.setWordWrap(True)
+        grid.addWidget(self.duel_warning, 6, 0, 1, 6)
+        default = QPushButton("Default")
+        default.setToolTip("Every Duel button on its own pad button")
+        default.clicked.connect(self._duel_default)
+        grid.addWidget(default, 7, 0, 1, 3)
+        GAME_ICONS.changed.connect(self._duel_icons)
+        self._duel_icons()
+
+        def refill():
+            world = self.section("world_map")
+            pads = world.duel_buttons
+            for index, _icon, combo in self.duel_combos:
+                with QSignalBlocker(combo):
+                    combo.setCurrentIndex(combo.findData(pads[index]))
+            self.duel_warning.setVisible(not world.duel_table_valid)
+        self._refills.append(refill)
+        return group
+
+    def _duel_icons(self):
+        for index, icon, combo in self.duel_combos:
+            icon.setPixmap(button_icon(DUEL_BUTTON_BITS[index]).pixmap(QSize(*ICON_CANVAS)))
+            for pad in range(combo.count()):
+                combo.setItemIcon(pad, button_icon(DUEL_BUTTON_BITS[pad]))
+
+    def _duel_picked(self, index, pad):
+        """A pad button picked: the Duel button that had it takes the old one; the others' lists follow."""
+        self.section("world_map").set_duel_button(index, pad)
+        self.reload()
+
+    def _duel_default(self):
+        self.section("world_map").reset_duel_buttons()
+        getattr(self.tool, "_mark_dirty", lambda: None)()
+        self.reload()
 
     def relabel_magic(self):
         names = self.magic_group.list_widget

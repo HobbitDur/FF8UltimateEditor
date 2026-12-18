@@ -422,6 +422,37 @@ class TestPages:
         assert widget.manager.party.position(0) == (preset["x"], preset["y"], preset["triangle"], preset["direction"])
         assert widget.manager.party.position(1) == (0, 0, 0, 0)
 
+    def test_duel_buttons_table(self, manager):
+        """Cronos's Duel buttons: 12 nibbles at world map +72, 0 = every button its own, a swap keeps a permutation."""
+        world = manager.world_map
+        assert world.duel_buttons == list(range(12)) and world.duel_table_valid
+        world.set_duel_button(5, 7)                                  # Circle on the pad's Square
+        assert world.duel_buttons[5] == 7 and world.duel_buttons[7] == 5
+        assert bytes(manager.buffer[WORLD + 72:WORLD + 76]) == bytes([0, 0, 0x20, 0xA0])   # as DuelPadButtons writes it
+        world.set_duel_button(8, 5)                                  # Up on the pad's Circle: Square takes Up
+        assert world.duel_buttons[8] == 5 and world.duel_buttons[7] == 8
+        world.reset_duel_buttons()
+        assert bytes(manager.buffer[WORLD + 72:WORLD + 78]) == bytes(6)
+        manager.buffer[WORLD + 72] = 0x11                            # L2 and R2 both on pad R2... not a permutation
+        assert not world.duel_table_valid and world.duel_buttons == list(range(12))
+        manager.buffer[WORLD + 72] = 0
+
+    def test_duel_buttons_group(self, widget):
+        page = widget.battle_page
+        page.cronos_check.setChecked(False)
+        assert page.duel_group.isHidden()
+        page.cronos_check.setChecked(True)
+        assert not page.duel_group.isHidden()
+        assert widget.field_variables_page.cronos_check.isChecked()   # one box on both tabs
+        combos = {index: combo for index, _icon, combo in page.duel_combos}
+        combos[5].setCurrentIndex(7)
+        combos[5].activated.emit(7)                                  # Circle on the pad's Square
+        assert combos[7].currentData() == 5                          # Square took Circle's
+        assert widget.manager.world_map.duel_buttons[5] == 7
+        page.duel_warning.isHidden() or pytest.fail("a valid table shows no warning")
+        widget.field_variables_page.cronos_check.setChecked(False)
+        assert page.duel_group.isHidden()
+
     def test_scan_list_names_the_monsters(self, widget):
         scan = widget.battle_page.scan_group.list_widget
         assert scan.item(0).text() == "Squall"
