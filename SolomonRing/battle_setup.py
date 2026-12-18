@@ -16,7 +16,7 @@ from FF8GameData.dat.monsterstatcurve import monster_stat, monster_hp  # noqa: F
 from . import formula_specs as fs
 
 # Formulas where the character attacks the monster, and where the monster attacks.
-CHARACTER_ATTACKS = {"magic_damage", "physical_damage", "weapon_hit", "weapon_crit", "gf_damage"}
+CHARACTER_ATTACKS = {"magic_damage", "item_damage", "physical_damage", "weapon_hit", "weapon_crit", "gf_damage"}
 MONSTER_ATTACKS = {"monster_damage", "monster_hit", "monster_crit"}
 SETUP_FORMULAS = CHARACTER_ATTACKS | MONSTER_ATTACKS
 

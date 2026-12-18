@@ -3206,7 +3206,8 @@
     "size": 1,
     "label": "Attack power",
     "group": "Data",
-    "help": "Base power fed into the damage formula."
+    "help": "Base power fed into the damage formula of the item's attack type (thrown by a party member with the Item command).",
+    "formula": "item_damage"
    },
    {
     "name": "battle_flag",

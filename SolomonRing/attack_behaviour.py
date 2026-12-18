@@ -57,9 +57,9 @@ _CRONOS_MAGIC = {
     MISSING_HP_POWER_TYPE: "Magic damage (MAG / SPR), power + up to 18 against a wounded target (Cronos)",
 }
 # 37: AttackTypes.dll's Physical Item - the Physical Attack's immunity test, hit and crit rolls, then the physical
-# modifiers (Protect...), so it keeps type 1's protection rules; its damage is the Physical Attack's for now.
+# modifiers (Protect...), so it keeps type 1's protection rules; its damage is its own (power x 24 + STR, VIT).
 _CRONOS_PHYSICAL = {
-    PHYSICAL_ITEM_TYPE: "Physical Item damage (Cronos; for now the Physical Attack's STR / VIT)",
+    PHYSICAL_ITEM_TYPE: "Physical Item damage (Cronos: power × 24 + (STR − 2) × 1.8, against VIT)",
 }
 
 

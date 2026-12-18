@@ -1433,25 +1433,69 @@ def _with_missing_hp_power(formula, power_field):
     return compute_one
 
 
-# --- Cronos's attack type 37 (AttackTypes.dll: Physical Item) -------------------------------------
+# --- Cronos's attack type 37 (AttackTypes.dll: Physical Item, the grenades) ---------------------------------
 # Vanilla 37 is past the dispatcher's last case (36): no effect. AttackTypes.dll gives it the Physical Attack's
-# immunity test, hit and crit rolls, then its own damage - for now the Physical Attack's (Damage_ComputePhysicalCore
-# mode 0, STR / VIT, then the physical modifiers and the STR / VIT status roll).
+# immunity test, hit and crit rolls, then its own damage:
+#     base = floor(power x 24 + (STR - 2) x 1.8)   (0 if negative)
+#     dmg  = floor(base x (285 - VIT) / 256 x (rand 0..20 + 246) / 256)
+# then Damage_ApplyPhysicalModifiers (Protect, back attack, crit, Zombie, elements, Drain, the STR / VIT status
+# roll). Its hit, crit and status rolls are the Physical Attack's: those previews show type 1's.
 PHYSICAL_ITEM_TYPE = 37
+PHYSICAL_ITEM_K = 285
+PHYSICAL_ITEM_ROLL_MIN = 246
+PHYSICAL_ITEM_ROLLS = 21            # rand 0..20
 PHYSICAL_ITEM_NOTE = ("Cronos attack type 37, Physical Item (AttackTypes.dll; vanilla: past the last attack type, "
-                      "no effect): the Physical Attack's immunity test, hit and crit rolls, and for now its damage "
-                      "formula (the Physical Item's own formula is still to come). ")
+                      "no effect): the Physical Attack's immunity test, hit and crit rolls. ")
 
 
-def _with_physical_item(formula):
-    """``formula``, with Cronos's attack type 37 shown as the Physical Attack (type 1) while the Cronos box is
-    ticked."""
+def physical_item_damage(power, strength, vit, roll):
+    """AttackTypes.dll's Physical Item damage before the physical modifiers (roll = 0..20), exactly as the DLL
+    computes it: one floor at the end, no damage if the base is not positive."""
+    base = power * 24 + (strength - 2) * 9 // 5          # floor((STR - 2) x 1.8): // floors negatives too
+    if base <= 0:
+        return 0
+    return base * (PHYSICAL_ITEM_K - vit) * (roll + PHYSICAL_ITEM_ROLL_MIN) // 65536
+
+
+def _physical_item(power, P, str_param, who):
+    """The Physical Item preview at ``power``, the attacker's STR read from ``str_param``."""
+    s = P[str_param]
+    vit = P["target_vit"]
+    base = max(0, power * 24 + (s - 2) * 9 // 5)
+    lo, avg, hi = (physical_item_damage(power, s, vit, r) for r in (0, 10, PHYSICAL_ITEM_ROLLS - 1))
+    k = PHYSICAL_ITEM_K
+    return {
+        "params": (str_param, "target_vit"),
+        "symbolic": (f"base = ⌊power×24 + (STR−2)×1.8⌋;  dmg = ⌊base × ({k}−VIT)/256 × rand[246..266]/256⌋"
+                     "   (×2 on crit)"),
+        "substituted": (f"base = ⌊{power}×24 + ({s}−2)×1.8⌋ = {base};   {base} × ({k}−{vit})/256 × ~1"),
+        "result": f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
+        "note": (PHYSICAL_ITEM_NOTE + f"Damage: the item's power and {who} STR against the target's VIT (0 under "
+                 "Vit0 / Meltdown), the random roll 246-266 / 256, one floor at the end. Then the physical "
+                 "modifiers (Damage_ApplyPhysicalModifiers @0x48f600): Defend / Invincible / Petrify nullify it, "
+                 "Protect ÷2, back attack ×2, crit ×2, Zombie target ÷2, elements and Drain; the status chance "
+                 "is STR against VIT, as a Physical Attack's. Capped at 9999 (60000 when the damage limit is broken)."),
+        "latex": (r"dmg=\left\lfloor\left\lfloor power\cdot24+(STR-2)\cdot1.8\right\rfloor"
+                  rf"\cdot\frac{{{k}-VIT}}{{256}}\cdot\frac{{rand_{{0..20}}+246}}{{256}}\right\rfloor"),
+        "latex_sub": (rf"\left\lfloor {power}\cdot24+({s}-2)\cdot1.8\right\rfloor={base};\ "
+                      rf"{base}\cdot\frac{{{k}-{vit}}}{{256}}\cdot\frac{{246..266}}{{256}}\approx {avg}"),
+        "value": avg,
+        "plot": {"param": str_param, "x_label": "Attacker STR", "y_label": "Damage"},
+    }
+
+
+def _with_physical_item(formula, power_field=None, str_param="attacker_str", who="the thrower's"):
+    """``formula``, with Cronos's attack type 37 while the Cronos box is ticked: a damage formula (``power_field``
+    given) shows the Physical Item formula, the others (hit, status) the Physical Attack's (type 1)."""
     def compute_one(value, P, entry):
         att = entry.get("attack_type") if entry else None
         if not (CRONOS_ATTACK_TYPES and att == PHYSICAL_ITEM_TYPE):
             return formula(value, P, entry)
+        if power_field is not None:
+            power = entry.get(power_field)
+            return _physical_item(value if power is None else power, P, str_param, who)
         out = formula(value, P, _EntryWith(entry, {"attack_type": 1}))
-        out["note"] = PHYSICAL_ITEM_NOTE + (out.get("note") or "")
+        out["note"] = PHYSICAL_ITEM_NOTE + "Same as the Physical Attack here. " + (out.get("note") or "")
         return out
     return compute_one
 
@@ -1573,6 +1617,26 @@ def _blue_magic_power(value, P, entry):
     return out
 
 
+def _item_damage(value, P, entry):
+    """A battle item's power (kernel section 8), thrown by a party member with the Item command: Battle_applyDamage
+    sends the item's attack type and power to Damage_DispatchByAttackType with the thrower as attacker."""
+    p = entry.get("attack_power") if entry else None
+    if p is None:
+        p = value
+    att = entry.get("attack_type") if entry else 1
+    hit = (entry.get("hit_count") if entry else 1) or 1
+    view = _BlueMagicView(entry, {"attack_type": att, "spell_power": p, "attack_power": p, "hit_count": hit,
+                                  "str_bonus": 0})
+    if att in (1, 36):
+        out = _physical_damage(p, P, view)
+    elif att in (7, 18, 27, 28, 34, 35):
+        out = _monster_damage(p, P, view)   # no monster stat in these: same formula from the thrower
+    else:
+        out = _magic_damage(p, P, view)
+    out["note"] = "Battle item, thrown by a party member (the Item command). " + (out.get("note") or "")
+    return out
+
+
 FORMULAS = {
     "status_timer": ("Status duration", _status_timer),
     "dead_timer": ("Summon-check interval", _dead_timer),
@@ -1583,7 +1647,10 @@ FORMULAS = {
     "gf_next_exp": ("GF next-level EXP", _gf_next_exp),
     "gf_damage": ("GF damage", _gf_damage),
     "magic_damage": ("Magic damage / healing",
-                     _with_physical_item(_with_missing_hp_power(_magic_damage, "spell_power"))),
+                     _with_physical_item(_with_missing_hp_power(_magic_damage, "spell_power"), "spell_power",
+                                         who="the caster's")),
+    "item_damage": ("Battle item damage / healing",
+                    _with_physical_item(_with_missing_hp_power(_item_damage, "attack_power"), "attack_power")),
     "crisis": ("Crisis level contribution", _crisis),
     "char_exp": ("Character EXP curve", _char_exp),
     "physical_damage": ("Physical damage", _physical_damage),
@@ -1592,7 +1659,8 @@ FORMULAS = {
     "weapon_hit": ("Hit rate (character weapon)", _with_physical_item(_weapon_hit)),
     "monster_hit": ("Hit rate (monster attacker)", _with_physical_item(_monster_hit)),
     "monster_damage": ("Enemy attack damage",
-                       _with_physical_item(_with_missing_hp_power(_monster_damage, "attack_power"))),
+                       _with_physical_item(_with_missing_hp_power(_monster_damage, "attack_power"), "attack_power",
+                                           "monster_str", "the monster's")),
     "status_accuracy": ("Status inflict chance", _with_physical_item(_status_accuracy)),
     "blue_magic_power": ("Blue Magic damage / healing", _blue_magic_power),
 }

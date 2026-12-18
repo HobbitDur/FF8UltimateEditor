@@ -1345,6 +1345,9 @@ for sid_s, cfg in sections.items():
         # Enemy attacks' power: damage from a monster attacker (monster STR/MAG, magic halved).
         if sid == 4 and f["name"] == "attack_power":
             f["formula"] = "monster_damage"
+        # Battle items' power: damage from the party member who throws it (the Item command).
+        if sid == 8 and f["name"] == "attack_power":
+            f["formula"] = "item_damage"
         # Status inflict chance: every "status attack accuracy" byte across the kernel feeds
         # Battle_ApplyStatusWithResistRoll: STR/VIT for physical-dispatch Attack Types, MAG/SPR
         # for the magic/GF-dispatch ones (picked live from this entry's own Attack Type field).

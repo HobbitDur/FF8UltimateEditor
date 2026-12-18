@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QApplication
 from SolomonRing import formula_latex, formula_specs
 
 ATTACK_TYPED = ("magic_damage", "monster_damage", "status_accuracy", "weapon_hit", "monster_hit",
-                "blue_magic_power")
+                "blue_magic_power", "item_damage")
 
 
 class _Entry(dict):
@@ -228,26 +228,85 @@ def test_cronos_attack_type_30_is_magic_with_the_missing_hp_power(cronos_attack_
         formula_specs.PARAM_VALUES.update(saved)
 
 
-def test_cronos_attack_type_37_is_the_physical_attack_for_now(cronos_attack_types):
-    """AttackTypes.dll's Physical Item (37) runs the Physical Attack's rolls and, until it gets its own, its damage:
-    every formula keyed on the attack type shows type 1's, with a Cronos note; vanilla 37 is out of range."""
-    for key, fields in (("monster_damage", {"attack_power": 40}), ("monster_hit", {"hit_rate": 200}),
-                        ("weapon_hit", {"hit_rate": 200}), ("magic_damage", {"spell_power": 40}),
-                        ("status_accuracy", {})):
-        item = formula_specs.compute(key, 40, _Entry(attack_type=37, hit_count=1, **fields))
-        physical = formula_specs.compute(key, 40, _Entry(attack_type=1, hit_count=1, **fields))
-        assert {k: v for k, v in item.items() if k != "note"} == {k: v for k, v in physical.items() if k != "note"}, key
-        assert item["note"].startswith("Cronos attack type 37, Physical Item") and item["note"].endswith(
-            physical["note"] or ""), key
-    formula_specs.CRONOS_ATTACK_TYPES = False
-    vanilla = formula_specs.compute("status_accuracy", 40, _Entry(attack_type=37))
-    assert "out of range" in vanilla["symbolic"]
+def test_physical_item_damage_follows_the_dll():
+    """AttackTypes.dll's Physical Item: floor(power*24 + (STR-2)*1.8) * (285-VIT)/256 * (roll+246)/256, one floor
+    at the end; the same hand-computed examples as the DLL's own test."""
+    damage = formula_specs.physical_item_damage
+    examples = [((44, 30, 20, 0), 1100), ((44, 30, 20, 20), 1189), ((44, 0, 0, 10), 1171), ((44, 1, 0, 10), 1173),
+                ((44, 2, 0, 10), 1175), ((0, 0, 0, 0), 0), ((255, 255, 0, 20), 7605), ((40, 50, 255, 10), 122),
+                ((44, 30, 20, 7), 1131)]
+    assert [damage(*args) for args, _ in examples] == [want for _, want in examples]
+    from fractions import Fraction
+    from math import floor
+    for power in range(0, 256, 5):
+        for strength in range(0, 256, 9):
+            for vit in range(0, 256, 13):
+                for roll in (0, 7, 20):
+                    base = floor(Fraction(power * 24) + Fraction(strength - 2) * Fraction(9, 5))
+                    want = 0 if base <= 0 else floor(base * Fraction(285 - vit, 256) * Fraction(roll + 246, 256))
+                    assert damage(power, strength, vit, roll) == want, (power, strength, vit, roll)
+
+
+def test_cronos_attack_type_37_has_the_grenade_formula(cronos_attack_types):
+    """With the Cronos box, attack type 37's damage previews show the Physical Item formula (the thrower's,
+    caster's or monster's STR against VIT); its hit and status rolls stay the Physical Attack's."""
+    params = {"attacker_str": 30, "monster_str": 30, "target_vit": 20}
+    saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
+    formula_specs.PARAM_VALUES.update(params)
+    try:
+        for key, power_field, str_param in (("item_damage", "attack_power", "attacker_str"),
+                                            ("magic_damage", "spell_power", "attacker_str"),
+                                            ("monster_damage", "attack_power", "monster_str")):
+            out = formula_specs.compute(key, 44, _Entry(attack_type=37, hit_count=1, **{power_field: 44}))
+            assert out["value"] == 1144, key                       # 1106 x 265/256 x 256/256 = 1144.9
+            assert out["result"].startswith("≈ 1144 damage per hit  (random 1100–1189"), key
+            assert out["params"] == (str_param, "target_vit") and out["plot"]["param"] == str_param, key
+            assert out["substituted"].startswith("base = ⌊44×24 + (30−2)×1.8⌋ = 1106"), key
+            assert out["note"].startswith("Cronos attack type 37, Physical Item"), key
+        for key, fields in (("monster_hit", {"hit_rate": 200}), ("weapon_hit", {"hit_rate": 200}),
+                            ("status_accuracy", {})):
+            item = formula_specs.compute(key, 40, _Entry(attack_type=37, hit_count=1, **fields))
+            physical = formula_specs.compute(key, 40, _Entry(attack_type=1, hit_count=1, **fields))
+            assert {k: v for k, v in item.items() if k != "note"} == {k: v for k, v in physical.items() if k != "note"}
+            assert item["note"].startswith("Cronos attack type 37, Physical Item") and item["note"].endswith(
+                physical["note"] or ""), key
+        formula_specs.CRONOS_ATTACK_TYPES = False
+        assert "out of range" in formula_specs.compute("status_accuracy", 40, _Entry(attack_type=37))["symbolic"]
+        assert "≈" not in formula_specs.compute("item_damage", 44, _Entry(attack_type=37, attack_power=44))["result"]
+    finally:
+        formula_specs.PARAM_VALUES.update(saved)
+
+
+def test_battle_item_power_has_a_formula_button():
+    """Battle items (kernel section 8): the attack power's f(x) shows the formula of the item's attack type, from
+    the thrower (a character in the battle setup)."""
+    import json
+    import os
+    from SolomonRing import battle_setup
+    path = os.path.join(os.path.dirname(formula_specs.__file__), "..", "FF8GameData", "Resources", "json",
+                        "kernel_section_fields.json")
+    with open(path, encoding="utf-8") as file:
+        fields = json.load(file)["8"]["fields"]
+    assert next(f for f in fields if f["name"] == "attack_power")["formula"] == "item_damage"
+    assert "item_damage" in battle_setup.CHARACTER_ATTACKS
+    params = {"attacker_str": 30, "target_vit": 20}
+    saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
+    formula_specs.PARAM_VALUES.update(params)
+    try:
+        grenade = formula_specs.compute("item_damage", 44, _Entry(attack_type=1, attack_power=44, hit_count=1))
+        physical = formula_specs.compute("physical_damage", 44, _Entry(attack_type=1, attack_power=44, str_bonus=0))
+        assert grenade["result"] == physical["result"] and grenade["note"].startswith("Battle item")
+        potion = formula_specs.compute("item_damage", 4, _Entry(attack_type=4, attack_power=4, hit_count=1))
+        assert potion["result"] == "≈ 200 HP healed"
+    finally:
+        formula_specs.PARAM_VALUES.update(saved)
 
 
 @pytest.mark.skipif(not formula_latex.AVAILABLE, reason="matplotlib not installed")
 def test_cronos_attack_type_30_renders_as_math(qapp, cronos_attack_types):
-    for key in ("magic_damage", "monster_damage"):
-        out = formula_specs.compute(key, 20, _Entry(attack_type=30))
+    for key, att in (("magic_damage", 30), ("monster_damage", 30), ("magic_damage", 37), ("monster_damage", 37),
+                     ("item_damage", 37), ("item_damage", 30)):
+        out = formula_specs.compute(key, 20, _Entry(attack_type=att))
         for field in ("latex", "latex_sub"):
             assert formula_latex.render(out[field], "#000000") is not None, (key, field, out[field])
 
