@@ -181,8 +181,8 @@ def _import_entry(entries, start):
 
 @pytest.mark.ff8data("extracted_files")
 def test_ccgroup_imports_its_field_folders_from_either_tab(main_window, monkeypatch):
-    """CCGroup's Import offers the exe AND the field folder you edit from either tab (picking one
-    opens its tab); Import complementary offers the vanilla reference."""
+    """CCGroup's Import offers the exe, a card values .hext AND the field folder you edit from either tab
+    (picking one opens its tab); Import complementary offers the vanilla reference."""
     from PyQt6.QtWidgets import QFileDialog, QMessageBox
     tb = main_window._file_toolbar
     cc = main_window._ccgroup_widget
@@ -191,7 +191,7 @@ def test_ccgroup_imports_its_field_folders_from_either_tab(main_window, monkeypa
     cc.tab_widget.setCurrentIndex(0)  # Card values tab: the field folder is offered all the same
     tb._on_tool_changed()
     labels = [label for label, _callback in tb._import_entries()]
-    assert labels[0].startswith("FF8 exe") and labels[1].startswith(npc.EDITED_TITLE)
+    assert [label.split(" (")[0] for label in labels] == ["FF8 exe", "Card values .hext", npc.EDITED_TITLE]
     assert tb.import_complementary_button.isEnabled()
 
     warnings = []
