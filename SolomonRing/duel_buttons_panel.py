@@ -12,12 +12,10 @@ from SmallWidget.nowheel import NoWheelComboBox
 
 NONE = 0xF0FF            # the lookup's "None (unused slot)"
 DIRECTIONS = 0xF000
-ESCAPE = 0x0003          # L2 + R2, held to run away from a battle
 
 DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second column gives the other button of each "
                "input (None = a single button).\n"
-               "Not offered: twice the same button, two directions (the analog stick only gives one at a time) "
-               "and L2 + R2 (running away).\n"
+               "Not offered: twice the same button and two directions (the analog stick only gives one at a time).\n"
                "The status menu shows both buttons. In battle the vanilla Duel window only shows one of them, and both "
                "have to be pressed in the very same input poll (15 a second). Cronos's DuelDoubleButton DLL shows both "
                "in battle, and the second one may come up to 3 pad reads (0.05 s) after the first, still held.\n"
@@ -32,8 +30,7 @@ def buttons_of(value: int) -> list:
 
 def can_pair(first: int, second: int) -> bool:
     """Whether two buttons make an input a player can do."""
-    both = first | second
-    return first != second and both != ESCAPE and not (first & DIRECTIONS and second & DIRECTIONS)
+    return first != second and not (first & DIRECTIONS and second & DIRECTIONS)
 
 
 class DuelButtonEditor(QWidget):

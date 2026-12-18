@@ -1818,7 +1818,7 @@ def test_duel_double_button(qapp, tmp_path):
     pick(first.first, down)
     assert not [button for button in offered(first) if button != none and button & 0xF000]
     pick(first.first, l2)
-    assert r2 not in offered(first) and down in offered(first)
+    assert r2 in offered(first) and down in offered(first)        # L2 + R2 is allowed
     pick(first.second, down)
     pick(first.first, left)
     assert first.second.currentData() == none
