@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
 )
 
 from Common.filebinding import FileBinding
+from SmallWidget.psxpad import GAME_ICONS
 from Common.fileregistry import FileRegistry
 from FF8GameData.gamedata import GameData
 from FF8GameData import itemids
@@ -110,6 +111,11 @@ class SolomonRingWidget(QWidget):
         # shown only for tools that have them). Nothing tool-specific left to show here.
         self.kernel_binding = FileBinding("kernel.bin", file_registry,
                                           load_callback=self.load_file, save_callback=self._save_kernel)
+        # icon.sp1 (read with the icon.TEX beside it), read-only (Minimog edits it): the game's own pad icons
+        # in the Duel's button lists and controller. Without it they are drawn by hand.
+        self.icon_binding = FileBinding("icon.sp1", file_registry, read_only=True)
+        self.icon_binding.file_opened.connect(self._load_icons)
+        self.icon_binding.file_closed.connect(lambda _path=None: GAME_ICONS.clear())
 
         # --- Unlock switch ----------------------------------------------------
         # Fields the unmodified game never reads (padding, dead bytes, flags with no consumer,
@@ -160,6 +166,7 @@ class SolomonRingWidget(QWidget):
         self.tabs.setEnabled(False)
 
         self.kernel_binding.load_opened_file()  # Another tool may have opened kernel.bin already
+        self.icon_binding.load_opened_file()    # ...or the menu icons
 
         # The damage formula popups' battle setup picks a character of this kernel.bin; the
         # monsters come from Ifrit, connected by the main window (set_monster_provider).
@@ -204,9 +211,17 @@ class SolomonRingWidget(QWidget):
             self.settings.setValue(self.CRONOS_KEY, bool(enabled))
 
     def file_bindings(self):
-        """kernel.bin and the read-only battle files imported for animation previews."""
+        """kernel.bin, icon.sp1 for the Duel's pad icons, and the read-only battle files imported for animation
+        previews."""
         preview = self.command_animation_panel
-        return [self.kernel_binding] + (preview.file_bindings() if preview else [])
+        return [self.kernel_binding, self.icon_binding] + (preview.file_bindings() if preview else [])
+
+    def _load_icons(self, sp1_path):
+        try:
+            GAME_ICONS.load(sp1_path)
+        except (OSError, ValueError, IndexError) as error:
+            GAME_ICONS.clear()
+            print(f"[SolomonRing] could not read the pad icons of {sp1_path}: {error}")
 
     def _build_group(self, entries):
         if len(entries) == 1:

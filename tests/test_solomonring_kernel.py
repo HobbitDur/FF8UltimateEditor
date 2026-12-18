@@ -1804,6 +1804,21 @@ def test_duel_double_button(qapp, tmp_path):
     pick(first.second, l1)
     widget._save_kernel()
     assert _duel_words(kernel, 0) == [0x0824, 0x40, 0xFFFF, 0xFFFF, 0xFFFF]
+    # The lists name the action too, with the button's icon.
+    assert first.first.currentText() == 'Circle - cfg "Select"' and not first.first.itemIcon(first.first.currentIndex()).isNull()
+    # The controller lights the button of the list under the mouse, or of the item browsed in an open list.
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtWidgets import QApplication
+    assert panel.pad._lit == 0
+    QApplication.sendEvent(first.second, QEvent(QEvent.Type.Enter))
+    assert panel.pad._lit == l1
+    QApplication.sendEvent(first.second, QEvent(QEvent.Type.Leave))
+    assert panel.pad._lit == 0
+    second.first.showPopup()
+    second.first.highlighted.emit(second.first.findData(down))
+    assert panel.pad._lit == down
+    second.first.hidePopup()                                  # closed, the mouse elsewhere: nothing lit
+    assert panel.pad._lit == 0
 
     # Loading: the box follows the move shown, both columns hold the pair.
     tab.list_widget.setCurrentRow(1)

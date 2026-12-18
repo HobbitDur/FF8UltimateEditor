@@ -5,10 +5,11 @@ Each input is one 16-bit word of kernel.bin (see KernelEntry._slot_word): two bu
 it. The 5 inputs register as "custom" fields, which KernelSectionTab loads and saves through
 set_value()/value()."""
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QWidget
 
 from SmallWidget.nowheel import NoWheelComboBox
+from SmallWidget.psxpad import GAME_ICONS, ICON_CANVAS, PsxPadView, button_icon
 
 NONE = 0xF0FF            # the lookup's "None (unused slot)"
 
@@ -38,6 +39,7 @@ class DuelButtonEditor(QWidget):
 
     changed = pyqtSignal()
     loaded = pyqtSignal()
+    looked_at = pyqtSignal(int)          # the button of the list under the mouse or browsed in it (0: none)
 
     def __init__(self, entries, parent):
         super().__init__(parent)
@@ -45,15 +47,47 @@ class DuelButtonEditor(QWidget):
         self._double = False
         self.first, self.second = NoWheelComboBox(), NoWheelComboBox()
         for combo in (self.first, self.second):
+            combo.setIconSize(QSize(*ICON_CANVAS))
             for entry in entries:
-                # "Circle - cfg "Select"": the ff8input.cfg name goes in the tooltips
-                combo.addItem(entry["name"].split(" - ")[0].split(" (")[0], entry["value"])
+                # "Circle - cfg "Select"": the PlayStation button, then the action ff8input.cfg binds it to
+                combo.addItem(button_icon(entry["value"]), entry["name"], entry["value"])
             widest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
-            combo.setFixedWidth(widest + 44)
+            combo.setFixedWidth(widest + 72)
+            combo.installEventFilter(self)
+            combo.view().installEventFilter(self)
+            combo.highlighted.connect(self._browsed)
+        GAME_ICONS.changed.connect(self._set_icons)
         self._known = {entry["value"] for entry in entries}
         self.first.currentIndexChanged.connect(self._refresh)
         for combo in (self.first, self.second):
             combo.activated.connect(lambda _index: self.changed.emit())
+            combo.currentIndexChanged.connect(lambda _index: self.changed.emit())
+
+    def _browsed(self, index):
+        """An item highlighted in an open list (setting a value highlights one too: that is not looking at it)."""
+        combo = self.sender()
+        if combo.view().isVisible():
+            self.looked_at.emit(combo.itemData(index) or 0)
+
+    def _set_icons(self):
+        """The game's sprites were opened or closed: every item takes its new icon."""
+        for combo in (self.first, self.second):
+            for index in range(combo.count()):
+                combo.setItemIcon(index, button_icon(combo.itemData(index)))
+
+    def eventFilter(self, watched, event):
+        """The mouse over a list, or a list's popup closing: the controller lights that list's button."""
+        kind = event.type()
+        combos = (self.first, self.second)
+        if kind == QEvent.Type.Enter and watched in combos:
+            self.looked_at.emit(watched.currentData() or 0)
+        elif kind == QEvent.Type.Leave and watched in combos and not watched.view().isVisible():
+            self.looked_at.emit(0)
+        elif kind == QEvent.Type.Hide:
+            for combo in combos:
+                if watched is combo.view():
+                    self.looked_at.emit((combo.currentData() or 0) if combo.underMouse() else 0)
+        return False
 
     def concrete_widgets(self):
         return [self.first, self.second]
@@ -121,9 +155,16 @@ class DuelButtonsPanel(QWidget):
             self.editors.append(editor)
         self.note = QLabel("Both buttons pressed together. In battle, showing both needs Cronos's DuelDoubleButton DLL.")
         self.note.setStyleSheet("color: gray; font-size: 9pt;")
-        # Beside the lists, so that ticking the box does not move anything.
-        grid.addWidget(self.note, 1, 3)
-        for row, field in enumerate(other_fields, start=len(button_fields) + 1):
+        # Its room is kept while hidden, so that ticking the box does not move anything.
+        policy = self.note.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.note.setSizePolicy(policy)
+        grid.addWidget(self.note, len(button_fields) + 1, 0, 1, 4)
+        # The controller beside the lists: the button of the list under the mouse.
+        self.pad = PsxPadView(self)
+        self.pad.setToolTip("Put the mouse over a button list (or browse an open one): its button lights up here.")
+        grid.addWidget(self.pad, 0, 3, len(button_fields) + 1, 1)
+        for row, field in enumerate(other_fields, start=len(button_fields) + 2):
             label, widget = tab._labeled_widget(field)
             line = QHBoxLayout()
             line.addWidget(label)
@@ -133,6 +174,8 @@ class DuelButtonsPanel(QWidget):
         grid.setColumnStretch(3, 1)
         self.double.toggled.connect(self._on_toggled)
         self._on_toggled(False)
+        for editor in self.editors:
+            editor.looked_at.connect(self.pad.set_lit)
 
     def _on_loaded(self):
         """An entry was loaded: the box is ticked when one of its inputs holds two buttons."""
@@ -146,3 +189,4 @@ class DuelButtonsPanel(QWidget):
         self.note.setVisible(on)
         for editor in self.editors:
             editor.set_double(on)
+
