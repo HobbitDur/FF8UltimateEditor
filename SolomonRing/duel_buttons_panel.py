@@ -5,7 +5,7 @@ Each input is one 16-bit word of kernel.bin (see KernelEntry._slot_word): two bu
 it. The 5 inputs register as "custom" fields, which KernelSectionTab loads and saves through
 set_value()/value()."""
 
-from PyQt6.QtCore import QEvent, QSize, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QWidget
 
 from SmallWidget.nowheel import NoWheelComboBox
@@ -49,10 +49,10 @@ class DuelButtonEditor(QWidget):
         for combo in (self.first, self.second):
             combo.setIconSize(QSize(*ICON_CANVAS))
             for entry in entries:
-                # "Circle - cfg "Select"": the PlayStation button, then the action ff8input.cfg binds it to
+                # The PlayStation controller's button: what a pad player presses in Cronos's PAD mode
                 combo.addItem(button_icon(entry["value"]), entry["name"], entry["value"])
             widest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
-            combo.setFixedWidth(widest + 72)
+            combo.setFixedWidth(widest + ICON_CANVAS[0] + 64)   # the icon, its gap, the arrow, the frame
             combo.installEventFilter(self)
             combo.view().installEventFilter(self)
             combo.highlighted.connect(self._browsed)
@@ -159,19 +159,20 @@ class DuelButtonsPanel(QWidget):
         policy = self.note.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.note.setSizePolicy(policy)
-        grid.addWidget(self.note, len(button_fields) + 1, 0, 1, 4)
+        grid.addWidget(self.note, len(button_fields) + 1, 0, 1, 5)
         # The controller beside the lists: the button of the list under the mouse.
         self.pad = PsxPadView(self)
         self.pad.setToolTip("Put the mouse over a button list (or browse an open one): its button lights up here.")
-        grid.addWidget(self.pad, 0, 3, len(button_fields) + 1, 1)
+        grid.addWidget(self.pad, 0, 3, len(button_fields) + 1, 1, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for row, field in enumerate(other_fields, start=len(button_fields) + 2):
             label, widget = tab._labeled_widget(field)
             line = QHBoxLayout()
             line.addWidget(label)
             line.addWidget(widget)
             line.addStretch(1)
-            grid.addLayout(line, row, 0, 1, 4)
-        grid.setColumnStretch(3, 1)
+            grid.addLayout(line, row, 0, 1, 5)
+        # The numbers, the lists and the controller packed on the left, the room left over on the right.
+        grid.setColumnStretch(4, 1)
         self.double.toggled.connect(self._on_toggled)
         self._on_toggled(False)
         for editor in self.editors:

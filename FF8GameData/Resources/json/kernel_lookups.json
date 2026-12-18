@@ -520,35 +520,35 @@
    },
    {
     "value": 1,
-    "name": "L2 - cfg \"RotLt\""
+    "name": "L2"
    },
    {
     "value": 2,
-    "name": "R2 - cfg \"RotRt\""
+    "name": "R2"
    },
    {
     "value": 4,
-    "name": "L1 - cfg \"Toggle\""
+    "name": "L1"
    },
    {
     "value": 8,
-    "name": "R1 - cfg \"Trigger\""
+    "name": "R1"
    },
    {
     "value": 16,
-    "name": "Triangle - cfg \"Menu\""
+    "name": "Triangle"
    },
    {
     "value": 32,
-    "name": "Circle - cfg \"Select\""
+    "name": "Circle"
    },
    {
     "value": 64,
-    "name": "Cross - cfg \"Exit\""
+    "name": "Cross"
    },
    {
     "value": 128,
-    "name": "Square - cfg \"Misc\""
+    "name": "Square"
    },
    {
     "value": 4096,

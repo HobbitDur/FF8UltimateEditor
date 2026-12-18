@@ -1804,8 +1804,8 @@ def test_duel_double_button(qapp, tmp_path):
     pick(first.second, l1)
     widget._save_kernel()
     assert _duel_words(kernel, 0) == [0x0824, 0x40, 0xFFFF, 0xFFFF, 0xFFFF]
-    # The lists name the action too, with the button's icon.
-    assert first.first.currentText() == 'Circle - cfg "Select"' and not first.first.itemIcon(first.first.currentIndex()).isNull()
+    # The lists name the PlayStation button, with its icon.
+    assert first.first.currentText() == 'Circle' and not first.first.itemIcon(first.first.currentIndex()).isNull()
     # The controller lights the button of the list under the mouse, or of the item browsed in an open list.
     from PyQt6.QtCore import QEvent
     from PyQt6.QtWidgets import QApplication
