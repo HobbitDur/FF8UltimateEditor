@@ -1610,6 +1610,7 @@ for cfg in sections.values():
             btn["mask"] = 0xF0FF
             btn["empty"] = 0xFFFF      # the whole word of an unused slot (KernelEntry._slot_word)
             btn["pair_bit"] = 0x0800   # set with two buttons, clear with one
+            btn["order_bit"] = 0x0400  # two buttons, the higher one first (Cronos's DLLs draw them so)
             if f["name"] == "button_1":
                 btn["keeps"] = 0x0100  # the "Ends the Duel" checkbox shares this word
             btn["help"] = _DUEL_BUTTON_HELP

@@ -601,8 +601,10 @@ class KernelSectionTab(QWidget):
         # Zell's Duel: the 5 inputs on one row, their second buttons under them, "Ends the Duel" below.
         duel_fields = [f for f in fields if f.get("lookup") == "duel_button"]
         if duel_fields:
-            vbox.addWidget(DuelButtonsPanel(self, duel_fields, [f for f in fields if f not in duel_fields],
-                                            self.registry.resolve("duel_button")["entries"]))
+            self._duel_panel = DuelButtonsPanel(self, duel_fields, [f for f in fields if f not in duel_fields],
+                                                self.registry.resolve("duel_button")["entries"])
+            self._duel_panel.set_cronos(getattr(self, "_cronos", False))
+            vbox.addWidget(self._duel_panel)
             return
 
         # Group fields by editor kind so like-widgets line up: spinboxes, then combos, then
@@ -829,6 +831,8 @@ class KernelSectionTab(QWidget):
             if not shown.get("readonly"):
                 self._cronos_unlocked.update(id(w) for w in self._concrete_widgets(kind, widget))
         self._apply_locks()
+        if getattr(self, "_duel_panel", None) is not None:
+            self._duel_panel.set_cronos(self._cronos)     # a Duel pair in its kept order (bit 0x400)
         if reload:
             self._load_entry(self._current_index)
         elif self._current_index < 0:

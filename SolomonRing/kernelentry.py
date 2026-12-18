@@ -47,7 +47,8 @@ class KernelEntry:
         if raw == field.get("empty"):
             # An empty slot holds no flag: only the field that names the slot's content reads as "None".
             return mask if "pair_bit" in field else 0
-        return (raw & mask) if mask is not None else raw
+        # The Duel's order bit (two buttons, the higher one first) comes with the buttons it orders.
+        return (raw & (mask | field.get("order_bit", 0))) if mask is not None else raw
 
     def set(self, field_name: str, value: int):
         """Write ``value`` into this field. When the field def carries a ``mask``
@@ -64,7 +65,7 @@ class KernelEntry:
         if mask is not None:
             raw = int.from_bytes(self._payload[offset: offset + size], "little")
             if "empty" in field:
-                value = self._slot_word(field, raw, value & mask)
+                value = self._slot_word(field, raw, value & (mask | field.get("order_bit", 0)))
             else:
                 value = (raw & ~mask) | (value & mask)
         value &= (1 << (8 * size)) - 1
@@ -79,14 +80,17 @@ class KernelEntry:
 
         The field naming the button (it has ``pair_bit``) owns every bit but ``keeps``, the
         flag of the field sharing its word; ``pair_bit`` follows the number of buttons. The
-        flag's own field only changes its bit, and nothing on an empty slot."""
+        flag's own field only changes its bit, and nothing on an empty slot. ``order_bit`` (two buttons, the
+        higher one first: Cronos's DLLs draw them in that order) only stays with two buttons."""
         empty, mask = field["empty"], field["mask"]
         if "pair_bit" not in field:
             return empty if raw == empty else (raw & ~mask) | value
-        if value == mask:
+        buttons, order = value & mask, value & field.get("order_bit", 0)
+        if buttons == mask:
             return empty
         kept = 0 if raw == empty else raw & field.get("keeps", 0)
-        return value | kept | (field["pair_bit"] if value.bit_count() > 1 else 0)
+        two = buttons.bit_count() > 1
+        return buttons | kept | (field["pair_bit"] if two else 0) | (order if two else 0)
 
     # ------------------------------------------------------------------ text fields
     def has_text(self, text_index: int) -> bool:

@@ -1848,6 +1848,45 @@ def test_duel_double_button(qapp, tmp_path):
     assert _duel_words(kernel, 0)[0] == 0x20
 
 
+def test_duel_order_bit_read():
+    entry = _duel_entry(0x0C90)
+    assert entry.get("button_2") == 0x0490          # the order bit comes with the buttons
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_duel_pair_order_with_cronos(qapp, tmp_path):
+    """With the Cronos box, a pair keeps the order picked (bit 0x400: the higher one first); without it, the
+    pair shows in the game's order and the bit stays as it was."""
+    kernel = tmp_path / "kernel.bin"
+    kernel.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(kernel))
+    tab = widget._section_tabs[DUEL_SECTION]
+    panel = tab.findChild(DuelButtonsPanel)
+    editor = panel.editors[0]
+    triangle, square = 0x10, 0x80
+    tab.set_cronos(True)
+    tab.list_widget.setCurrentRow(0)
+    panel.double.click()
+    editor.first.setCurrentIndex(editor.first.findData(square))
+    editor.second.setCurrentIndex(editor.second.findData(triangle))
+    widget._save_kernel()
+    assert _duel_words(kernel, 0)[0] == 0x0C90                       # Square + Triangle: order bit
+    tab.list_widget.setCurrentRow(1)
+    tab.list_widget.setCurrentRow(0)
+    assert (editor.first.currentData(), editor.second.currentData()) == (square, triangle)
+    tab.set_cronos(False)                                             # the game's order, the same word
+    assert (editor.first.currentData(), editor.second.currentData()) == (triangle, square)
+    widget._save_kernel()
+    assert _duel_words(kernel, 0)[0] == 0x0C90
+    tab.set_cronos(True)
+    assert (editor.first.currentData(), editor.second.currentData()) == (square, triangle)
+    editor.first.setCurrentIndex(editor.first.findData(triangle))     # Triangle + Square: no bit
+    editor.second.setCurrentIndex(editor.second.findData(square))
+    widget._save_kernel()
+    assert _duel_words(kernel, 0)[0] == 0x0890
+
+
 def _duel_entry(word):
     """A Duel move whose 5 button words all hold `word` (no kernel.bin needed)."""
     cfg_path = pathlib.Path(GAME_DATA_FOLDER) / "Resources" / "json" / "kernel_section_fields.json"
@@ -1864,6 +1903,10 @@ def _duel_entry(word):
     (0x0824, "button_3", 0x24, 0x0824),     # two buttons keep the bit that says so
     (0x0024, "button_3", 0x24, 0x0824),
     (0x0924, "button_1", 0x20, 0x0120),
+    (0x0024, "button_3", 0x0424, 0x0C24),   # two buttons, the higher one first (Cronos): the order bit stays
+    (0x0024, "button_3", 0x0420, 0x0020),   # ... and goes with one button
+    (0x0C24, "button_3", 0x24, 0x0824),     # a pair given without it loses it
+    (0x0D24, "button_1", 0x0424, 0x0D24),   # next to the finisher flag
     (0xFFFF, "duel_is_finisher", 0x100, 0xFFFF),
     (0xFFFF, "duel_is_finisher", 0, 0xFFFF),
 ])

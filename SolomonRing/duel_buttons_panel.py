@@ -12,6 +12,7 @@ from SmallWidget.nowheel import NoWheelComboBox
 from SmallWidget.psxpad import GAME_ICONS, ICON_CANVAS, PsxPadView, button_icon
 
 NONE = 0xF0FF            # the lookup's "None (unused slot)"
+ORDER = 0x0400           # two buttons, the higher one first (read by Cronos's DuelDoubleButton / DuelPadButtons only)
 
 DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second column gives the other button of each "
                "input (None = a single button).\n"
@@ -20,8 +21,9 @@ DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second colu
                "have to be pressed in the very same input poll (15 a second). Cronos's DuelDoubleButton DLL shows both "
                "in battle, and the second one may come up to 3 pad reads (0.05 s) after the first, still held.\n"
                "Avoid giving another move a single button that is the first half of a double one: it would win at once.\n"
-               "The order of the two buttons does not matter: kernel.bin keeps none, and the game shows the lower one "
-               "first (L2 R2 L1 R1 Triangle Circle Cross Square Up Right Down Left), as this editor does on loading.")
+               "The order of the two buttons does not matter to the game, which shows the lower one first (L2 R2 L1 R1 "
+               "Triangle Circle Cross Square Up Right Down Left). With the Cronos box ticked, the order picked here is kept "
+               "(bit 0x400 of the word: the higher one first) and Cronos's DLLs show the pair in it.")
 
 
 def buttons_of(value: int) -> list:
@@ -46,6 +48,8 @@ class DuelButtonEditor(QWidget):
         super().__init__(parent)
         self.hide()
         self._double = False
+        self._cronos = False            # the order of a pair is shown and kept (bit 0x400)
+        self._loaded_order = False      # without the Cronos box: the pair's order bit, kept as it was loaded
         self.first, self.second = NoWheelComboBox(), NoWheelComboBox()
         for combo in (self.first, self.second):
             combo.setIconSize(QSize(*ICON_CANVAS))
@@ -61,8 +65,14 @@ class DuelButtonEditor(QWidget):
         self._known = {entry["value"] for entry in entries}
         self.first.currentIndexChanged.connect(self._refresh)
         for combo in (self.first, self.second):
-            combo.activated.connect(lambda _index: self.changed.emit())
+            combo.activated.connect(self._picked)
             combo.currentIndexChanged.connect(lambda _index: self.changed.emit())
+
+    def _picked(self, _index):
+        """A button picked by hand. Without the Cronos box the order kept from loading no longer means anything."""
+        if not self._cronos:
+            self._loaded_order = False
+        self.changed.emit()
 
     def _line(self, first=None, second=None):
         """The buttons of this line, with `first` or `second` in place of the list's own (an item browsed)."""
@@ -110,12 +120,30 @@ class DuelButtonEditor(QWidget):
         self._double = on
         self._refresh()
 
+    def set_cronos(self, on):
+        """The Cronos box: a pair is shown in its kept order (on) or in the game's (off), the same word either way."""
+        value = self.value()
+        self._cronos = on
+        for combo in (self.first, self.second):
+            combo.blockSignals(True)
+        self.set_value(value)
+        for combo in (self.first, self.second):
+            combo.blockSignals(False)
+        self._refresh()
+
     def set_value(self, value):
+        order = bool(value & ORDER) and value != 0xFFFF and value != NONE
+        if order:
+            value &= ~ORDER
         first, second = value, NONE
+        self._loaded_order = False
         if value not in self._known:
             buttons = buttons_of(value)
             if len(buttons) == 2 and can_pair(*buttons):
                 first, second = buttons
+                self._loaded_order = order
+                if order and self._cronos:
+                    first, second = second, first
             elif self.first.findData(value) < 0:
                 self.first.addItem(f"0x{value:X} (raw)", value)   # kept as it is
         self.first.setCurrentIndex(self.first.findData(first))
@@ -127,7 +155,9 @@ class DuelButtonEditor(QWidget):
         first = self.first.currentData()
         if not (self._double and self.second.isEnabled() and self.has_second()):
             return first
-        return first | self.second.currentData()
+        second = self.second.currentData()
+        higher_first = second < first if self._cronos else self._loaded_order
+        return first | second | (ORDER if higher_first else 0)
 
     def _refresh(self, _index=None):
         """Grey the second list without a first button, and in it the buttons that cannot go with it."""
@@ -188,6 +218,10 @@ class DuelButtonsPanel(QWidget):
         self._on_toggled(False)
         for editor in self.editors:
             editor.looked_at.connect(self.pad.set_lit)
+
+    def set_cronos(self, on):
+        for editor in self.editors:
+            editor.set_cronos(on)
 
     def _on_loaded(self):
         """An entry was loaded: the box is ticked when one of its inputs holds two buttons."""
