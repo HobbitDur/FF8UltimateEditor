@@ -20,7 +20,7 @@ DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second colu
                "and L2 + R2 (running away).\n"
                "The status menu shows both buttons. In battle the vanilla Duel window only shows one of them, and both "
                "have to be pressed in the very same input poll (15 a second). Cronos's DuelDoubleButton DLL shows both "
-               "in battle, and the second one may come 0.2 s after the first, still held.\n"
+               "in battle, and the second one may come 0.1 s after the first, still held.\n"
                "Avoid giving another move a single button that is the first half of a double one: it would win at once.\n"
                "The order of the two buttons does not matter: the game shows them in its own order.")
 
