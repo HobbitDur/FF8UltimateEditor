@@ -1002,7 +1002,14 @@ class _Interpreter:
                 return value
             return self._assume(parameter, "animation-state control flags", value)
         if parameter == 0x09:
-            return self.anim_frame
+            # FF8_EN.exe (0x504526) counts the frames READ, not the one shown: the sequence runs
+            # after the read, so on the tick that shows frame k it gets k + 1, up to the total
+            # on the last frame. Reading the shown index made every "until the frame counter
+            # reaches the total" loop run one tick late: the move to or from the target that
+            # vanilla makes on the cut tick (Chimera's anim 9 -> 10) came one tick after it.
+            if self.anim_id is None:
+                return self.anim_frame
+            return min(self.anim_frame + 1, max(self.anim_total, 1))
         if parameter == 0x0A:
             return self.anim_total
         if parameter == 0x0B:

@@ -28,12 +28,23 @@ corrected by hand, 2026-12-17). So every sequence also runs with the flag never 
 that wraps there is a loop. When the spell happens to be ready at the first poll, the pose plays once
 and only loses that in-between: its last tick stays in the pose, as in the 15 fps game.
 
+The other way round, an animation started by A0 is not always a loop: an attack's lunge or return
+(Blitz's 23, Jelleye's 13, Mesmerize's 19, 20 and 21...) is A0 plus a movement loop that runs
+until the frame counter (`C3 09`) reaches the total (`C3 0A`), so the move and the animation end
+on the same tick and the sequence goes on (A2, the next animation). The pose is drawn once, and
+blending its last frame back to its first drew the model jumping back for one tick (13 monsters of
+Cronos corrected by hand, 2026-12-18). The runs say it: an animation that every run ends or cuts
+after one play, never wrapping to its frame 0 (and that no run failed on), is in
+`played_once_set`, and the conversion holds its last pose. So is one the runs cut before its last
+frame (Jelleye's 13, cut by the next animation one tick before its end in the interpreter, drawn to
+the end in the game films): its last frame then shows at most once, and never before frame 0 (dat30.convert_monster_to_real30).
+
 The root (skeleton position) of an animation is reset at every animation start: it is not
 where the model stands, the entity's own position is added to it, and the root counts in the
 skeleton's units: the engine draws it at raw * model scale / 256 (header +0x02, 175 for Squall).
 When the sequence moves the entity AT the cut (Squall's attack: the run, anim 32, carries him
-2078 raw = 1421 forward; anim 34 starts at root -286 = 196 and the sequence puts the entity 1756
-forward on the same tick: 1952), the next animation's first root is measured from a new place.
+2078 raw = 1421 forward; anim 34 starts at root -286 = 196 and the sequence puts the entity 1692
+forward on the same tick: 1888), the next animation's first root is measured from a new place.
 Blending the root toward it draws the model half-way back for one tick (the "teleport" as Squall
 reaches the target). Such cuts are listed in `moved_dict` with how far the sequence moved the
 entity there (entity-local, E5 0D/0E/0F units): the in-between adds that move, converted to the
@@ -47,6 +58,7 @@ from .sequencecommand import iter_command
 _END = "end"      # something the file cannot tell: a sequence ending, a cut mid-way, a hang
 _WRAP = "wrap"    # back to its own first frame: a loop
 _HOLD = "hold"    # the same last pose drawn again
+_UNKNOWN = "unknown"  # the sequence could not be run: nothing is known of its animations
 
 # The battle reads that pick branches in attack sequences: the blow landed or not, a monster
 # or a character runs it, the random draw.
@@ -76,9 +88,12 @@ class AnimationChain(dict):
     move the entity (see the module docstring). A plain dict, for every caller that only needs
     the followers."""
 
-    def __init__(self, *args, moved_dict=None, **kwargs):
+    def __init__(self, *args, moved_dict=None, played_once_set=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.moved_dict = dict(moved_dict or {})
+        # the animations every run of the sequences cuts or holds after one play, never wrapping
+        # back to their frame 0: an A0 one is a loop only on paper (see the module docstring)
+        self.played_once_set = set(played_once_set or ())
 
     @property
     def moved_set(self) -> set:
@@ -204,6 +219,7 @@ def get_animation_chain_dict(vm, seq_animation_data, animation_list, group_by_po
     background = background_sequence_id_set(vm, sequence_by_id)
     outcome_dict = {}
     moved_dict = {}
+    seen_set = set()  # the animations a successful run drew, whether it reached their last frame or not
     for seq_id, data in sequence_by_id.items():
         if not data or seq_id in background:
             continue
@@ -216,9 +232,10 @@ def get_animation_chain_dict(vm, seq_animation_data, animation_list, group_by_po
             if result is None or result.stop_reason in (STOP_ERROR, STOP_HANG):
                 # What this sequence does is unknown: none of its animations gets a follower
                 for anim_id in _played_animation_set(vm, data):
-                    outcome_dict.setdefault(anim_id, set()).add(_END)
+                    outcome_dict.setdefault(anim_id, set()).add(_UNKNOWN)
                 break
             _record(result.frame_list, outcome_dict, moved_dict)
+            seen_set.update(frame.anim_id for frame in result.frame_list if frame.anim_id is not None)
         _record_waiting_loops(vm, sequence_by_id, seq_id, animation_frame_count, outcome_dict)
     chain_dict = AnimationChain()
     for anim_id, outcome_set in outcome_dict.items():
@@ -227,7 +244,54 @@ def get_animation_chain_dict(vm, seq_animation_data, animation_list, group_by_po
         if len(outcome_set) == 1 or (group_by_pose and len({first_pose(outcome) for outcome in outcome_set}) == 1):
             chain_dict[anim_id] = min(outcome_set)
     chain_dict.moved_dict = {anim_id: move for anim_id, move in moved_dict.items() if anim_id in chain_dict}
+    chain_dict.played_once_set = {anim_id for anim_id in seen_set
+                                  if not outcome_dict.get(anim_id, set()) & {_WRAP, _UNKNOWN}}
     return chain_dict
+
+
+def converted_cut_move_dict(vm, seq_animation_data, frame_count_list, chain_dict) -> dict:
+    """{animation id: move} for the cuts of chain_dict, measured on the CONVERTED sequences
+    (frame_count_list: the 2n frame counts): P(t - 1) + P(t + 1) - 2 P(t), t the tick of the
+    in-between after the animation's last original frame, P where the sequence puts the entity
+    (E5 0D/0E/0F). chain_frame_dict adds half of it to the blended root, so the model is drawn
+    half-way between where it is on the ticks around: a move made on the cut tick (Squall's leap,
+    E5 0F) counts whole, a run through the cut (constant steps) counts 0, and a move the converted
+    sequence spreads over the next A0 animation's ticks (Chimera 9 -> 10: 0, -1000, -2000 instead
+    of vanilla's 0, -2000, because a movement written as current / total frames now spans the 2
+    frames of anim 10) counts as what it is, not as vanilla's whole move (which drew the model
+    past the next frame and back). None when the runs disagree or a 9E move is part of it."""
+    sequence_by_id = sequence_dict_from_section(seq_animation_data)
+    if not sequence_by_id or not chain_dict:
+        return {}
+    background = background_sequence_id_set(vm, sequence_by_id)
+    move_dict = {}
+    for seq_id, data in sequence_by_id.items():
+        if not data or seq_id in background:
+            continue
+        for options in _CONTEXT_LIST:
+            try:
+                result = bake_sequence(vm, sequence_by_id, seq_id, frame_count_list,
+                                       BattleContext(**options), max_frame=2 * _MAX_FRAME, follow_chain=True)
+            except Exception:
+                break
+            if result is None or result.stop_reason in (STOP_ERROR, STOP_HANG):
+                break
+            frame_list = result.frame_list
+            for index in range(1, len(frame_list) - 1):
+                frame, following = frame_list[index], frame_list[index + 1]
+                anim_id = frame.anim_id
+                if (anim_id not in chain_dict or frame.anim_total < 2 or frame.anim_frame != frame.anim_total - 1
+                        or following.anim_id != chain_dict[anim_id] or following.anim_frame != 0):
+                    continue
+                before = frame_list[index - 1]
+                if not (tuple(before.move_position) == tuple(frame.move_position) == tuple(following.move_position)):
+                    move = None
+                else:
+                    move = tuple(a + c - 2 * b for a, b, c in zip(before.position, frame.position, following.position))
+                if anim_id in move_dict and move_dict[anim_id] != move:
+                    move = None
+                move_dict[anim_id] = move
+    return move_dict
 
 
 def analyse_animation_chain(game_data, monster) -> dict:

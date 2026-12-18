@@ -47,7 +47,7 @@ stay vanilla-shaped). looks_already_converted() is a cheap heuristic for a WARNI
 import copy
 
 from . import interpolation
-from .animloopdetector import is_looping, ANIM_UNUSED
+from .animloopdetector import is_looping, ANIM_ONE_SHOT, ANIM_UNUSED
 from .animsplitter import (MAX_ANIMATION_FRAME, can_split_animation, get_nb_part_needed,
                            split_and_convert_animation)
 from .seqrewrite30 import rewrite_seq_animation_data
@@ -176,9 +176,9 @@ def chain_frame_dict(animation_list, chain_dict, model_scale: int = 0) -> dict:
     skeleton header +0x02): the in-between then draws the model half-way through the jump, as
     the bones are half-way through the turn. When the move or the scale is unknown, or the jump
     is a teleport (over TELEPORT_MIN_JUMP units and TELEPORT_RATIO times the animation's own last
-    root step: c0m106 stands still then lands 2853 units away), the root of the animation's own
-    last frame is kept: no step back, no ghost half-way, the jump all on the next tick as at
-    15 fps."""
+    root step: c0m106 stands still then lands 2800 units away), the animation's own last pose is
+    held (a teleport), or its root kept (move or scale unknown): no step back, no ghost half-way,
+    the jump all on the next tick as at 15 fps."""
     moved_dict = getattr(chain_dict, 'moved_dict', {})
     frame_dict = {}
     for anim_id, next_id in (chain_dict or {}).items():
@@ -196,7 +196,10 @@ def chain_frame_dict(animation_list, chain_dict, model_scale: int = 0) -> dict:
                     jump = max((abs(t - l) for t, l in zip(target, last)), default=0)
                     step = max((abs(l - b) for l, b in zip(last, previous)), default=0)
                     if jump > TELEPORT_RATIO * step and jump * model_scale / 256 > TELEPORT_MIN_JUMP:
-                        target = list(last)
+                        # the whole last pose, bones too: blended half-way toward a pose drawn far
+                        # away, they made the model twitch in place (Chimera 9 -> 10, GIM47N 8 -> 9)
+                        frame_dict[anim_id] = copy.deepcopy(own[-1])
+                        continue
                 for axis, position in enumerate(frame.position):
                     position.set_pos_raw(max(-32768, min(32767, target[axis])))
             frame_dict[anim_id] = frame
@@ -288,6 +291,10 @@ def convert_monster_to_real30(game_data, monster, kind_dict: dict, allow_split: 
     """
     report = {'nb_converted': 0, 'split_list': [], 'skipped_list': [], 'sequence_report': None,
               'nb_extra': 0, 'camera_report': None}
+    # an A0 animation every run plays once (animchain.played_once_set) holds its last pose
+    played_once_set = getattr(chain_dict, 'played_once_set', set())
+    kind_dict = {anim_id: (ANIM_ONE_SHOT if anim_id in played_once_set and is_looping(kind) else kind)
+                 for anim_id, kind in (kind_dict or {}).items()}
     if driver_frame_count is None:
         driver_frame_count = [len(animation.frames) for animation in monster.animation_data.animations]
     camera_problem = plan_camera(monster)
@@ -309,6 +316,17 @@ def convert_monster_to_real30(game_data, monster, kind_dict: dict, allow_split: 
 
     # 2. the animations (a split inserts the part ids into the rewritten sequences)
     bones = monster.bone_data.bones if has_animation else []
+    if has_animation and chain_dict and sequence_list:
+        # a model with its own sequences: the moves at the cuts as the CONVERTED sequences make them
+        # (animchain.converted_cut_move_dict). A character body is driven by its weapon's sequences and
+        # keeps the vanilla measure, which body and weapons share.
+        from .animchain import AnimationChain, converted_cut_move_dict
+        converted_move = converted_cut_move_dict(game_data, monster.seq_animation_data,
+                                                 [2 * len(animation.frames) for animation in monster.animation_data.animations],
+                                                 chain_dict)
+        chain_dict = AnimationChain(chain_dict, played_once_set=getattr(chain_dict, 'played_once_set', set()),
+                                    moved_dict={anim_id: move for anim_id, move in converted_move.items()
+                                                if move is None or any(move)})
     chain_frames = (chain_frame_dict(monster.animation_data.animations, chain_dict, monster.bone_data.unknown00)
                     if has_animation else {})
     for anim_id, smooth_loop, needs_split in plan_list:

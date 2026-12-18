@@ -264,7 +264,7 @@ class TestChainedCut:
 
     def test_a_cut_that_moves_the_entity_is_recorded_with_its_move(self, manager, vm):
         """Squall's attack: the run (anim 32) carries him 2078 forward in its root, then anim 34
-        starts at root -286 while the sequence puts the entity 1756 forward on that same tick
+        starts at root -286 while the sequence puts the entity 1692 forward on that same tick
         (E5 0F). The cut moves the entity: a root blended toward 34's first frame drew him 896
         back for one tick as he reached the target. The slash 36 -> 37 runs through a movement
         loop (one more step of it, not a jump) and Ward's landing does not move him."""
@@ -276,7 +276,8 @@ class TestChainedCut:
         chain = analyse_animation_chain(manager.game_data, body)
         assert chain[32] == 34 and chain[36] == 37
         assert 32 in chain.moved_set and 36 not in chain.moved_set
-        assert chain.moved_dict[32] == (0, 0, -1756)
+        # 1692, not 1756: the run counts its frames read (C3 09 = shown + 1), so its last tick is one step further
+        assert chain.moved_dict[32] == (0, 0, -1692)
         weapon = _load(manager, BATTLE_PATH / "d0w000.dat")
         weapon.origin_path = str(BATTLE_PATH / "d0w000.dat")
         assert analyse_animation_chain(manager.game_data, weapon).moved_set == chain.moved_set
@@ -288,7 +289,7 @@ class TestChainedCut:
         # the move, in the skeleton's units (scale 175): 34's first root seen from the run's place
         frame = dat30.chain_frame_dict(body.animation_data.animations, chain, body.bone_data.unknown00)[32]
         assert body.bone_data.unknown00 == 175
-        assert frame.position[2].get_pos_raw() == -286 + round(-1756 * 256 / 175)
+        assert frame.position[2].get_pos_raw() == -286 + round(-1692 * 256 / 175)
         # scale unknown: the run's own last root is kept, never a step back
         frame = dat30.chain_frame_dict(body.animation_data.animations, chain)[32]
         assert frame.position[2].get_pos_raw() == -2078
@@ -319,29 +320,31 @@ class TestChainedCut:
         arrival = next(i for i, frame in enumerate(result.frame_list) if frame.anim_id == 34
                        and result.frame_list[i - 1].anim_id == 32)
         run_end, between, landed = forward[arrival - 2:arrival + 1]
-        assert round(run_end) == -1421 and round(landed) == -1952
-        assert abs(between - (run_end + landed) / 2) < 1
+        assert round(run_end) == -1421 and round(landed) == -1920
+        # within 16 units (3% of the jump): the vanilla run measures the cut move one 30 fps step shorter
+        # than the converted run lands it, since the frame counter reads the frames read (C3 09)
+        assert abs(between - (run_end + landed) / 2) < 0.04 * abs(landed - run_end)
         assert root(vanilla[34].frames[0])[2] == -286
 
     def test_a_teleport_cut_snaps_instead_of_a_ghost_half_way(self, manager):
-        """c0m106 anim 28 -> 29: the sequence moves the entity 2853 units on the cut tick after a
+        """c0m106 anim 26 -> 27: the sequence moves the entity 2800 forward on the cut tick after a
         last root step of 8 (a teleport, far more than TELEPORT_RATIO times the step): the
-        in-between keeps 28's own last root, the jump all on the next tick as at 15 fps, instead
+        in-between keeps 26's own last root, the jump all on the next tick as at 15 fps, instead
         of drawing the monster half-way where it never is. Squall's leap (2.8x) still blends."""
         from FF8GameData.dat.animchain import analyse_animation_chain
         monster = _load(manager, BATTLE_PATH / "c0m106.dat")
         monster.origin_path = str(BATTLE_PATH / "c0m106.dat")
         chain = analyse_animation_chain(manager.game_data, monster)
-        assert chain[28] == 29 and chain.moved_dict.get(28) is not None
+        assert chain[26] == 27 and chain.moved_dict.get(26) is not None
         animations = monster.animation_data.animations
-        frame = dat30.chain_frame_dict(animations, chain, monster.bone_data.unknown00)[28]
+        frame = dat30.chain_frame_dict(animations, chain, monster.bone_data.unknown00)[26]
         root = lambda f: [p.get_pos_raw() for p in f.position]
-        assert root(frame) == root(animations[28].frames[-1])
+        assert root(frame) == root(animations[26].frames[-1])
         body = _load(manager, BATTLE_PATH / "d0c000.dat")
         body.origin_path = str(BATTLE_PATH / "d0c000.dat")
         squall = dat30.chain_frame_dict(body.animation_data.animations,
                                         analyse_animation_chain(manager.game_data, body), 175)[32]
-        assert squall.position[2].get_pos_raw() == -286 + round(-1756 * 256 / 175)
+        assert squall.position[2].get_pos_raw() == -286 + round(-1692 * 256 / 175)
 
 
 class TestCharacterFamily:
