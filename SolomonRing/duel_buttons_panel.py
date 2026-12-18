@@ -20,7 +20,8 @@ DOUBLE_HELP = ("Tick it to ask for two buttons pressed together: the second colu
                "have to be pressed in the very same input poll (15 a second). Cronos's DuelDoubleButton DLL shows both "
                "in battle, and the second one may come up to 3 pad reads (0.05 s) after the first, still held.\n"
                "Avoid giving another move a single button that is the first half of a double one: it would win at once.\n"
-               "The order of the two buttons does not matter: the game shows them in its own order.")
+               "The order of the two buttons does not matter: kernel.bin keeps none, and the game shows the lower one "
+               "first (L2 R2 L1 R1 Triangle Circle Cross Square Up Right Down Left), as this editor does on loading.")
 
 
 def buttons_of(value: int) -> list:
@@ -39,7 +40,7 @@ class DuelButtonEditor(QWidget):
 
     changed = pyqtSignal()
     loaded = pyqtSignal()
-    looked_at = pyqtSignal(int)          # the button of the list under the mouse or browsed in it (0: none)
+    looked_at = pyqtSignal(int)          # the buttons of the line under the mouse or browsed in it (0: none)
 
     def __init__(self, entries, parent):
         super().__init__(parent)
@@ -63,11 +64,21 @@ class DuelButtonEditor(QWidget):
             combo.activated.connect(lambda _index: self.changed.emit())
             combo.currentIndexChanged.connect(lambda _index: self.changed.emit())
 
+    def _line(self, first=None, second=None):
+        """The buttons of this line, with `first` or `second` in place of the list's own (an item browsed)."""
+        first = self.first.currentData() if first is None else first
+        second = self.second.currentData() if second is None else second
+        buttons = 0 if first in (None, NONE) else first
+        if self._double and self.second.isEnabled() and second not in (None, NONE):
+            buttons |= second
+        return buttons
+
     def _browsed(self, index):
         """An item highlighted in an open list (setting a value highlights one too: that is not looking at it)."""
         combo = self.sender()
         if combo.view().isVisible():
-            self.looked_at.emit(combo.itemData(index) or 0)
+            item = combo.itemData(index)
+            self.looked_at.emit(self._line(first=item) if combo is self.first else self._line(second=item))
 
     def _set_icons(self):
         """The game's sprites were opened or closed: every item takes its new icon."""
@@ -76,17 +87,17 @@ class DuelButtonEditor(QWidget):
                 combo.setItemIcon(index, button_icon(combo.itemData(index)))
 
     def eventFilter(self, watched, event):
-        """The mouse over a list, or a list's popup closing: the controller lights that list's button."""
+        """The mouse over a list, or a list's popup closing: the controller lights the buttons of its line."""
         kind = event.type()
         combos = (self.first, self.second)
         if kind == QEvent.Type.Enter and watched in combos:
-            self.looked_at.emit(watched.currentData() or 0)
+            self.looked_at.emit(self._line())
         elif kind == QEvent.Type.Leave and watched in combos and not watched.view().isVisible():
             self.looked_at.emit(0)
         elif kind == QEvent.Type.Hide:
             for combo in combos:
                 if watched is combo.view():
-                    self.looked_at.emit((combo.currentData() or 0) if combo.underMouse() else 0)
+                    self.looked_at.emit(self._line() if combo.underMouse() else 0)
         return False
 
     def concrete_widgets(self):
@@ -160,9 +171,9 @@ class DuelButtonsPanel(QWidget):
         policy.setRetainSizeWhenHidden(True)
         self.note.setSizePolicy(policy)
         grid.addWidget(self.note, len(button_fields) + 1, 0, 1, 5)
-        # The controller beside the lists: the button of the list under the mouse.
+        # The controller beside the lists: the buttons of the line under the mouse.
         self.pad = PsxPadView(self)
-        self.pad.setToolTip("Put the mouse over a button list (or browse an open one): its button lights up here.")
+        self.pad.setToolTip("Put the mouse over a button list (or browse an open one): the buttons of its line light up here.")
         grid.addWidget(self.pad, 0, 3, len(button_fields) + 1, 1, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for row, field in enumerate(other_fields, start=len(button_fields) + 2):
             label, widget = tab._labeled_widget(field)

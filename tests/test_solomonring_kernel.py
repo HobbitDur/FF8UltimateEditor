@@ -1806,12 +1806,12 @@ def test_duel_double_button(qapp, tmp_path):
     assert _duel_words(kernel, 0) == [0x0824, 0x40, 0xFFFF, 0xFFFF, 0xFFFF]
     # The lists name the PlayStation button, with its icon.
     assert first.first.currentText() == 'Circle' and not first.first.itemIcon(first.first.currentIndex()).isNull()
-    # The controller lights the button of the list under the mouse, or of the item browsed in an open list.
+    # The controller lights the buttons of the line under the mouse, or with the item browsed in an open list.
     from PyQt6.QtCore import QEvent
     from PyQt6.QtWidgets import QApplication
     assert panel.pad._lit == 0
     QApplication.sendEvent(first.second, QEvent(QEvent.Type.Enter))
-    assert panel.pad._lit == l1
+    assert panel.pad._lit == circle | l1                        # both buttons of the line
     QApplication.sendEvent(first.second, QEvent(QEvent.Type.Leave))
     assert panel.pad._lit == 0
     second.first.showPopup()
