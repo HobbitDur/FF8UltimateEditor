@@ -113,9 +113,7 @@ class SolomonRingWidget(QWidget):
                                           load_callback=self.load_file, save_callback=self._save_kernel)
         # icon.sp1 (read with the icon.TEX beside it), read-only (Minimog edits it): the game's own pad icons
         # in the Duel's button lists and controller. Without it they are drawn by hand.
-        self.icon_binding = FileBinding("icon.sp1", file_registry, read_only=True)
-        self.icon_binding.file_opened.connect(self._load_icons)
-        self.icon_binding.file_closed.connect(lambda _path=None: GAME_ICONS.clear())
+        self.icon_binding = GAME_ICONS.binding(file_registry, "SolomonRing")
 
         # --- Unlock switch ----------------------------------------------------
         # Fields the unmodified game never reads (padding, dead bytes, flags with no consumer,
@@ -215,13 +213,6 @@ class SolomonRingWidget(QWidget):
         previews."""
         preview = self.command_animation_panel
         return [self.kernel_binding, self.icon_binding] + (preview.file_bindings() if preview else [])
-
-    def _load_icons(self, sp1_path):
-        try:
-            GAME_ICONS.load(sp1_path)
-        except (OSError, ValueError, IndexError) as error:
-            GAME_ICONS.clear()
-            print(f"[SolomonRing] could not read the pad icons of {sp1_path}: {error}")
 
     def _build_group(self, entries):
         if len(entries) == 1:

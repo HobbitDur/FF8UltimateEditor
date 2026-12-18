@@ -453,6 +453,21 @@ class TestPages:
         widget.field_variables_page.cronos_check.setChecked(False)
         assert page.duel_group.isHidden()
 
+    @pytest.mark.ff8data("extracted_files/menu/icon.sp1")
+    def test_duel_buttons_game_icons(self, widget):
+        """icon.sp1, a complementary file of Hyne too, puts the game's own sprites in the Duel buttons."""
+        from SmallWidget.psxpad import GAME_ICONS
+        assert widget.icon_binding in widget.file_bindings() and widget.icon_binding.read_only
+        assert "icon.sp1" in [name for name, _open in widget.complementary_entries()]
+        page = widget.battle_page
+        drawn = page.duel_combos[5][1].pixmap().toImage()
+        try:
+            widget.icon_binding.open_path(str(REPO / "extracted_files" / "menu" / "icon.sp1"))
+            assert GAME_ICONS.images
+            assert page.duel_combos[5][1].pixmap().toImage() != drawn      # Circle's row now shows the sprite
+        finally:
+            GAME_ICONS.clear()
+
     def test_scan_list_names_the_monsters(self, widget):
         scan = widget.battle_page.scan_group.list_widget
         assert scan.item(0).text() == "Squall"

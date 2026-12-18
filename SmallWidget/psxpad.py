@@ -68,6 +68,23 @@ class GameIcons(QObject):
         self.images = {}
         self.changed.emit()
 
+    def binding(self, file_registry, tool_name):
+        """A read-only icon.sp1 complementary file for a tool (Minimog edits it) that loads these sprites, with the
+        icon.TEX beside it. A file that cannot be read leaves the drawn icons."""
+        from Common.filebinding import FileBinding
+
+        def load(sp1_path):
+            try:
+                self.load(sp1_path)
+            except (OSError, ValueError, IndexError) as error:
+                self.clear()
+                print(f"[{tool_name}] could not read the pad icons of {sp1_path}: {error}")
+
+        binding = FileBinding("icon.sp1", file_registry, read_only=True)
+        binding.file_opened.connect(load)
+        binding.file_closed.connect(lambda _path=None: self.clear())
+        return binding
+
     def draw(self, p: QPainter, button: int, rect: QRectF, max_scale: int = 2) -> bool:
         """The game's sprite centred in rect, at the largest whole scale that fits (pixel art), at most max_scale.
         False: no sprite."""

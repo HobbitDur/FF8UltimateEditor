@@ -35,6 +35,7 @@ from FF8GameData.itemids import FIRST_ADDED_ITEM
 from FF8GameData.kernelgfabilities import ABILITY_LIST_COUNT, gf_ability_slots
 from FF8GameData.kernellevels import load_kernel
 from SolomonRing.kernellookups import LookupRegistry
+from SmallWidget.psxpad import GAME_ICONS
 from Quezacotl.quezacotlmanager import (
     CHARACTER_NAMES, COMMAND_ABILITY_GROUPS, EQUIPPED_ABILITY_GROUPS, CharacterEntry,
     VANILLA_ABILITY_COUNT,
@@ -220,6 +221,9 @@ class HyneWidget(QWidget):
         self.world_terrain = None
         self.wmx_binding = FileBinding("wmx.obj", file_registry, load_callback=self._load_wmx_file, read_only=True)
         self.wmx_binding.file_closed.connect(self._clear_wmx_file)
+        # icon.sp1 (with the icon.TEX beside it): the game's own pad icons in the Cronos Duel buttons. Without it
+        # they are drawn by hand.
+        self.icon_binding = GAME_ICONS.binding(file_registry, "Hyne")
         # The names of a mod's monsters: c0m###.dat has no fixed name, so several are opened at once
         self.monster_files = BattleSideFiles(self, file_registry, MONSTER_FILES_KEY, self, patterns=("c0m*.dat",))
 
@@ -294,15 +298,16 @@ class HyneWidget(QWidget):
         self._on_kernel_names_changed()  # no kernel.bin yet: ids only, greyed out
         self.ff8_binding.load_opened_file()  # pick up a .ff8 another instance already opened
         self.kernel_names.binding.load_opened_file()  # ...or a kernel.bin
-        for binding in (self.draw_binding, self.shop_binding, self.scene_binding, self.wmx_binding):
+        for binding in (self.draw_binding, self.shop_binding, self.scene_binding, self.wmx_binding,
+                        self.icon_binding):
             binding.load_opened_file()
 
     def file_bindings(self):
         """The files the shared header toolbar drives for this tool: the .ff8 save; kernel.bin as a
         complementary file naming the abilities, weapons and magic; and what a mod changes in the
-        lists of the savemap tabs."""
+        lists of the savemap tabs; icon.sp1 for the pad icons of the Duel buttons."""
         return [self.ff8_binding, self.kernel_names.binding, self.draw_binding, self.shop_binding, self.scene_binding,
-                self.wmx_binding]
+                self.wmx_binding, self.icon_binding]
 
     def complementary_entries(self):
         """The header's Import complementary menu: the files with a name, then the monsters, which have none."""
