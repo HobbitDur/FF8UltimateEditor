@@ -228,6 +228,22 @@ def test_cronos_attack_type_30_is_magic_with_the_missing_hp_power(cronos_attack_
         formula_specs.PARAM_VALUES.update(saved)
 
 
+def test_cronos_attack_type_37_is_the_physical_attack_for_now(cronos_attack_types):
+    """AttackTypes.dll's Physical Item (37) runs the Physical Attack's rolls and, until it gets its own, its damage:
+    every formula keyed on the attack type shows type 1's, with a Cronos note; vanilla 37 is out of range."""
+    for key, fields in (("monster_damage", {"attack_power": 40}), ("monster_hit", {"hit_rate": 200}),
+                        ("weapon_hit", {"hit_rate": 200}), ("magic_damage", {"spell_power": 40}),
+                        ("status_accuracy", {})):
+        item = formula_specs.compute(key, 40, _Entry(attack_type=37, hit_count=1, **fields))
+        physical = formula_specs.compute(key, 40, _Entry(attack_type=1, hit_count=1, **fields))
+        assert {k: v for k, v in item.items() if k != "note"} == {k: v for k, v in physical.items() if k != "note"}, key
+        assert item["note"].startswith("Cronos attack type 37, Physical Item") and item["note"].endswith(
+            physical["note"] or ""), key
+    formula_specs.CRONOS_ATTACK_TYPES = False
+    vanilla = formula_specs.compute("status_accuracy", 40, _Entry(attack_type=37))
+    assert "out of range" in vanilla["symbolic"]
+
+
 @pytest.mark.skipif(not formula_latex.AVAILABLE, reason="matplotlib not installed")
 def test_cronos_attack_type_30_renders_as_math(qapp, cronos_attack_types):
     for key in ("magic_damage", "monster_damage"):

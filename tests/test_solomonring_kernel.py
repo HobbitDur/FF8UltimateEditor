@@ -1499,13 +1499,31 @@ def test_the_cronos_box_names_cronos_attack_type_30(game_data):
     registry.set_cronos_effects(True)
     cronos = {e["value"]: e["name"] for e in registry.resolve("attack_type")["entries"]}
     assert cronos[30] == "Magic Attack, power + missing HP bonus (Cronos)"
-    assert {k: v for k, v in cronos.items() if k != 30} == {k: v for k, v in names.items() if k != 30}
+    assert {k: v for k, v in cronos.items() if k not in (30, 37)} == {k: v for k, v in names.items() if k != 30}
     registry.set_cronos_effects(False)
     assert {e["value"]: e["name"] for e in registry.resolve("attack_type")["entries"]} == names
     assert describe_attack_behaviour(30, 1).headline == "No damage routine"
     cronos_magic = describe_attack_behaviour(30, 1, cronos=True)
     assert cronos_magic.headline.startswith("Magic damage (MAG / SPR), power + up to 18")
     assert (cronos_magic.protect, cronos_magic.shell) == ("no effect", "halves damage")
+
+
+def test_the_cronos_box_adds_cronos_attack_type_37(game_data):
+    """Attack type 37 (past the game's last one, 36) is Cronos's AttackTypes.dll Physical Item: in the attack type
+    list only while the Cronos box is ticked, after the game's types, described as physical (Protect halves)."""
+    registry = LookupRegistry(game_data, GAME_DATA_FOLDER)
+    vanilla = [(e["value"], e["name"]) for e in registry.resolve("attack_type")["entries"]]
+    assert 37 not in dict(vanilla) and max(dict(vanilla)) == 36
+    registry.set_cronos_effects(True)
+    cronos = [(e["value"], e["name"]) for e in registry.resolve("attack_type")["entries"]]
+    assert cronos[-1] == (37, "Physical Item (Cronos)")
+    assert [value for value, _ in cronos] == [value for value, _ in vanilla] + [37]
+    registry.set_cronos_effects(False)
+    assert [(e["value"], e["name"]) for e in registry.resolve("attack_type")["entries"]] == vanilla
+    assert describe_attack_behaviour(37, 2).headline == "Unknown damage / effect routine"
+    physical_item = describe_attack_behaviour(37, 2, cronos=True)
+    assert physical_item.headline.startswith("Physical Item damage (Cronos")
+    assert (physical_item.protect, physical_item.shell) == ("halves damage", "no effect")
 
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")

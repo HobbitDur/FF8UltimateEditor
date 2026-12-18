@@ -1395,6 +1395,11 @@ class _EntryWith:
             return self._values[name]
         return self._entry.get(name, default) if self._entry is not None else default
 
+    def has_field(self, name):
+        if name in self._values:
+            return True
+        return self._entry is not None and hasattr(self._entry, "has_field") and self._entry.has_field(name)
+
 
 def _with_missing_hp_power(formula, power_field):
     """``formula`` (magic_damage / monster_damage), with Cronos's attack type 30 shown as the Magic Attack
@@ -1424,6 +1429,29 @@ def _with_missing_hp_power(formula, power_field):
         if out.get("latex_sub"):
             out["latex_sub"] = rf"P={power}+{bonus}={power + bonus}\quad " + out["latex_sub"]
         out["plot"] = {"param": "target_hp_percent", "x_label": "Target HP %", "y_label": "Damage"}
+        return out
+    return compute_one
+
+
+# --- Cronos's attack type 37 (AttackTypes.dll: Physical Item) -------------------------------------
+# Vanilla 37 is past the dispatcher's last case (36): no effect. AttackTypes.dll gives it the Physical Attack's
+# immunity test, hit and crit rolls, then its own damage - for now the Physical Attack's (Damage_ComputePhysicalCore
+# mode 0, STR / VIT, then the physical modifiers and the STR / VIT status roll).
+PHYSICAL_ITEM_TYPE = 37
+PHYSICAL_ITEM_NOTE = ("Cronos attack type 37, Physical Item (AttackTypes.dll; vanilla: past the last attack type, "
+                      "no effect): the Physical Attack's immunity test, hit and crit rolls, and for now its damage "
+                      "formula (the Physical Item's own formula is still to come). ")
+
+
+def _with_physical_item(formula):
+    """``formula``, with Cronos's attack type 37 shown as the Physical Attack (type 1) while the Cronos box is
+    ticked."""
+    def compute_one(value, P, entry):
+        att = entry.get("attack_type") if entry else None
+        if not (CRONOS_ATTACK_TYPES and att == PHYSICAL_ITEM_TYPE):
+            return formula(value, P, entry)
+        out = formula(value, P, _EntryWith(entry, {"attack_type": 1}))
+        out["note"] = PHYSICAL_ITEM_NOTE + (out.get("note") or "")
         return out
     return compute_one
 
@@ -1554,16 +1582,18 @@ FORMULAS = {
     "gf_hp": ("GF HP curve", _gf_hp),
     "gf_next_exp": ("GF next-level EXP", _gf_next_exp),
     "gf_damage": ("GF damage", _gf_damage),
-    "magic_damage": ("Magic damage / healing", _with_missing_hp_power(_magic_damage, "spell_power")),
+    "magic_damage": ("Magic damage / healing",
+                     _with_physical_item(_with_missing_hp_power(_magic_damage, "spell_power"))),
     "crisis": ("Crisis level contribution", _crisis),
     "char_exp": ("Character EXP curve", _char_exp),
     "physical_damage": ("Physical damage", _physical_damage),
     "weapon_crit": ("Critical-hit chance", _crit_chance),
     "monster_crit": ("Critical-hit chance (monster attacker)", _crit_chance_monster),
-    "weapon_hit": ("Hit rate (character weapon)", _weapon_hit),
-    "monster_hit": ("Hit rate (monster attacker)", _monster_hit),
-    "monster_damage": ("Enemy attack damage", _with_missing_hp_power(_monster_damage, "attack_power")),
-    "status_accuracy": ("Status inflict chance", _status_accuracy),
+    "weapon_hit": ("Hit rate (character weapon)", _with_physical_item(_weapon_hit)),
+    "monster_hit": ("Hit rate (monster attacker)", _with_physical_item(_monster_hit)),
+    "monster_damage": ("Enemy attack damage",
+                       _with_physical_item(_with_missing_hp_power(_monster_damage, "attack_power"))),
+    "status_accuracy": ("Status inflict chance", _with_physical_item(_status_accuracy)),
     "blue_magic_power": ("Blue Magic damage / healing", _blue_magic_power),
 }
 for _st in _CHAR_STAT_LABELS:

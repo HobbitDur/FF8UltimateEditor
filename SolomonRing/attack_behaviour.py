@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
     QFormLayout, QGridLayout, QGroupBox, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from SolomonRing.kernellookups import MISSING_HP_POWER_TYPE
+from SolomonRing.kernellookups import MISSING_HP_POWER_TYPE, PHYSICAL_ITEM_TYPE
 
 
 # Attack-type values, not reaction-category values. Percentage and special damage
@@ -56,6 +56,11 @@ _OTHER_EFFECTS = {
 _CRONOS_MAGIC = {
     MISSING_HP_POWER_TYPE: "Magic damage (MAG / SPR), power + up to 18 against a wounded target (Cronos)",
 }
+# 37: AttackTypes.dll's Physical Item - the Physical Attack's immunity test, hit and crit rolls, then the physical
+# modifiers (Protect...), so it keeps type 1's protection rules; its damage is the Physical Attack's for now.
+_CRONOS_PHYSICAL = {
+    PHYSICAL_ITEM_TYPE: "Physical Item damage (Cronos; for now the Physical Attack's STR / VIT)",
+}
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,8 @@ def describe_attack_behaviour(attack_type, category, cronos=False):
     if cronos and attack_type in _CRONOS_MAGIC:
         shell = "halves damage" if category == 1 else "no effect"
         return AttackBehaviour(_CRONOS_MAGIC[attack_type], "no effect", shell)
+    if cronos and attack_type in _CRONOS_PHYSICAL:
+        return AttackBehaviour(_CRONOS_PHYSICAL[attack_type], "halves damage", "no effect")
     if attack_type in _PHYSICAL:
         return AttackBehaviour(_PHYSICAL[attack_type], "halves damage", "no effect")
     if attack_type in _MAGIC_GF:

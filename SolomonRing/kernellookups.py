@@ -9,8 +9,11 @@ FREE_EFFECTS = (224, 225, *range(346, 401))
 CRONOS_EFFECTS_FILE = "attack_animation_cronos.json"
 # Attack types the Cronos mod gives a routine of its own (vanilla: no case in Damage_DispatchByAttackType, no effect),
 # named this way in the attack type lists while the Cronos box is ticked. 0x1E: Cronos's MissingHpPower.dll.
+# Past the game's last type (36): Cronos's AttackTypes.dll; these are added to the lists, only with the Cronos box.
 MISSING_HP_POWER_TYPE = 30
-CRONOS_ATTACK_TYPES = {MISSING_HP_POWER_TYPE: "Magic Attack, power + missing HP bonus (Cronos)"}
+PHYSICAL_ITEM_TYPE = 37
+CRONOS_ATTACK_TYPES = {MISSING_HP_POWER_TYPE: "Magic Attack, power + missing HP bonus (Cronos)",
+                       PHYSICAL_ITEM_TYPE: "Physical Item (Cronos)"}
 
 
 class LookupRegistry:
@@ -69,9 +72,12 @@ class LookupRegistry:
         if name in self._cache:
             return self._cache[name]
         if name == "attack_type" and self.cronos_effects:
-            self._cache[name] = {"type": "enum", "entries": [
-                {**entry, "name": CRONOS_ATTACK_TYPES.get(entry["value"], entry["name"])}
-                for entry in self._lookups[name]["entries"]]}
+            entries = [{**entry, "name": CRONOS_ATTACK_TYPES.get(entry["value"], entry["name"])}
+                       for entry in self._lookups[name]["entries"]]
+            known = {entry["value"] for entry in entries}
+            entries += [{"value": value, "name": label} for value, label in sorted(CRONOS_ATTACK_TYPES.items())
+                        if value not in known]
+            self._cache[name] = {"type": "enum", "entries": entries}
             return self._cache[name]
         if name in self._lookups:
             lookup = self._lookups[name]
