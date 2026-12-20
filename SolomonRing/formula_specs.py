@@ -123,10 +123,10 @@ PARAM_DEFS = {
     # A switch, not a number: the popup shows it as a checkbox in its battle setup, never as
     # a spinbox (no formula lists it in its "params").
     "cronos_formula": ("Cronos damage formula", 0, 0, 1,
-                       "Cronos's DamageFormulaUpdate hext: magic uses (320 - SPR) x 2 x MAG instead "
+                       "Cronos's DamageFormulaUpdate hext: magic uses (285 - SPR) x 2 x MAG instead "
                        "of (265 - SPR) x (Power + MAG) and is no longer halved for a monster caster; "
-                       "the gunblade uses 320 - VIT instead of 265 - VIT. Other physical attacks and "
-                       "GF damage are unchanged."),
+                       "every physical attack (Attack, gunblade, monster) uses 285 - VIT instead of "
+                       "265 - VIT. GF damage is unchanged."),
 }
 
 # Live, user-editable values (start at defaults). Edited in the formula popups.
@@ -156,12 +156,17 @@ def _idiv(a, b):
 
 
 # --- Cronos's DamageFormulaUpdate hext -------------------------------------
-# Four patches, checked against the exe (Cronos CronosFiles/DifficultyBalance/
-# DamageFormulaUpdate): in Damage_ComputeMagicAndGF's Magic case the defence constant 265
-# (0x491C90) becomes 320, "add eax, ebp" (MAG + Power, 0x491C95) becomes "add eax, eax"
-# (MAG + MAG), and "cmp ebx, 3" before the monster-caster halving (0x491CC6) becomes
-# "cmp ebx, 15", which no slot reaches. In Damage_ComputeGunblade the 265 (0x48F58F) becomes
-# 320. GF damage and every other physical attack keep 265.
+# Checked against the exe (Cronos CronosFiles/DifficultyBalance/DamageFormulaUpdate): every
+# "mov edx, 109h" (265) it patches gets 11Dh = 285 (the hext's old comment said 320; the bytes
+# were always 285). In Damage_ComputeMagicAndGF's Magic case the defence constant (0x491C90)
+# becomes 285, "add eax, ebp" (MAG + Power, 0x491C95) becomes "add eax, eax" (MAG + MAG), and
+# "cmp ebx, 3" before the monster-caster halving (0x491CC6) becomes "cmp ebx, 15", which no slot
+# reaches. The three physical copies, Damage_ComputeGunblade (0x48F58F),
+# Damage_ComputePhysicalCore (0x492CC8) and Damage_ComputePhysicalWithHitCritRoll (0x49300B),
+# all become 285 - VIT. GF damage keeps 265.
+CRONOS_DEFENCE = 285
+
+
 def _cronos(P):
     return bool(P.get("cronos_formula"))
 
@@ -170,12 +175,12 @@ def _magic_core(P, power, mag):
     """(defence constant, magic term, then that term as text / substituted text / LaTeX /
     substituted LaTeX) for an offensive spell, vanilla or Cronos."""
     if _cronos(P):
-        return 320, 2 * mag, "(2×MAG)", f"(2×{mag})", r"(2\,MAG)", rf"(2\cdot{mag})"
+        return CRONOS_DEFENCE, 2 * mag, "(2×MAG)", f"(2×{mag})", r"(2\,MAG)", rf"(2\cdot{mag})"
     return 265, power + mag, "(P+MAG)", f"({power}+{mag})", r"(P+MAG)", rf"({power}+{mag})"
 
 
 def _cronos_magic_note(P):
-    return ("Cronos damage formula: 320 instead of 265, 2×MAG instead of Power+MAG (the power "
+    return ("Cronos damage formula: 285 instead of 265, 2×MAG instead of Power+MAG (the power "
             "still multiplies the result), no halving for a monster caster. ") if _cronos(P) else ""
 
 
@@ -599,22 +604,24 @@ def _monster_damage(value, P, entry):
     if att in (1, 36):
         s = P["monster_str"]
         vit = 0 if att == 36 else P["target_vit"]
-        mid = _idiv(p * _idiv((265 - vit) * (s + _idiv(s * s, 16)), 256), 16)
+        k = CRONOS_DEFENCE if _cronos(P) else 265
+        mid = _idiv(p * _idiv((k - vit) * (s + _idiv(s * s, 16)), 256), 16)
         avg, lo, hi = (_idiv(r * mid, 256) for r in (256, 240, 272))
         return out(
             ("monster_str",) + (() if att == 36 else ("target_vit",)),
-            "dmg = P × (265−VIT) × (STR + STR²/16) / 256 / 16 × rand[240..272]/256   (×2 on crit)"
+            f"dmg = P × ({k}−VIT) × (STR + STR²/16) / 256 / 16 × rand[240..272]/256   (×2 on crit)"
             + ("   [VIT forced 0]" if att == 36 else ""),
-            f"{p} × (265−{vit}) × ({s} + {s}²/16)/256 / 16 × ~1",
+            f"{p} × ({k}−{vit}) × ({s} + {s}²/16)/256 / 16 × ~1",
             f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
-            f"Attack type '{name}'. Damage_ComputePhysicalCore @0x492c40 with the MONSTER's STR "
+            (f"Cronos damage formula: {CRONOS_DEFENCE} instead of 265. " if _cronos(P) else "")
+            + f"Attack type '{name}'. Damage_ComputePhysicalCore @0x492c40 with the MONSTER's STR "
             "(its .dat STR curve × the AI stat multiplier) - no weapon STR bonus. VIT is the "
             "target character's (0 under Vit0/Meltdown). Crit ×2, Back Attack ×2, Protect ÷2, "
             "Zombie target ÷2 (Damage_ApplyPhysicalModifiers @0x48f600); Defend / Invincible / "
             "Petrify nullify it. Hit roll: see the Hit rate f(x). Elemental not shown.",
-            r"dmg = \left\lfloor\frac{P\,(265{-}VIT)\,(STR + \lfloor STR^2/16\rfloor)}{256\cdot 16}"
+            rf"dmg = \left\lfloor\frac{{P\,({k}{{-}}VIT)\,(STR + \lfloor STR^2/16\rfloor)}}{{256\cdot 16}}"
             r"\right\rfloor\cdot\frac{rand}{256}",
-            rf"\frac{{{p}\,(265{{-}}{vit})\,({s}+\lfloor {s}^2/16\rfloor)}}{{4096}}\approx {avg}")
+            rf"\frac{{{p}\,({k}{{-}}{vit})\,({s}+\lfloor {s}^2/16\rfloor)}}{{4096}}\approx {avg}")
 
     # --- offensive magic: same core as a spell, then halved for a monster caster ---
     if att in (0, 2, 22, 26):
@@ -855,10 +862,9 @@ def _physical_damage(value, P, entry):
     base_str = P["attacker_str"]
     eff_str = min(255, base_str + sbonus)
     vit = P["target_vit"]
-    # Cronos patches only Damage_ComputeGunblade's constant: a gunblade (Squall, Seifer) uses
-    # 320 - VIT there, every other weapon keeps 265.
+    # Cronos patches the constant of every physical copy (gunblade included): 285 - VIT.
     gunblade = bool(entry) and entry.get("attack_type") == ATTACK_TYPE_GUNBLADE
-    k = 320 if (_cronos(P) and gunblade) else 265
+    k = CRONOS_DEFENCE if _cronos(P) else 265
     inner = _idiv((k - vit) * (eff_str + _idiv(eff_str * eff_str, 16)), 256)
     mid = _idiv(p * inner, 16)
 
@@ -874,10 +880,9 @@ def _physical_damage(value, P, entry):
                     "   (×2 on crit)",
         "substituted": f"{strp};   {p} × ({k}−{vit}) × ({eff_str} + {eff_str}²/16)/256 / 16 × ~1",
         "result": f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
-        "note": ("Cronos damage formula: a gunblade uses 320 instead of 265 (Damage_ComputeGunblade); "
-                 "a trigger hit is ×1.5. " if k == 320 else
-                 "Cronos damage formula: only gunblades change (320 instead of 265); this weapon "
-                 "keeps the vanilla formula. " if _cronos(P) else "")
+        "note": (f"Cronos damage formula: {CRONOS_DEFENCE} instead of 265 for every physical attack. "
+                 if _cronos(P) else "")
+                + ("A gunblade (Damage_ComputeGunblade): a trigger hit is ×1.5. " if gunblade else "")
                 + "Physical damage core (ComputeWithDamageSTRFormula @0x492c40). The STR bonus IS "
                 "accounted for — this weapon's STR bonus is added into the STR stat (GetCharacterStat "
                 "@0x496440, STR only) and that boosted STR₊ is what feeds this formula. So set "

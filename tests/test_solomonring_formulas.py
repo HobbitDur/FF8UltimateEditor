@@ -115,15 +115,16 @@ def _average(out):
     return int(out["result"].split("≈ ")[1].split()[0])
 
 
-def test_cronos_magic_uses_320_and_twice_the_mag(cronos):
-    """DamageFormulaUpdate: 265 -> 320 and Power+MAG -> MAG+MAG, the power still multiplying."""
+def test_cronos_magic_uses_285_and_twice_the_mag(cronos):
+    """DamageFormulaUpdate: 265 -> 285 (mov edx, 11Dh) and Power+MAG -> MAG+MAG, the power still
+    multiplying."""
     params = {"caster_mag": 100, "target_spr": 50, "elem_defense": 100}
     saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
     formula_specs.PARAM_VALUES.update(params)
     try:
         spell = _Entry(attack_type=2, spell_power=20, hit_count=1)
-        # t1 = (320-50) * 200 / 4 = 13500, t2 = 20 * 13500 / 256 = 1054
-        assert _average(formula_specs.compute("magic_damage", 20, spell)) == 1054
+        # t1 = (285-50) * 200 / 4 = 11750, t2 = 20 * 11750 / 256 = 917
+        assert _average(formula_specs.compute("magic_damage", 20, spell)) == 917
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         # t1 = (265-50) * 120 / 4 = 6450, t2 = 20 * 6450 / 256 = 503
         assert _average(formula_specs.compute("magic_damage", 20, spell)) == 503
@@ -137,22 +138,26 @@ def test_cronos_does_not_halve_a_monster_caster(cronos):
     saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
     formula_specs.PARAM_VALUES.update(params)
     try:
-        assert _average(formula_specs.compute("monster_damage", 20, attack)) == 1054
+        assert _average(formula_specs.compute("monster_damage", 20, attack)) == 917
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         assert _average(formula_specs.compute("monster_damage", 20, attack)) == 251   # 503 / 2
     finally:
         formula_specs.PARAM_VALUES.update(saved)
 
 
-def test_cronos_changes_only_the_gunblade(cronos):
+def test_cronos_physical_uses_285_for_every_weapon(cronos):
+    """DamageFormulaUpdate patches the 265 of all three physical copies (gunblade, PhysicalCore,
+    PhysicalWithHitCritRoll) to 285."""
     params = {"attacker_str": 100, "target_vit": 50}
     saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
     formula_specs.PARAM_VALUES.update(params)
     try:
         gunblade = _Entry(attack_type=formula_specs.ATTACK_TYPE_GUNBLADE, attack_power=20, str_bonus=0)
         other = _Entry(attack_type=1, attack_power=20, str_bonus=0)
-        # (320-50) * (100 + 625) / 256 = 764, * 20 / 16 = 955
-        assert _average(formula_specs.compute("physical_damage", 20, gunblade)) == 955
+        # (285-50) * (100 + 625) / 256 = 665, * 20 / 16 = 831
+        assert _average(formula_specs.compute("physical_damage", 20, gunblade)) == 831
+        assert _average(formula_specs.compute("physical_damage", 20, other)) == 831
+        formula_specs.PARAM_VALUES["cronos_formula"] = 0
         # (265-50) * 725 / 256 = 608, * 20 / 16 = 760
         assert _average(formula_specs.compute("physical_damage", 20, other)) == 760
     finally:
@@ -365,3 +370,22 @@ def test_blue_magic_rows_use_their_spells_attack_type(blue_magic_spells):
     assert laser["value"] == spell["value"] and laser["title"] == "Blue Magic damage / healing"
     gatling = formula_specs.compute("blue_magic_power", 100, _BlueMagicRow(8 * 4 + 2, attack_power=100))
     assert "attacker_str" in gatling["params"]                 # physical, Quistis's STR
+
+
+def test_blue_magic_offers_the_battle_setup_and_the_cronos_formula(blue_magic_spells):
+    """A player's report: Aqua Breath CL3 (power 54), MAG 18 on SPR 108 weak 150 %, ~540 in Cronos;
+    the popup had no Cronos switch and showed vanilla's 837-949."""
+    assert "blue_magic_power" in battle_setup.CHARACTER_ATTACKS
+    params = {"caster_mag": 18, "target_spr": 108, "elem_defense": 150}
+    saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
+    formula_specs.PARAM_VALUES.update(params)
+    row = _BlueMagicRow(0 * 4 + 2, attack_power=54)
+    try:
+        assert formula_specs.compute("blue_magic_power", 54, row)["value"] == 894         # vanilla
+        formula_specs.PARAM_VALUES["cronos_formula"] = 1
+        out = formula_specs.compute("blue_magic_power", 54, row)
+        # t1 = (285-108) * 36 / 4 = 1593, t2 = 54 * 1593 / 256 = 336, x150/100 = 504 (472-535)
+        assert out["value"] == 504 and "472–535" in out["result"]
+    finally:
+        formula_specs.PARAM_VALUES["cronos_formula"] = 0
+        formula_specs.PARAM_VALUES.update(saved)

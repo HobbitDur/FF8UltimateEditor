@@ -1088,6 +1088,32 @@ def test_the_battle_setup_feeds_a_spell_formula(qapp, tmp_path):
 
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_blue_magic_popup_has_the_battle_setup_and_the_cronos_formula(qapp, tmp_path):
+    """A Blue Magic row's f(x) shows the battle setup (Cronos switch, Quistis's stats): without it the
+    popup could only show vanilla's formula, 894 instead of Cronos's ~504 for a player's Aqua Breath."""
+    from SolomonRing import formula_specs
+    from SolomonRing.formula_popup import FormulaPopup
+    work = tmp_path / "kernel.bin"
+    work.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(work))
+    params = widget._section_tabs[21]
+    params.list_widget.setCurrentRow(5 * 4 + 2)            # Aqua Breath, crisis level 3
+    field = next(f for f in params.fields if f.get("formula") == "blue_magic_power")
+    popup = FormulaPopup(widget, params)
+    try:
+        popup.show_for(field)
+        assert not popup._setup_group.isHidden()
+        popup._cronos_check.setChecked(True)
+        out = formula_specs.compute("blue_magic_power", popup._current_value(), popup._current_entry())
+        assert "(2×MAG)" in out["symbolic"] and "285" in out["symbolic"]
+        assert popup._result.text() == out["result"]
+    finally:
+        popup.close()
+        formula_specs.PARAM_VALUES["cronos_formula"] = 0
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
 def test_new_treatment_command_round_trip(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: pytest.fail(args[2]))
     work = tmp_path / "kernel.bin"
