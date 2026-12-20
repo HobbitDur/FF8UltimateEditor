@@ -3,6 +3,8 @@ Ifrit Stat tab's scale.
 
 matplotlib's mathtext is a LaTeX subset: \\tfrac, \\iff, \\bmod, \\ge are not in it, and a formula
 using one silently falls back to plain text. Rendering all of them catches that."""
+import re
+
 import pytest
 from PyQt6.QtWidgets import QApplication
 
@@ -160,6 +162,43 @@ def test_cronos_physical_uses_285_for_every_weapon(cronos):
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         # (265-50) * 725 / 256 = 608, * 20 / 16 = 760
         assert _average(formula_specs.compute("physical_damage", 20, other)) == 760
+    finally:
+        formula_specs.PARAM_VALUES.update(saved)
+
+
+def test_cronos_damage_roll_is_246_to_266(cronos):
+    """DamageFormulaUpdate: every STR / MAG / GF / healing roll is (rand & 0xFF) % 21 + 246 instead of
+    % 33 + 240; the average stays rand 256."""
+    params = {"attacker_str": 100, "target_vit": 50, "caster_mag": 100, "target_spr": 50,
+              "elem_defense": 100, "monster_str": 100, "monster_mag": 100}
+    saved = {k: formula_specs.PARAM_VALUES[k] for k in params}
+    formula_specs.PARAM_VALUES.update(params)
+    cases = [("physical_damage", _Entry(attack_type=1, attack_power=20, str_bonus=0)),
+             ("magic_damage", _Entry(attack_type=2, spell_power=20, hit_count=1)),
+             ("magic_damage", _Entry(attack_type=3, spell_power=20, hit_count=1)),   # healing
+             ("monster_damage", _Entry(attack_type=1, attack_power=20)),
+             ("monster_damage", _Entry(attack_type=2, attack_power=20)),
+             ("gf_damage", _Entry(gf_power=20, level_mod=10, power_mod=0))]
+    def spread(out):
+        avg, lo, hi = re.search(r"≈ (\d+) .*random(?: spread)? (\d+)–(\d+)", out["result"]).groups()
+        return int(avg), int(lo), int(hi)
+
+    try:
+        for key, entry in cases:
+            cronos_out = formula_specs.compute(key, 20, entry)
+            assert "rand[246..266]" in cronos_out["symbolic"], (key, cronos_out["symbolic"])
+            formula_specs.PARAM_VALUES["cronos_formula"] = 0
+            vanilla_out = formula_specs.compute(key, 20, entry)
+            formula_specs.PARAM_VALUES["cronos_formula"] = 1
+            assert "rand[240..272]" in vanilla_out["symbolic"], (key, vanilla_out["symbolic"])
+            avg, lo, hi = spread(cronos_out)
+            vavg, vlo, vhi = spread(vanilla_out)
+            # the spread against the formula's own average (Cronos also changes physical and magic cores)
+            assert avg * 246 // 256 - 1 <= lo <= avg <= hi <= avg * 266 // 256 + 1, (key, lo, avg, hi)
+            assert vavg * 240 // 256 - 1 <= vlo <= vavg <= vhi <= vavg * 272 // 256 + 1, (key, vlo, vavg, vhi)
+            if key == "gf_damage" or entry["attack_type"] == 3:
+                # GF damage and healing change only their roll: same average, narrower spread
+                assert avg == vavg and vlo < lo <= hi < vhi, (key, (lo, avg, hi), (vlo, vavg, vhi))
     finally:
         formula_specs.PARAM_VALUES.update(saved)
 
@@ -384,8 +423,9 @@ def test_blue_magic_offers_the_battle_setup_and_the_cronos_formula(blue_magic_sp
         assert formula_specs.compute("blue_magic_power", 54, row)["value"] == 894         # vanilla
         formula_specs.PARAM_VALUES["cronos_formula"] = 1
         out = formula_specs.compute("blue_magic_power", 54, row)
-        # t1 = (285-108) * 36 / 4 = 1593, t2 = 54 * 1593 / 256 = 336, x150/100 = 504 (472-535)
-        assert out["value"] == 504 and "472–535" in out["result"]
+        # t1 = (285-108) * 36 / 4 = 1593, t2 = 54 * 1593 / 256 = 336, x150/100 = 504
+        # (Cronos roll 246..266: 246*336/256 = 322 x1.5 = 483, 266*336/256 = 349 x1.5 = 523)
+        assert out["value"] == 504 and "483–523" in out["result"]
     finally:
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         formula_specs.PARAM_VALUES.update(saved)

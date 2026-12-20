@@ -126,7 +126,8 @@ PARAM_DEFS = {
                        "Cronos's DamageFormulaUpdate hext: magic uses (285 - SPR) x 2 x MAG instead "
                        "of (265 - SPR) x (Power + MAG) and is no longer halved for a monster caster; "
                        "every physical attack (Attack, gunblade, monster) uses 285 - VIT instead of "
-                       "265 - VIT. GF damage is unchanged."),
+                       "265 - VIT. Every STR, MAG, GF and healing formula rolls rand 246..266 / 256 "
+                       "instead of 240..272 / 256. GF damage is otherwise unchanged."),
 }
 
 # Live, user-editable values (start at defaults). Edited in the formula popups.
@@ -165,10 +166,26 @@ def _idiv(a, b):
 # Damage_ComputePhysicalCore (0x492CC8) and Damage_ComputePhysicalWithHitCritRoll (0x49300B),
 # all become 285 - VIT. GF damage keeps 265.
 CRONOS_DEFENCE = 285
+# The random roll of every STR / MAG / GF / healing formula (Gunblade, PhysicalCore,
+# PhysicalWithHitCritRoll, MagicAndGF's Magic and GF cases, CurativeMagic): vanilla
+# (GetRandomInt() & 0xFF) % 33 + 240, Cronos % 21 + 246; damage x rand / 256, same average 256.
+VANILLA_ROLL = (240, 272)
+CRONOS_ROLL = (246, 266)
 
 
 def _cronos(P):
     return bool(P.get("cronos_formula"))
+
+
+def _roll_range(P):
+    """(lowest, highest) value of the damage roll (x / 256), vanilla or Cronos."""
+    return CRONOS_ROLL if _cronos(P) else VANILLA_ROLL
+
+
+def _rand_txt(P):
+    """The roll's range as the formulas print it, e.g. '240..272'."""
+    lo, hi = _roll_range(P)
+    return f"{lo}..{hi}"
 
 
 def _magic_core(P, power, mag):
@@ -418,11 +435,11 @@ def _gf_damage(value, P, entry):
     def roll(r):
         return _idiv(r * c, 256)
 
-    avg, lo, hi = roll(256), roll(240), roll(272)
+    avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
     return {
         "params": ("gf_level", "target_spr", "gf_boost", "gf_summon_mag"),
         "symbolic": "dmg = P × (265−SPR) × (levelMod×GFLvl/10 + P + powerMod)/8 /256 × Boost/100 × "
-                    "(SumMag+100)/100 × rand[240..272]/256",
+                    f"(SumMag+100)/100 × rand[{_rand_txt(P)}]/256",
         "substituted": f"P={p}, levelMod={lmod}, powerMod={pmod}, GFLvl={lvl}, SPR={spr}, "
                        f"Boost={boost}, SumMag={smag}",
         "result": f"≈ {avg} damage  (random {lo}–{hi})",
@@ -465,9 +482,9 @@ def _magic_damage(value, P, entry):
         def roll(r):
             return _idiv(_idiv(r * t2, 256) * elem, 100) * hit
 
-        avg, lo, hi = roll(256), roll(240), roll(272)
+        avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return _msg(
-            f"t1=({k}−SPR)×{base_sym}/4   t2=P×t1/256   dmg=(rand[240..272]/256)×t2×element%/100"
+            f"t1=({k}−SPR)×{base_sym}/4   t2=P×t1/256   dmg=(rand[{_rand_txt(P)}]/256)×t2×element%/100"
             + (" [SPR forced 0]" if ignore else ""),
             f"t1=({k}−{spr_eff})×{base_sub}/4={t1}   t2={p}×{t1}/256={t2}   "
             f"×{elem}/100{hits_txt}",
@@ -482,7 +499,7 @@ def _magic_damage(value, P, entry):
             ("caster_mag", "target_spr", "elem_defense"),
             latex=(rf"dmg=\left\lfloor\frac{{rand}}{{256}}\cdot\frac{{P\,({k}-SPR){base_tex}}}{{4\cdot256}}"
                    r"\right\rfloor\cdot\frac{element\%}{100}"),
-            latex_sub=(rf"\frac{{240..272}}{{256}}\cdot"
+            latex_sub=(rf"\frac{{{_rand_txt(P)}}}{{256}}\cdot"
                        rf"\frac{{{p}\,({k}-{spr_eff}){base_tex_sub}}}{{1024}}\cdot"
                        rf"\frac{{{elem}}}{{100}}" + (rf"\cdot{hit}" if hit > 1 else "")),
             value=avg)
@@ -494,15 +511,15 @@ def _magic_damage(value, P, entry):
         def roll(r):
             return _idiv(p * r * half, 256) * hit
 
-        avg, lo, hi = roll(256), roll(240), roll(272)
+        avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return _msg(
-            "heal = P × (rand[240..272]/256) × ((P+MAG)/2)",
+            f"heal = P × (rand[{_rand_txt(P)}]/256) × ((P+MAG)/2)",
             f"(P+MAG)/2=({p}+{P['caster_mag']})/2={half}   heal={p}×(≈1)×{half}{hits_txt}",
             f"≈ {avg} HP healed   (random spread {lo}–{hi})",
             "Real formula (computeCurativeMagic). Shell halves healing in-game; Zombie targets take "
             "it as damage.", ("caster_mag",),
             latex=r"heal=P\cdot\frac{rand}{256}\cdot\frac{P+MAG}{2}",
-            latex_sub=(rf"{p}\cdot\frac{{240..272}}{{256}}\cdot\frac{{{p}+{P['caster_mag']}}}{{2}}"
+            latex_sub=(rf"{p}\cdot\frac{{{_rand_txt(P)}}}{{256}}\cdot\frac{{{p}+{P['caster_mag']}}}{{2}}"
                        + (rf"\cdot{hit}" if hit > 1 else "")))
 
     # --- % current-HP damage (Demi family) ---
@@ -606,10 +623,10 @@ def _monster_damage(value, P, entry):
         vit = 0 if att == 36 else P["target_vit"]
         k = CRONOS_DEFENCE if _cronos(P) else 265
         mid = _idiv(p * _idiv((k - vit) * (s + _idiv(s * s, 16)), 256), 16)
-        avg, lo, hi = (_idiv(r * mid, 256) for r in (256, 240, 272))
+        avg, lo, hi = (_idiv(r * mid, 256) for r in (256, *_roll_range(P)))
         return out(
             ("monster_str",) + (() if att == 36 else ("target_vit",)),
-            f"dmg = P × ({k}−VIT) × (STR + STR²/16) / 256 / 16 × rand[240..272]/256   (×2 on crit)"
+            f"dmg = P × ({k}−VIT) × (STR + STR²/16) / 256 / 16 × rand[{_rand_txt(P)}]/256   (×2 on crit)"
             + ("   [VIT forced 0]" if att == 36 else ""),
             f"{p} × ({k}−{vit}) × ({s} + {s}²/16)/256 / 16 × ~1",
             f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
@@ -634,11 +651,11 @@ def _monster_damage(value, P, entry):
         def roll(r):
             return _idiv(_idiv(_idiv(r * t2, 256), halve) * elem, 100)
 
-        avg, lo, hi = roll(256), roll(240), roll(272)
+        avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         halving_sym = "" if halve == 1 else " ÷ 2 (monster)"
         return out(
             ("monster_mag",) + (() if att == 22 else ("target_spr",)) + ("elem_defense",),
-            f"dmg = P × ({k}−SPR) × {base_sym}/4 / 256 × rand[240..272]/256{halving_sym} "
+            f"dmg = P × ({k}−SPR) × {base_sym}/4 / 256 × rand[{_rand_txt(P)}]/256{halving_sym} "
             "× element%/100" + ("   [SPR forced 0]" if att == 22 else ""),
             f"{p} × ({k}−{spr}) × {base_sub}/4 / 256 → {t2};" + ("  ÷2;" if halve == 2 else "")
             + f"  ×{elem}/100",
@@ -871,12 +888,12 @@ def _physical_damage(value, P, entry):
     def roll(r):
         return _idiv(r * mid, 256)
 
-    avg, lo, hi = roll(256), roll(240), roll(272)
+    avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
     strp = f"STR₊ = {base_str} + {sbonus} = {eff_str}" if sbonus else f"STR₊ = {eff_str}"
     return {
         "params": ("attacker_str", "target_vit"),
         "symbolic": "STR₊ = STR + weaponStrBonus;  "
-                    f"dmg = power × ({k}−VIT) × (STR₊ + STR₊²/16) / 256 / 16 × rand[240..272]/256"
+                    f"dmg = power × ({k}−VIT) × (STR₊ + STR₊²/16) / 256 / 16 × rand[{_rand_txt(P)}]/256"
                     "   (×2 on crit)",
         "substituted": f"{strp};   {p} × ({k}−{vit}) × ({eff_str} + {eff_str}²/16)/256 / 16 × ~1",
         "result": f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
