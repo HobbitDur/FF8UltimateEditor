@@ -337,6 +337,63 @@ class TestMetadata:
         assert "1717870448000" in new_xml
         assert pathlib.Path(str(metadata_path) + ".bak").exists()
 
+    def test_update_metadata_for_save_accepts_self_closing_timestamp(self, tmp_path):
+        # The game writes a slot it never stamped as <timestamp /> (half the entries of a real
+        # Steam metadata.xml). Saving slot2_save14 with such an entry raised "Could not find
+        # metadata.xml entry for num=14 slot=2" (tester report from Hyne's Characters tab).
+        user_dir = tmp_path / "user_12345678"
+        user_dir.mkdir()
+        metadata_path = user_dir / "metadata.xml"
+        metadata_path.write_text(
+            '<?xml version="1.0"?>\n'
+            '<gamestatus>\n'
+            '\t<savefile num="14" type="ff8" slot="1">\n'
+            '\t\t<timestamp />\n'
+            '\t\t<signature>479c2736a262e6ac053d692465165273</signature>\n'
+            '\t</savefile>\n'
+            '\t<savefile slot="2" num="14" type="ff8">\n'
+            '\t\t<timestamp />\n'
+            '\t\t<signature />\n'
+            '\t</savefile>\n'
+            '\t<savefile type="choco">\n'
+            '\t\t<timestamp />\n'
+            '\t\t<signature />\n'
+            '\t</savefile>\n'
+            '</gamestatus>\n',
+            encoding="utf-8",
+        )
+        file_bytes = b"\x05\x00\x00\x00\xFF\xAA\xBB\xCC\xDD"
+
+        update_metadata_for_save(str(user_dir / "slot2_save14.ff8"), file_bytes)
+
+        new_xml = metadata_path.read_text(encoding="utf-8")
+        expected_sig = metadata_signature(file_bytes, "12345678")
+        slot2_entry = new_xml.split('<savefile slot="2" num="14" type="ff8">')[1].split("</savefile>")[0]
+        assert f"<signature>{expected_sig}</signature>" in slot2_entry
+        assert "<timestamp />" not in slot2_entry
+        # slot 1's num=14 and the choco entry stay exactly as they were
+        assert new_xml.count("<timestamp />") == 2
+        assert "479c2736a262e6ac053d692465165273" in new_xml
+
+    def test_save_file_writes_nothing_when_metadata_entry_is_missing(self, manager, save_path, tmp_path):
+        # The .ff8 used to be written before the metadata check failed, leaving it out of sync
+        # with metadata.xml: the exact state that check exists to prevent.
+        user_dir = tmp_path / "user_87654321"
+        user_dir.mkdir()
+        real_save_path = user_dir / "slot2_save14.ff8"
+        original = save_path.read_bytes()
+        real_save_path.write_bytes(original)
+        metadata_xml = '<?xml version="1.0"?>\n<gamestatus>\n</gamestatus>\n'
+        (user_dir / "metadata.xml").write_text(metadata_xml, encoding="utf-8")
+
+        manager.load_file(str(real_save_path))
+        manager.item_entries[0].item_id = 1
+        with pytest.raises(ValueError, match="num=14 slot=2"):
+            manager.save_file(str(real_save_path), backup=False)
+
+        assert real_save_path.read_bytes() == original
+        assert (user_dir / "metadata.xml").read_text(encoding="utf-8") == metadata_xml
+
     def test_update_metadata_for_save_is_noop_without_metadata_xml(self, tmp_path):
         # No metadata.xml alongside the save -> must not raise, must not create one either
         # (matches Hyne's own behavior: a missing metadata.xml is a soft-fail, not a hard error).

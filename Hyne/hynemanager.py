@@ -359,40 +359,68 @@ def update_metadata_for_save(save_file_path: str, file_bytes: bytes):
     itself is perfectly well-formed (LZSS-valid, CRC-correct, under the 8192-byte block limit).
     Discovered the hard way after two internally-verified saves were silently reverted. See the
     [[ff8-save-file-format]] memory entry for the full story."""
+    update = prepare_metadata_update(save_file_path, file_bytes)
+    if update is not None:
+        write_metadata_update(*update)
+
+
+_SAVEFILE_RE = re.compile(r"<savefile\b([^>]*?)>(.*?)</savefile>", re.DOTALL)
+_ATTR_RE = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
+
+
+def _replace_metadata_field(body: str, tag: str, value: str):
+    """Sets <tag>value</tag> in a <savefile> body. The game writes a slot it never stamped as
+    a self-closing <timestamp /> (seen on half the entries of a real metadata.xml), so the
+    empty forms <tag/>, <tag /> and <tag></tag> are accepted as well as a filled one."""
+    field_re = re.compile(r"<" + tag + r"\s*/>|<" + tag + r"\s*>.*?</" + tag + r"\s*>", re.DOTALL)
+    return field_re.subn(lambda m: f"<{tag}>{value}</{tag}>", body, count=1)
+
+
+def prepare_metadata_update(save_file_path: str, file_bytes: bytes):
+    """Computes metadata.xml's new text for this save without writing anything, so a save
+    whose entry cannot be updated is refused BEFORE its .ff8 is written (writing the .ff8
+    first and failing here left the file and metadata.xml out of sync, the very state this
+    check exists to prevent). Returns (metadata_path, new_xml_text), or None when the save is
+    not a slotN_saveNN.ff8 inside a user_<id> folder with a metadata.xml."""
     save_dir = os.path.dirname(os.path.abspath(save_file_path))
     metadata_path = os.path.join(save_dir, "metadata.xml")
     match = _SLOT_NUM_RE.search(os.path.basename(save_file_path))
     if not match or not os.path.exists(metadata_path):
-        return  # not a recognized slotN_saveNN.ff8 path, or no metadata.xml alongside it
+        return None  # not a recognized slotN_saveNN.ff8 path, or no metadata.xml alongside it
 
-    slot, num = match.group(1), match.group(2)
+    slot, num = match.group(1), str(int(match.group(2)))
     user_dir_name = os.path.basename(save_dir)
     if not user_dir_name.startswith("user_"):
-        return
+        return None
     user_id = user_dir_name[len("user_"):]
 
     with open(metadata_path, "r", encoding="utf-8") as f:
         xml_text = f.read()
 
     signature = metadata_signature(file_bytes, user_id)
-    timestamp = int(time.time() * 1000)
+    timestamp = str(int(time.time() * 1000))
 
-    block_re = re.compile(
-        r'(<savefile\s+num="' + re.escape(str(int(num))) + r'"\s+type="ff8"\s+slot="' +
-        re.escape(slot) + r'"\s*>\s*<timestamp>)(.*?)(</timestamp>\s*<signature>)(.*?)(</signature>\s*</savefile>)',
-        re.DOTALL,
-    )
-    new_xml_text, count = block_re.subn(
-        lambda m: m.group(1) + str(timestamp) + m.group(3) + signature + m.group(5),
-        xml_text,
-        count=1,
-    )
-    if count != 1:
-        raise ValueError(
-            f"Could not find metadata.xml entry for num={int(num)} slot={slot} to update - "
-            "refusing to write a save whose metadata.xml wouldn't be kept in sync (this is what "
-            "caused the game to silently revert/flag prior edits as \"unused block\").")
+    for entry in _SAVEFILE_RE.finditer(xml_text):
+        attrs = dict(_ATTR_RE.findall(entry.group(1)))
+        if attrs.get("type") != "ff8" or attrs.get("slot") != slot:
+            continue
+        if not attrs.get("num", "").isdigit() or str(int(attrs["num"])) != num:
+            continue
+        body, ts_count = _replace_metadata_field(entry.group(2), "timestamp", timestamp)
+        body, sig_count = _replace_metadata_field(body, "signature", signature)
+        if ts_count != 1 or sig_count != 1:
+            break  # entry found but malformed: refuse below rather than guess
+        start, end = entry.span(2)
+        return metadata_path, xml_text[:start] + body + xml_text[end:]
 
+    raise ValueError(
+        f"Could not find metadata.xml entry for num={num} slot={slot} to update - "
+        "refusing to write a save whose metadata.xml wouldn't be kept in sync (this is what "
+        "caused the game to silently revert/flag prior edits as \"unused block\"). "
+        "Nothing was written.")
+
+
+def write_metadata_update(metadata_path: str, new_xml_text: str):
     shutil.copy2(metadata_path, metadata_path + ".bak")
     with open(metadata_path, "w", encoding="utf-8") as f:
         f.write(new_xml_text)
@@ -947,7 +975,10 @@ class HyneManager:
                              "buffer being saved - refusing to write a corrupt file.")
 
         file_bytes = struct.pack("<I", len(compressed)) + compressed
+        # Build the metadata.xml update first: if this save's entry can't be updated, refuse
+        # before the .ff8 is touched, so the file and its signature never fall out of sync.
+        metadata_update = prepare_metadata_update(file_path, file_bytes)
         with open(file_path, "wb") as out_file:
             out_file.write(file_bytes)
-
-        update_metadata_for_save(file_path, file_bytes)
+        if metadata_update is not None:
+            write_metadata_update(*metadata_update)
