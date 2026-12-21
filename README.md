@@ -242,6 +242,22 @@ read-only (`c0m###.dat`, characters `d?c###.dat` with their weapons `d?w###.dat`
 several at once) or Open folder on the `battle` folder; the party picks a character and a weapon per
 place of the 3-member formation. A monster or party member not opened is a post on the ground.
 
+### Gunblade — Squall's R1 timing editor (anim sets, `d0w*.dat`)
+When R1 gives Squall a critical hit, per hit, for his Attack (Squall's weapon files `d0w000`-`d0w006`,
+sequence 13; Cronos's 2x Cut, sequence 31) and every Renzokuken (its battle anim set, from the FF8
+exe or an FFNx `effect_NNN.animset`). The game builds the R1 windows from the frame counts of the
+animation list of the action's AB command (one group per hit): each window lasts 27/60 s, R1 is
+critical in its last 200 ms, and the hit is applied when it closes, 2 frames into the hit's
+animation in vanilla. The tool shows each hit on a timeline (what plays, the gunblade's swing read
+from the weapon animation, the Renzokuken's cut, the R1 window, when the damage shows), the hit in
+3D on Squall with his gunblade, and the trigger bar. A window moves by whole frames (drag it, or
+◀ ▶): the AB list is written again with ids whose frame counts give the new position, the
+animations that play stay the same (a 1-frame timing animation is added to a set when its
+animations cannot count that position). Each hit's damage byte (`C1 nn` / `B9 nn` before its `B7`)
+follows the window by default, so the number shows after the hit is applied. Save writes only the
+sequences: a weapon file keeps every other byte, a set its animations (into the exe while it still
+fits its block, else as an `.animset`).
+
 ## Other tools made by other modders (launched from the toolbar)
 
 These are external, standalone programs. The launcher can check for and download updates for them

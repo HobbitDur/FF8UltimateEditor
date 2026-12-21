@@ -50,6 +50,7 @@ from ToolUpdate.toolupdatewidget import ToolUpdateWidget
 from Zone.zonetabswidget import ZoneTabsWidget
 from SolomonRing.solomonringwidget import SolomonRingWidget
 from Fujin.fujinwidget import FujinWidget
+from Gunblade.gunbladewidget import GunbladeWidget
 from Watts.wattswidget import WattsWidget
 from Xu.xuwidget import XuWidget
 
@@ -134,6 +135,7 @@ class FF8UltimateEditorWidget(QWidget):
             "Xu (Scan camera editor)",
             "Chocoboy (World map script editor)",
             "JumboCactuar (scene.out encounter editor)",
+            "Gunblade (Squall's R1 timing editor)",
             "Hyne (.ff8 save editor)"
         ]
 
@@ -146,7 +148,8 @@ class FF8UltimateEditorWidget(QWidget):
         self.CATEGORY_DEFINITIONS = [
             ("Battle", ["Ifrit (3D/Stat/AI/Seq/Texture)", "Alexander (Battle stage viewer)",
                         "Watts (r0win.dat victory editor)", "Xu (Scan camera editor)",
-                        "JumboCactuar (scene.out encounter editor)", "Fujin (Battle effect editor)"]),
+                        "JumboCactuar (scene.out encounter editor)", "Fujin (Battle effect editor)",
+                        "Gunblade (Squall's R1 timing editor)"]),
             ("Field", ["Seed (Field model viewer)", "CCGroup (Card value editor)"]),
             ("Menu", ["Shiva (mngrp.bin editor: refine, SeeD tests, sprites)", "Siren (price.bin editor)",
                       "Kadowaki (Item menu editor)", "Minimog (icon.sp1 editor)",
@@ -311,6 +314,7 @@ class FF8UltimateEditorWidget(QWidget):
         self._xu_widget = XuWidget(icon_path=os.path.join(resources_path), game_data_folder=os.path.join(game_data_path), file_registry=self.file_registry)
         self._chocoboy_widget = ChocoboyWidget(icon_path=os.path.join(resources_path), game_data_folder=os.path.join(game_data_path), file_registry=self.file_registry)
         self._jumbo_cactuar_widget = JumboCactuarWidget(icon_path=os.path.join(resources_path), game_data_folder=os.path.join(game_data_path), file_registry=self.file_registry)
+        self._gunblade_widget = GunbladeWidget(icon_path=os.path.join(resources_path), game_data_folder=os.path.join(game_data_path), file_registry=self.file_registry)
         self._hyne_widget = HyneWidget(settings=self.settings, icon_path=os.path.join(resources_path), game_data_folder=os.path.join(game_data_path), file_registry=self.file_registry)
 
 
@@ -339,6 +343,7 @@ class FF8UltimateEditorWidget(QWidget):
         self.tool_stack.addWidget(self._xu_widget) # Xu (battle_scan_cameras.bin)
         self.tool_stack.addWidget(self._chocoboy_widget) # Chocoboy (wmsetxx.obj world map scripts)
         self.tool_stack.addWidget(self._jumbo_cactuar_widget) # JumboCactuar (scene.out encounters)
+        self.tool_stack.addWidget(self._gunblade_widget) # Gunblade (Squall's R1 windows: anim sets, d0w sequences)
         self.tool_stack.addWidget(self._hyne_widget) # Hyne (.ff8 save editor), keep last in HOBBIT_OPTION_ITEMS
         self._piet_widget.view_in_zone_requested.connect(self._view_mmag_entry_in_zone)
 

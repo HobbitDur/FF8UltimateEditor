@@ -440,6 +440,18 @@ def background_sequence_id_set(vm, sequence_by_id) -> set:
     return id_set
 
 
+def renzokuken_list_end(sequence, address) -> int:
+    """Where the sequence goes on after the AB (gunblade trigger) at `address`: AB's first byte is
+    whether the trigger bar shows, then comes a list of animation ids, A0 between the hits' groups,
+    up to an A1. The list is only READ, for the frame counts of the R1 windows (FF8_EN.exe
+    AnimSeq_DispatchActionOpcode @0x504E5B), never played, and the A1 that ends it is consumed: the
+    op code after it runs on the same frame."""
+    index = address + 2               # the first list byte (address + 1 = show the trigger bar)
+    while index < len(sequence) and sequence[index] != 0xA1:
+        index += 1
+    return index + 1
+
+
 def _frame_count_function(animation_frame_count):
     """Normalise a list/dict/callable of animation lengths to one callable."""
     if callable(animation_frame_count):
@@ -725,6 +737,8 @@ class _Interpreter:
 
         if op_code >= 0xC0:
             return self._execute_vm_op_code(op_code, parameters, address, next_address)
+        if self.vm.renzokuken_op is not None and op_code == self.vm.renzokuken_op:
+            return renzokuken_list_end(self._sequence(self.seq_id), address), False
         return self._execute_action_op_code(op_code, parameters, next_address)
 
     def _queue_animation(self, anim_id, loops):
