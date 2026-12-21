@@ -1557,6 +1557,7 @@ class KernelSectionTab(QWidget):
         from another section's just-loaded data, e.g. Slot array's per-set summaries) - and
         every one built from a lookup named in `lookups` (the effect list once the Cronos box
         changed) - with the registry's current entries for it, preserving the selected value."""
+        widest_by_lookup = {}
         for name, (kind, field, widget) in self._field_widgets.items():
             if kind != "enum" or not (field.get("dynamic_lookup") or field.get("lookup") in lookups):
                 continue
@@ -1566,14 +1567,21 @@ class KernelSectionTab(QWidget):
             current = widget.currentData()
             widget.blockSignals(True)
             widget.clear()
-            for entry in lookup["entries"]:
-                widget.addItem(entry["name"], entry["value"])
+            # One addItems call, then the values: one addItem per entry costs about 5 times as much,
+            # and the G-Forces tab refills its 21 learn-slot combos with every ability (up to 255) each
+            # time an ability is added - 0.8 s a click at 186 abilities, minutes for a full pool.
+            # setItemData's default role is the UserRole addItem(text, value) stores the value in.
+            widget.addItems([entry["name"] for entry in lookup["entries"]])
+            for index, entry in enumerate(lookup["entries"]):
+                widget.setItemData(index, entry["value"])
             # Real content can be much longer than the placeholder it was first sized for
             # (e.g. "Set 0" -> "0: Cure x10, Curaga x5, ..."); resize to fit. The attack behaviour
             # panel's combos stretch with the panel instead.
-            metrics = widget.fontMetrics()
-            widest = max((metrics.horizontalAdvance(e["name"]) for e in lookup["entries"]),
-                        default=60)
+            if field["lookup"] not in widest_by_lookup:
+                metrics = widget.fontMetrics()
+                widest_by_lookup[field["lookup"]] = max(
+                    (metrics.horizontalAdvance(e["name"]) for e in lookup["entries"]), default=60)
+            widest = widest_by_lookup[field["lookup"]]
             panel = self._attack_behaviour_panel
             if panel is None or widget not in (panel.calculation, panel.category):
                 widget.setFixedWidth(min(widest + 40, 240 if self.config.get("compact_form") else 480))
