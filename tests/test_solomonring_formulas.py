@@ -273,12 +273,12 @@ def test_cronos_attack_type_30_is_magic_with_the_missing_hp_power(cronos_attack_
 
 
 def test_physical_item_damage_follows_the_dll():
-    """AttackTypes.dll's Physical Item: floor(power*24 + (STR-2)*1.8) * (285-VIT)/256 * (roll+246)/256, one floor
+    """AttackTypes.dll's Physical Item: floor(power*3 + (STR-2)*1.8) * (285-VIT)/256 * (roll+246)/256, one floor
     at the end; the same hand-computed examples as the DLL's own test."""
     damage = formula_specs.physical_item_damage
-    examples = [((44, 30, 20, 0), 1100), ((44, 30, 20, 20), 1189), ((44, 0, 0, 10), 1171), ((44, 1, 0, 10), 1173),
-                ((44, 2, 0, 10), 1175), ((0, 0, 0, 0), 0), ((255, 255, 0, 20), 7605), ((40, 50, 255, 10), 122),
-                ((44, 30, 20, 7), 1131)]
+    examples = [((44, 30, 20, 0), 181), ((44, 30, 20, 20), 195), ((44, 0, 0, 10), 142), ((44, 1, 0, 10), 144),
+                ((44, 2, 0, 10), 146), ((0, 0, 0, 0), 0), ((1, 0, 0, 10), 0), ((255, 255, 0, 20), 1411),
+                ((40, 50, 255, 10), 24), ((44, 30, 20, 7), 186)]
     assert [damage(*args) for args, _ in examples] == [want for _, want in examples]
     from fractions import Fraction
     from math import floor
@@ -286,7 +286,7 @@ def test_physical_item_damage_follows_the_dll():
         for strength in range(0, 256, 9):
             for vit in range(0, 256, 13):
                 for roll in (0, 7, 20):
-                    base = floor(Fraction(power * 24) + Fraction(strength - 2) * Fraction(9, 5))
+                    base = floor(Fraction(power * 3) + Fraction(strength - 2) * Fraction(9, 5))
                     want = 0 if base <= 0 else floor(base * Fraction(285 - vit, 256) * Fraction(roll + 246, 256))
                     assert damage(power, strength, vit, roll) == want, (power, strength, vit, roll)
 
@@ -302,10 +302,10 @@ def test_cronos_attack_type_37_has_the_grenade_formula(cronos_attack_types):
                                             ("magic_damage", "spell_power", "attacker_str"),
                                             ("monster_damage", "attack_power", "monster_str")):
             out = formula_specs.compute(key, 44, _Entry(attack_type=37, hit_count=1, **{power_field: 44}))
-            assert out["value"] == 1144, key                       # 1106 x 265/256 x 256/256 = 1144.9
-            assert out["result"].startswith("≈ 1144 damage per hit  (random 1100–1189"), key
+            assert out["value"] == 188, key                        # 182 x 265/256 x 256/256 = 188.4
+            assert out["result"].startswith("≈ 188 damage per hit  (random 181–195"), key
             assert out["params"] == (str_param, "target_vit") and out["plot"]["param"] == str_param, key
-            assert out["substituted"].startswith("base = ⌊44×24 + (30−2)×1.8⌋ = 1106"), key
+            assert out["substituted"].startswith("base = ⌊44×3 + (30−2)×1.8⌋ = 182"), key
             assert out["note"].startswith("Cronos attack type 37, Physical Item"), key
         for key, fields in (("monster_hit", {"hit_rate": 200}), ("weapon_hit", {"hit_rate": 200}),
                             ("status_accuracy", {})):

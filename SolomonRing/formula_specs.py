@@ -1458,12 +1458,13 @@ def _with_missing_hp_power(formula, power_field):
 # --- Cronos's attack type 37 (AttackTypes.dll: Physical Item, the grenades) ---------------------------------
 # Vanilla 37 is past the dispatcher's last case (36): no effect. AttackTypes.dll gives it the Physical Attack's
 # immunity test, hit and crit rolls, then its own damage:
-#     base = floor(power x 24 + (STR - 2) x 1.8)   (0 if negative)
+#     base = floor(power x 3 + (STR - 2) x 1.8)    (0 if negative; the power counted x24 before)
 #     dmg  = floor(base x (285 - VIT) / 256 x (rand 0..20 + 246) / 256)
 # then Damage_ApplyPhysicalModifiers (Protect, back attack, crit, Zombie, elements, Drain, the STR / VIT status
 # roll). Its hit, crit and status rolls are the Physical Attack's: those previews show type 1's.
 PHYSICAL_ITEM_TYPE = 37
 PHYSICAL_ITEM_K = 285
+PHYSICAL_ITEM_POWER_FACTOR = 3
 PHYSICAL_ITEM_ROLL_MIN = 246
 PHYSICAL_ITEM_ROLLS = 21            # rand 0..20
 PHYSICAL_ITEM_NOTE = ("Cronos attack type 37, Physical Item (AttackTypes.dll; vanilla: past the last attack type, "
@@ -1473,7 +1474,7 @@ PHYSICAL_ITEM_NOTE = ("Cronos attack type 37, Physical Item (AttackTypes.dll; va
 def physical_item_damage(power, strength, vit, roll):
     """AttackTypes.dll's Physical Item damage before the physical modifiers (roll = 0..20), exactly as the DLL
     computes it: one floor at the end, no damage if the base is not positive."""
-    base = power * 24 + (strength - 2) * 9 // 5          # floor((STR - 2) x 1.8): // floors negatives too
+    base = power * PHYSICAL_ITEM_POWER_FACTOR + (strength - 2) * 9 // 5   # floor((STR - 2) x 1.8): // floors negatives
     if base <= 0:
         return 0
     return base * (PHYSICAL_ITEM_K - vit) * (roll + PHYSICAL_ITEM_ROLL_MIN) // 65536
@@ -1483,23 +1484,24 @@ def _physical_item(power, P, str_param, who):
     """The Physical Item preview at ``power``, the attacker's STR read from ``str_param``."""
     s = P[str_param]
     vit = P["target_vit"]
-    base = max(0, power * 24 + (s - 2) * 9 // 5)
+    m = PHYSICAL_ITEM_POWER_FACTOR
+    base = max(0, power * m + (s - 2) * 9 // 5)
     lo, avg, hi = (physical_item_damage(power, s, vit, r) for r in (0, 10, PHYSICAL_ITEM_ROLLS - 1))
     k = PHYSICAL_ITEM_K
     return {
         "params": (str_param, "target_vit"),
-        "symbolic": (f"base = ⌊power×24 + (STR−2)×1.8⌋;  dmg = ⌊base × ({k}−VIT)/256 × rand[246..266]/256⌋"
+        "symbolic": (f"base = ⌊power×{m} + (STR−2)×1.8⌋;  dmg = ⌊base × ({k}−VIT)/256 × rand[246..266]/256⌋"
                      "   (×2 on crit)"),
-        "substituted": (f"base = ⌊{power}×24 + ({s}−2)×1.8⌋ = {base};   {base} × ({k}−{vit})/256 × ~1"),
+        "substituted": (f"base = ⌊{power}×{m} + ({s}−2)×1.8⌋ = {base};   {base} × ({k}−{vit})/256 × ~1"),
         "result": f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
         "note": (PHYSICAL_ITEM_NOTE + f"Damage: the item's power and {who} STR against the target's VIT (0 under "
                  "Vit0 / Meltdown), the random roll 246-266 / 256, one floor at the end. Then the physical "
                  "modifiers (Damage_ApplyPhysicalModifiers @0x48f600): Defend / Invincible / Petrify nullify it, "
                  "Protect ÷2, back attack ×2, crit ×2, Zombie target ÷2, elements and Drain; the status chance "
                  "is STR against VIT, as a Physical Attack's. Capped at 9999 (60000 when the damage limit is broken)."),
-        "latex": (r"dmg=\left\lfloor\left\lfloor power\cdot24+(STR-2)\cdot1.8\right\rfloor"
+        "latex": (rf"dmg=\left\lfloor\left\lfloor power\cdot{m}+(STR-2)\cdot1.8\right\rfloor"
                   rf"\cdot\frac{{{k}-VIT}}{{256}}\cdot\frac{{rand_{{0..20}}+246}}{{256}}\right\rfloor"),
-        "latex_sub": (rf"\left\lfloor {power}\cdot24+({s}-2)\cdot1.8\right\rfloor={base};\ "
+        "latex_sub": (rf"\left\lfloor {power}\cdot{m}+({s}-2)\cdot1.8\right\rfloor={base};\ "
                       rf"{base}\cdot\frac{{{k}-{vit}}}{{256}}\cdot\frac{{246..266}}{{256}}\approx {avg}"),
         "value": avg,
         "plot": {"param": str_param, "x_label": "Attacker STR", "y_label": "Damage"},
