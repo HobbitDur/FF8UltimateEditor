@@ -10,8 +10,9 @@ characters' skeletons are known:
   weapongrip.pin_frames, smooth_in_betweens and carry_last_in_between put it back in the hand;
 - the root moves straight between two original frames while the leg bones turn: a foot that stands
   still on both frames around an in-between dipped or slid on it (0.2 to 0.7 vertex units on
-  Squall's dashes and finishers), every other frame. pin_planted_feet moves that in-between's root so
-  the foot stays where it stands.
+  Squall's dashes and finishers), every other frame. pin_planted_feet bends that leg on the
+  in-between so the foot stays where it stands. The root is left alone: moving it instead (Cronos
+  06a9b4c9) held the foot but made the hips bob by as much (up to 0.8).
 
 pin_anim_set runs both on one converted set with the character's own battle models (models_folder:
 the vanilla dXc/dXw, as watts pin-grips takes). Only in-between (odd) frames change; the sequences
@@ -33,7 +34,7 @@ FOOT_STILL = 0.1
 FOOT_MIN_CORRECTION = 0.05
 # The leg is turned (_reach) until the foot is this close, in at most this many passes up the leg.
 LEG_DONE = 0.02
-LEG_PASSES = 4
+LEG_PASSES = 40
 
 
 def foot_bones(body_model) -> list:
@@ -95,37 +96,38 @@ def _turn_leg(frame, bones, top, turn):
     frame.bone_matrices = None
 
 
+def _model_rotation(frame, bones, index):
+    from ..monsterdata import Animation
+    parents = [None if bone.parent_id == 0xFFFF else bone.parent_id for bone in bones]
+    return np.array(Animation._model_rotation_list(frame, parents)[index])
+
+
 def pin_planted_feet(body_model, frames, feet) -> int:
     """Keep the planted feet planted on each in-between (odd frame): a foot standing still on the two
-    original frames around it is put back there, first by moving the root (both feet: their mean
-    correction), then, for a foot still off (the legs' own blend spreads the feet: Squall's 4-hit
-    Renzokuken anim 6 frame 15, 0.23 and 0.39 apart), by turning its leg around the hip so the foot
-    lands there (the knee keeps its bend). Returns how many in-betweens changed."""
+    original frames around it is put back there by bending its own leg (_reach), and the foot bone is
+    then turned back so the sole keeps its angle. The root never moves, so the hips, the upper body and
+    the weapon stay on their path. Feet that hang on one chain are left alone. Returns how many
+    in-betweens changed."""
     if len(feet) == 0:
         return 0
     bones = body_model.bone_data.bones
     tops = [leg_top(bones, foot) for foot in feet]
     if len(set(tops)) != len(tops):
-        tops = [None] * len(feet)          # one chain for both feet: the root move alone
-    moved = 0
+        return 0
+    changed = 0
     for index in range(1, len(frames) - 1, 2):
         before, now, after = (_world(frames[i], bones, feet) for i in (index - 1, index, index + 1))
-        planted = np.linalg.norm(after - before, axis=1) < FOOT_STILL
-        if not planted.any():
-            continue
         target = (before + after) / 2
-        if np.linalg.norm(target - now, axis=1)[planted].max() < FOOT_MIN_CORRECTION:
-            continue
-        correction = (target - now)[planted].mean(axis=0)
-        for axis, position in enumerate(frames[index].position[:3]):
-            position.move_world(correction[axis] / weapongrip.ROOT_TO_VERTEX)
-        frames[index].bone_matrices = None
-        for slot, (foot, top) in enumerate(zip(feet, tops)):
-            if not planted[slot] or top is None:
-                continue
-            _reach(frames[index], bones, foot, top, target[slot])
-        moved += 1
-    return moved
+        off = np.linalg.norm(target - now, axis=1)
+        planted = np.linalg.norm(after - before, axis=1) < FOOT_STILL
+        slots = [slot for slot in range(len(feet)) if planted[slot] and off[slot] >= FOOT_MIN_CORRECTION]
+        for slot in slots:
+            foot = feet[slot]
+            sole = _model_rotation(frames[index], bones, foot)
+            _reach(frames[index], bones, foot, tops[slot], target[slot])
+            _turn_leg(frames[index], bones, foot, sole @ _model_rotation(frames[index], bones, foot).T)
+        changed += bool(slots)
+    return changed
 
 
 def _reach(frame, bones, foot, top, target, passes=LEG_PASSES):

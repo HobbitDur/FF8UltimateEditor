@@ -105,8 +105,21 @@ def test_planted_feet_stay_planted(converted, models):
                         worst = max(worst, float(np.linalg.norm(now - (before + after) / 2, axis=1)[planted].max()))
             dips[tag] = worst
         assert dips["plain"] > 0.25, effect_id
-        assert dips["pinned"] <= 0.15, (effect_id, dips)
+        assert dips["pinned"] <= 0.1, (effect_id, dips)
         assert report['feet'] > 0
+
+
+def test_holding_the_feet_moves_neither_the_hips_nor_the_soles(converted, models):
+    for effect_id, (plain, pinned, _report) in converted.items():
+        character = models.of(ea.anim_set_info(effect_id).character)
+        body, feet = character['body'], character['feet']
+        for old_frames, new_frames in zip(_frames(plain.body, body.bone_data), _frames(pinned.body, body.bone_data)):
+            for old, new in zip(old_frames, new_frames):
+                assert [p.get_pos_raw() for p in old.position] == [p.get_pos_raw() for p in new.position], effect_id
+                for foot in feet:
+                    turn = ap._model_rotation(old, body.bone_data.bones, foot).T @ ap._model_rotation(new, body.bone_data.bones, foot)
+                    angle = np.degrees(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1, 1)))
+                    assert angle < 1.0, (effect_id, foot, angle)
 
 
 def test_only_the_in_betweens_change(converted, models):
