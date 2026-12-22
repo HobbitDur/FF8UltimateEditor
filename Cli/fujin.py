@@ -277,15 +277,25 @@ def _cmd_anim_sets(args):
     if args.effect:
         anim_sets = {info: anim_set for info, anim_set in anim_sets.items() if info.effect_id in args.effect}
     game_data = None
-    if args.fps == 30:
+    if args.fps == 30 or args.models:
         from FF8GameData.gamedata import GameData
         game_data = GameData("FF8GameData")
         game_data.load_anim_sequence_data()
     # every file is built and checked before any is written
-    files, reports, errors = exeanimset.build_export_files(anim_sets, args.fps == 30, game_data)
+    files, reports, errors = exeanimset.build_export_files(anim_sets, args.fps == 30, game_data, args.models)
     for info, report in reports:
-        split = f", {len(report['split_list'])} split" if report['split_list'] else ""
-        print(f"[ok] {info.file_name} ({info.label}): {report['nb_converted']} animation(s) at 30 fps{split}")
+        text = []
+        if 'nb_converted' in report:
+            split = f", {len(report['split_list'])} split" if report['split_list'] else ""
+            text.append(f"{report['nb_converted']} animation(s) at 30 fps{split}")
+        pin = report.get('pin')
+        if pin is not None:
+            if pin['skipped']:
+                text.append(f"not pinned ({pin['skipped']})")
+            else:
+                text.append(f"feet kept planted on {pin['feet']} in-between(s), weapon fixed on {pin['weapon']}"
+                            f" (worst grip {pin['grip_worst_before']:.2f} -> {pin['grip_worst_after']:.2f})")
+        print(f"[ok] {info.file_name} ({info.label}): " + "; ".join(text))
     for info, error in errors:
         print(f"[error] {info.file_name} ({info.label}): {error}")
     failed += len(errors)
@@ -386,6 +396,10 @@ class FujinCliTool(BaseCliTool):
         p_sets.add_argument("--fps", type=int, choices=(15, 30), default=15,
                             help="30: convert for FFNx True30FPS (2n frames, sequences rewritten, split over 255 frames)")
         p_sets.add_argument("--effect", type=int, nargs="+", help="Only these effect ids")
+        p_sets.add_argument("--models", "-m",
+                            help="Folder of the characters' vanilla dXc/dXw battle models: keep each weapon in "
+                                 "the hand and the planted feet planted on the 30 fps in-betweens (use with --fps 30, "
+                                 "or on 30 fps --files)")
         p_sets.set_defaults(func=_cmd_anim_sets)
         return parser
 

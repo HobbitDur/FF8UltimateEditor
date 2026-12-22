@@ -550,16 +550,29 @@ def read_exe_anim_sets(exe: bytes) -> dict:
             for info, offset in locate_anim_sets(exe).items()}
 
 
-def build_export_files(anim_sets: dict, convert=False, game_data=None) -> tuple:
+def build_export_files(anim_sets: dict, convert=False, game_data=None, models_folder=None) -> tuple:
     """Every set of `anim_sets` ({AnimSetInfo: AnimSet}) as the FFNx file it is saved as, as is or
     converted to 30 fps (convert_to_real30, which needs `game_data`), every file built and checked
-    before the caller writes any. Returns (files [(file name, bytes)], reports [(info, report)] of
-    the converted sets, errors [(info, message)] of the sets left out), sorted by effect."""
+    before the caller writes any. models_folder (the characters' vanilla dXc/dXw battle models): each
+    character's set then gets its weapon pinned in the hand and its planted feet kept planted on the
+    in-betweens (animsetpin.pin_anim_set; needs `game_data` too), the report under 'pin'. Returns
+    (files [(file name, bytes)], reports [(info, report)] of the converted or pinned sets, errors
+    [(info, message)] of the sets left out), sorted by effect."""
     files, reports, errors = [], [], []
+    models = None
+    if models_folder is not None:
+        from .animsetpin import CharacterModels
+        models = CharacterModels(models_folder, game_data)
     for info, anim_set in sorted(anim_sets.items(), key=lambda item: (item[0].effect_id, item[0].index)):
         try:
+            report = None
             if convert:
                 anim_set, report = convert_to_real30(game_data, anim_set)
+            if models is not None:
+                from .animsetpin import pin_anim_set
+                anim_set, pin_report = pin_anim_set(anim_set, models)
+                report = dict(report or {}, pin=pin_report)
+            if report is not None:
                 reports.append((info, report))
             files.append((info.file_name, anim_set.to_bytes()))
         except AnimSetError as error:

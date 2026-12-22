@@ -418,6 +418,48 @@ def smooth_in_betweens(grip, body_model, weapon_model, body_frames, weapon_frame
     return report
 
 
+def carry_last_in_between(grip, body_model, weapon_model, body_frames, weapon_frames) -> bool:
+    """The last in-between of an animation (no original frame after it: dat30 blends it toward the
+    next animation) has no neighbour on that side, so pin_frames and smooth_in_betweens leave the
+    weapon's pose as blended, while the body's hand turns on: the blade left the hand by up to
+    18 vertex units in the 30 fps limit-break anim sets (Squall's Renzokuken). Here the weapon is
+    carried rigidly by the hand from the frame before: its top bones turned by the hand bone's
+    turn in the model, its other bones as on the frame before, its grip pinned where it was in the
+    hand. Returns whether that frame was changed (an even frame count, or a body and a weapon of
+    different lengths, has no such frame)."""
+    from FF8GameData.dat import rotation3d
+    from FF8GameData.monsterdata import Animation
+    count = len(body_frames)
+    index = count - 1
+    if count != len(weapon_frames) or index < 1 or index % 2 == 0:
+        return False
+    body_parents = [None if bone.parent_id == 0xFFFF else bone.parent_id for bone in body_model.bone_data.bones]
+    weapon_parents = [None if bone.parent_id == 0xFFFF else bone.parent_id for bone in weapon_model.bone_data.bones]
+    if any(parent is not None and not 0 <= parent < bone_index
+           for parent_list in (body_parents, weapon_parents) for bone_index, parent in enumerate(parent_list)):
+        return False      # not stored parents first: no model space to work in
+    hand_before = Animation._model_rotation_list(body_frames[index - 1], body_parents)[grip.body_bone]
+    hand_now = Animation._model_rotation_list(body_frames[index], body_parents)[grip.body_bone]
+    turn = rotation3d.multiply(hand_now, rotation3d.transpose(hand_before))
+    before, frame = weapon_frames[index - 1], weapon_frames[index]
+    for bone_index, parent in enumerate(weapon_parents):
+        previous = [value.get_rotate_raw() for value in before.rotation_vector_data[bone_index]]
+        if parent is None:
+            target = rotation3d.multiply(turn, rotation3d.euler_raw_to_matrix(previous))
+            new_raw = rotation3d.matrix_to_euler_raw(target, near=tuple(previous))
+        else:
+            new_raw = previous
+        for value, raw in zip(frame.rotation_vector_data[bone_index], new_raw):
+            value.rotate_raw(int(round(raw)))
+    frame.bone_matrices = None
+    correction = (grip.offset(body_model, weapon_model, body_frames[index - 1], before)
+                  - grip.offset(body_model, weapon_model, body_frames[index], frame))
+    for axis, position in enumerate(frame.position[:3]):
+        position.move_world(correction[axis] / ROOT_TO_VERTEX)
+    frame.bone_matrices = None
+    return True
+
+
 def pin_weapon_grip(body_model, weapon_model) -> dict:
     """Pin one converted weapon's grip to its converted body's hand on the in-between frames.
     Returns {'grip': Grip or None, 'steady': bool, 'nb_pinned': int, 'worst_before': float,
