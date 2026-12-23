@@ -1525,7 +1525,7 @@ def test_the_cronos_box_names_cronos_attack_type_30(game_data):
     registry.set_cronos_effects(True)
     cronos = {e["value"]: e["name"] for e in registry.resolve("attack_type")["entries"]}
     assert cronos[30] == "Magic Attack, power + missing HP bonus (Cronos)"
-    assert {k: v for k, v in cronos.items() if k not in (30, 37)} == {k: v for k, v in names.items() if k != 30}
+    assert {k: v for k, v in cronos.items() if k not in (30, 37, 38)} == {k: v for k, v in names.items() if k != 30}
     registry.set_cronos_effects(False)
     assert {e["value"]: e["name"] for e in registry.resolve("attack_type")["entries"]} == names
     assert describe_attack_behaviour(30, 1).headline == "No damage routine"
@@ -1542,14 +1542,20 @@ def test_the_cronos_box_adds_cronos_attack_type_37(game_data):
     assert 37 not in dict(vanilla) and max(dict(vanilla)) == 36
     registry.set_cronos_effects(True)
     cronos = [(e["value"], e["name"]) for e in registry.resolve("attack_type")["entries"]]
-    assert cronos[-1] == (37, "Physical Item (Cronos)")
-    assert [value for value, _ in cronos] == [value for value, _ in vanilla] + [37]
+    assert cronos[-2:] == [(37, "Physical Item (Cronos)"), (38, "% Max HP Damage (Cronos)")]
+    assert [value for value, _ in cronos] == [value for value, _ in vanilla] + [37, 38]
     registry.set_cronos_effects(False)
     assert [(e["value"], e["name"]) for e in registry.resolve("attack_type")["entries"]] == vanilla
     assert describe_attack_behaviour(37, 2).headline == "Unknown damage / effect routine"
     physical_item = describe_attack_behaviour(37, 2, cronos=True)
     assert physical_item.headline.startswith("Physical Item damage (Cronos")
     assert (physical_item.protect, physical_item.shell) == ("halves damage", "no effect")
+    # 38, % Max HP Damage: Diablos's protections (type 20) - Shell halves it only in the magical category
+    assert describe_attack_behaviour(38, 1).headline == "Unknown damage / effect routine"
+    for category in (0, 1, 2):
+        percent, diablos = (describe_attack_behaviour(t, category, cronos=True) for t in (38, 20))
+        assert percent.headline.startswith("% max HP damage (Cronos")
+        assert (percent.protect, percent.shell) == (diablos.protect, diablos.shell)
 
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")

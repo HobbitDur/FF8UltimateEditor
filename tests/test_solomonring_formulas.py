@@ -321,6 +321,44 @@ def test_cronos_attack_type_37_has_the_grenade_formula(cronos_attack_types):
         formula_specs.PARAM_VALUES.update(saved)
 
 
+def test_percent_max_hp_damage_follows_the_dll():
+    """AttackTypes.dll's % Max HP Damage: max HP x power / 100 rounded down, the DLL's own test's examples."""
+    damage = formula_specs.percent_max_hp_damage
+    examples = [((25, 8000), 2000), ((1, 8000), 80), ((33, 9999), 3299), ((100, 9999), 9999), ((255, 1000), 2550),
+                ((50, 2000000), 1000000), ((1, 99), 0), ((0, 8000), 0)]
+    assert [damage(*args) for args, _ in examples] == [want for _, want in examples]
+
+
+def test_cronos_attack_type_38_takes_a_share_of_the_max_hp(cronos_attack_types, blue_magic_spells):
+    """With the Cronos box, attack type 38 shows max HP x power / 100 wherever a power has an f(x); its hit and status
+    previews are the Diablos type's (20). Without the box it is an unknown type."""
+    saved = formula_specs.PARAM_VALUES["target_maxhp"]
+    formula_specs.PARAM_VALUES["target_maxhp"] = 8000
+    try:
+        for key, power_field in (("item_damage", "attack_power"), ("magic_damage", "spell_power"),
+                                 ("monster_damage", "attack_power"), ("physical_damage", "attack_power"),
+                                 ("gf_damage", "gf_power")):
+            out = formula_specs.compute(key, 25, _Entry(attack_type=38, hit_count=1, **{power_field: 25}))
+            assert out["value"] == 2000 and out["result"].startswith("≈ 2000 damage   (power 25 = 25% of max HP"), key
+            assert out["params"] == ("target_maxhp",), key
+            assert out["note"].startswith("Cronos attack type 38, % Max HP Damage"), key
+        three = formula_specs.compute("magic_damage", 25, _Entry(attack_type=38, hit_count=3, spell_power=25))
+        assert three["value"] == 6000 and "per hit" in three["result"]
+        spells = {0: _Entry(attack_type=38, hit_count=1)}
+        formula_specs.SECTION_ENTRY = lambda section, index: spells.get(index) if section == 20 else None
+        assert formula_specs.compute("blue_magic_power", 25, _BlueMagicRow(2, attack_power=25))["value"] == 2000
+        for key in ("monster_hit", "weapon_hit", "status_accuracy"):
+            percent = formula_specs.compute(key, 40, _Entry(attack_type=38))
+            diablos = formula_specs.compute(key, 40, _Entry(attack_type=20))
+            assert percent["result"] == diablos["result"] and percent["params"] == diablos["params"], key
+            assert "Diablos" not in percent["substituted"], key
+        formula_specs.CRONOS_ATTACK_TYPES = False
+        assert "out of range" in formula_specs.compute("status_accuracy", 40, _Entry(attack_type=38))["symbolic"]
+        assert "≈" not in formula_specs.compute("item_damage", 25, _Entry(attack_type=38, attack_power=25))["result"]
+    finally:
+        formula_specs.PARAM_VALUES["target_maxhp"] = saved
+
+
 def test_battle_item_power_has_a_formula_button():
     """Battle items (kernel section 8): the attack power's f(x) shows the formula of the item's attack type, from
     the thrower (a character in the battle setup)."""
@@ -349,7 +387,8 @@ def test_battle_item_power_has_a_formula_button():
 @pytest.mark.skipif(not formula_latex.AVAILABLE, reason="matplotlib not installed")
 def test_cronos_attack_type_30_renders_as_math(qapp, cronos_attack_types):
     for key, att in (("magic_damage", 30), ("monster_damage", 30), ("magic_damage", 37), ("monster_damage", 37),
-                     ("item_damage", 37), ("item_damage", 30)):
+                     ("item_damage", 37), ("item_damage", 30), ("magic_damage", 38), ("monster_damage", 38),
+                     ("item_damage", 38), ("gf_damage", 38), ("physical_damage", 38)):
         out = formula_specs.compute(key, 20, _Entry(attack_type=att))
         for field in ("latex", "latex_sub"):
             assert formula_latex.render(out[field], "#000000") is not None, (key, field, out[field])

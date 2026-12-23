@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
     QFormLayout, QGridLayout, QGroupBox, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from SolomonRing.kernellookups import MISSING_HP_POWER_TYPE, PHYSICAL_ITEM_TYPE
+from SolomonRing.kernellookups import MISSING_HP_POWER_TYPE, PERCENT_MAX_HP_TYPE, PHYSICAL_ITEM_TYPE
 
 
 # Attack-type values, not reaction-category values. Percentage and special damage
@@ -52,9 +52,11 @@ _OTHER_EFFECTS = {
 
 
 # The Cronos mod's own attack types (shown while SolomonRing's Cronos box is ticked). 0x1E: MissingHpPower.dll
-# sends it to the Magic Attack case with a bigger power, so it keeps type 2's protection rules.
+# sends it to the Magic Attack case with a bigger power, so it keeps type 2's protection rules. 38: AttackTypes.dll
+# runs the game's Diablos case with the power as the percentage, so it keeps type 20's.
 _CRONOS_MAGIC = {
     MISSING_HP_POWER_TYPE: "Magic damage (MAG / SPR), power + up to 18 against a wounded target (Cronos)",
+    PERCENT_MAX_HP_TYPE: "% max HP damage (Cronos: target's max HP × power / 100)",
 }
 # 37: AttackTypes.dll's Physical Item - the Physical Attack's immunity test, hit and crit rolls, then the physical
 # modifiers (Protect...), so it keeps type 1's protection rules; its damage is its own (power x 3 + STR, VIT).

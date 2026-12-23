@@ -12,8 +12,10 @@ CRONOS_EFFECTS_FILE = "attack_animation_cronos.json"
 # Past the game's last type (36): Cronos's AttackTypes.dll; these are added to the lists, only with the Cronos box.
 MISSING_HP_POWER_TYPE = 30
 PHYSICAL_ITEM_TYPE = 37
+PERCENT_MAX_HP_TYPE = 38
 CRONOS_ATTACK_TYPES = {MISSING_HP_POWER_TYPE: "Magic Attack, power + missing HP bonus (Cronos)",
-                       PHYSICAL_ITEM_TYPE: "Physical Item (Cronos)"}
+                       PHYSICAL_ITEM_TYPE: "Physical Item (Cronos)",
+                       PERCENT_MAX_HP_TYPE: "% Max HP Damage (Cronos)"}
 
 
 class LookupRegistry:

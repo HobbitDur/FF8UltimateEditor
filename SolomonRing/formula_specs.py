@@ -32,7 +32,8 @@ PARAM_DEFS = {
     "target_hp":      ("Target current HP", 1000, 1, 99999999,
                        "Target's current HP - used by Demi / %-HP attacks. Doomtrain default 1000."),
     "target_maxhp":   ("Target max HP", 1000, 1, 99999999,
-                       "Target's max HP - used by Devour and Angelo Recover (value/16 x maxHP)."),
+                       "Target's max HP - used by Devour and Angelo Recover (value/16 x maxHP), and by Cronos's "
+                       "attack type 38 (maxHP x power / 100)."),
     "target_hp_percent": ("Target HP % (cur/max)", 50, 0, 100,
                        "The target's current HP as a percent of its max HP - used by Cronos's attack type 30 "
                        "(MissingHpPower.dll), whose power grows as the target loses HP: +0 at 100 %, the "
@@ -1524,6 +1525,64 @@ def _with_physical_item(formula, power_field=None, str_param="attacker_str", who
     return compute_one
 
 
+# --- Cronos's attack type 38 (AttackTypes.dll: % Max HP Damage) -------------------------------------------
+# Vanilla 38 is past the dispatcher's last case (36): no effect. AttackTypes.dll runs the game's Diablos case
+# (type 20, Damage_ComputeMagicAndGF: GF level x max HP / (powerMod - levelMod + 100)) with the power as the
+# level and no mods: max HP x power / 100, rounded down. Everything else is type 20's: gravity immunity, Shell,
+# Defend, elements, the MAG / SPR status roll, no hit roll.
+PERCENT_MAX_HP_TYPE = 38
+DIABLOS_TYPE = 20
+PERCENT_MAX_HP_NOTE = ("Cronos attack type 38, % Max HP Damage (AttackTypes.dll; vanilla: past the last attack type, "
+                       "no effect). ")
+
+
+def percent_max_hp_damage(power, max_hp):
+    """AttackTypes.dll's % Max HP Damage: a power of 25 takes a quarter of the target's max HP."""
+    return max_hp * max(0, min(255, power)) // 100
+
+
+def _percent_max_hp(power, P, hits=1):
+    mhp = P["target_maxhp"]
+    dmg = percent_max_hp_damage(power, mhp)
+    total = dmg * hits
+    hits_txt = f"   × {hits} hits = {total}" if hits > 1 else ""
+    return {
+        "params": ("target_maxhp",),
+        "symbolic": "damage = ⌊target max HP × power / 100⌋",
+        "substituted": f"{mhp} × {power} / 100 = {dmg}{hits_txt}",
+        "result": f"≈ {total} damage   (power {power} = {power}% of max HP{' per hit' if hits > 1 else ''}, no random spread)",
+        "note": (PERCENT_MAX_HP_NOTE + "Diablos's damage (Damage_ComputeMagicAndGF @0x491ad0) with the power as the "
+                 "percentage instead of the GF's level: MAG, SPR and levels do not count, and a monster caster is not "
+                 "halved. Misses a target immune to gravity (most bosses), to magic, Petrified or Invincible. Shell ÷2 "
+                 "(magical category), Defend ÷2, then the element if the attack has one. Power 0: no damage, only the "
+                 "statuses. Capped at 9999 (60000 when the damage limit is broken)."),
+        "latex": r"dmg=\left\lfloor\frac{maxHP\cdot power}{100}\right\rfloor",
+        "latex_sub": (rf"\left\lfloor\frac{{{mhp}\cdot{power}}}{{100}}\right\rfloor={dmg}"
+                      + (rf"\quad\times{hits}={total}" if hits > 1 else "")),
+        "value": total,
+    }
+
+
+def _with_percent_max_hp(formula, power_field=None, multi_hit=False):
+    """``formula``, with Cronos's attack type 38 while the Cronos box is ticked: a damage formula (``power_field``
+    given) shows max HP x power / 100, the others (hit, status) the Diablos type's (20)."""
+    def compute_one(value, P, entry):
+        att = entry.get("attack_type") if entry else None
+        if not (CRONOS_ATTACK_TYPES and att == PERCENT_MAX_HP_TYPE):
+            return formula(value, P, entry)
+        if power_field is not None:
+            power = entry.get(power_field)
+            return _percent_max_hp(value if power is None else power, P,
+                                   (entry.get("hit_count") or 1) if multi_hit else 1)
+        out = formula(value, P, _EntryWith(entry, {"attack_type": DIABLOS_TYPE}))
+        out["substituted"] = out["substituted"].replace(
+            f"Attack Type {DIABLOS_TYPE} ({ATTACK_TYPE_NAMES[DIABLOS_TYPE]})",
+            f"Attack Type {PERCENT_MAX_HP_TYPE} (% Max HP Damage)")
+        out["note"] = PERCENT_MAX_HP_NOTE + (out.get("note") or "")
+        return out
+    return compute_one
+
+
 # --- Blue Magic parameters (kernel section 21: 16 spells x 4 crisis levels) -----------------------
 # Battle_applyDamage (COMMAND_BLUE_MAGIC) reads the row spell * 4 + crisis level - 1 (QuistisDevour's
 # Overload: its level instead) for the statuses, hit rate and power, and the spell's own Blue Magic
@@ -1629,6 +1688,10 @@ def _blue_magic_power(value, P, entry):
         row_text = ""
     if att == WHITE_WIND_TYPE:
         return _white_wind(p, P, row_text)
+    if CRONOS_ATTACK_TYPES and att == PERCENT_MAX_HP_TYPE:
+        out = _percent_max_hp(p, P, hit)
+        out["note"] = row_text + out["note"]
+        return out
     view = _BlueMagicView(entry, {"attack_type": att, "spell_power": p, "attack_power": p, "hit_count": hit,
                                   "str_bonus": 0})
     if att in (1, 36):
@@ -1669,23 +1732,27 @@ FORMULAS = {
     "gf_compat": ("GF compatibility change", _gf_compat),
     "gf_hp": ("GF HP curve", _gf_hp),
     "gf_next_exp": ("GF next-level EXP", _gf_next_exp),
-    "gf_damage": ("GF damage", _gf_damage),
+    "gf_damage": ("GF damage", _with_percent_max_hp(_gf_damage, "gf_power")),
     "magic_damage": ("Magic damage / healing",
-                     _with_physical_item(_with_missing_hp_power(_magic_damage, "spell_power"), "spell_power",
-                                         who="the caster's")),
+                     _with_percent_max_hp(
+                         _with_physical_item(_with_missing_hp_power(_magic_damage, "spell_power"), "spell_power",
+                                             who="the caster's"), "spell_power", multi_hit=True)),
     "item_damage": ("Battle item damage / healing",
-                    _with_physical_item(_with_missing_hp_power(_item_damage, "attack_power"), "attack_power")),
+                    _with_percent_max_hp(
+                        _with_physical_item(_with_missing_hp_power(_item_damage, "attack_power"), "attack_power"),
+                        "attack_power", multi_hit=True)),
     "crisis": ("Crisis level contribution", _crisis),
     "char_exp": ("Character EXP curve", _char_exp),
-    "physical_damage": ("Physical damage", _physical_damage),
+    "physical_damage": ("Physical damage", _with_percent_max_hp(_physical_damage, "attack_power")),
     "weapon_crit": ("Critical-hit chance", _crit_chance),
     "monster_crit": ("Critical-hit chance (monster attacker)", _crit_chance_monster),
-    "weapon_hit": ("Hit rate (character weapon)", _with_physical_item(_weapon_hit)),
-    "monster_hit": ("Hit rate (monster attacker)", _with_physical_item(_monster_hit)),
+    "weapon_hit": ("Hit rate (character weapon)", _with_percent_max_hp(_with_physical_item(_weapon_hit))),
+    "monster_hit": ("Hit rate (monster attacker)", _with_percent_max_hp(_with_physical_item(_monster_hit))),
     "monster_damage": ("Enemy attack damage",
-                       _with_physical_item(_with_missing_hp_power(_monster_damage, "attack_power"), "attack_power",
-                                           "monster_str", "the monster's")),
-    "status_accuracy": ("Status inflict chance", _with_physical_item(_status_accuracy)),
+                       _with_percent_max_hp(
+                           _with_physical_item(_with_missing_hp_power(_monster_damage, "attack_power"),
+                                               "attack_power", "monster_str", "the monster's"), "attack_power")),
+    "status_accuracy": ("Status inflict chance", _with_percent_max_hp(_with_physical_item(_status_accuracy))),
     "blue_magic_power": ("Blue Magic damage / healing", _blue_magic_power),
 }
 for _st in _CHAR_STAT_LABELS:
