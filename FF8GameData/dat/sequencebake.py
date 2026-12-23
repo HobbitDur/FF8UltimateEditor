@@ -98,6 +98,12 @@ def _compute_cos(angle):
     return round(_PSX_ONE * math.cos(angle * 2 * math.pi / _PSX_ONE))
 
 
+def model_radius(enemy) -> int:
+    """An entity's radius as the battle sets it (BattleEntity_InitAnimationTask 0x502858): 4 times the model scale,
+    the second field of its skeleton section. 0 for a model without one."""
+    return 4 * int(getattr(getattr(enemy, "bone_data", None), "unknown00", 0) or 0)
+
+
 class BattleContext:
     """Everything a sequence reads from the running battle that a file cannot contain.
 
@@ -113,7 +119,7 @@ class BattleContext:
     """
 
     def __init__(self, *, own_slot=4, target_slot=0, target_is_self=False,
-                 target_distance=2048, own_speed_factor=0, target_speed_factor=0,
+                 target_distance=None, own_radius=0, target_radius=0,
                  angle_to_target=0, target_was_hit=True, back_attack=0, is_monster=True,
                  anim_status=0, battle_state_flags=0, camera_flag=0, gf_loaded=0,
                  nb_target_hit=1, another_entity_free=1, encounter_id=0, invisible=0,
@@ -124,9 +130,13 @@ class BattleContext:
         self.own_slot = own_slot                      # C3 0x1B
         self.target_slot = target_slot                # C3 0x18
         self.target_is_self = target_is_self          # C3 0x10 / 0x11
-        self.target_distance = target_distance        # C3 0x10 / 0x11, engine units
-        self.own_speed_factor = own_speed_factor      # C3 0x11
-        self.target_speed_factor = target_speed_factor
+        # C3 0x10 / 0x11, engine units. No distance given: the ones the 30 fps converter has always moved an
+        # entity for at a cut (2500 for the sequence's own run, 2048 for the 9E move), kept so that a file
+        # converted again comes out the same.
+        self.target_distance = 2500 if target_distance is None else target_distance
+        target_ahead = 2048 if target_distance is None else target_distance
+        self.own_radius = own_radius                  # C3 0x11: the two models' radii (model_radius())
+        self.target_radius = target_radius
         self.angle_to_target = angle_to_target        # C3 0x1A, 4096 = a full turn
         self.target_was_hit = target_was_hit          # C3 0x19, and whether B4 shows
         self.back_attack = back_attack                # C3 0x22
@@ -160,7 +170,7 @@ class BattleContext:
         # ahead is local -Z (attack sequences approach with NEGATIVE E5 0F forward
         # offsets - c0m001 seq 14, Squall's run - so the facing points down -Z).
         self.target_position = (target_position if target_position is not None
-                                else (0, 0, -target_distance))
+                                else (0, 0, -target_ahead))
         # Attack/spell sequences synchronise with their (separately running) magic-effect
         # code through control-flag bit 0x10: they poll it before each shot (c0m001 seq
         # 11/12: read flags, AND 0x10, loop until set, then XOR it off and raise 0x20 to
@@ -213,10 +223,10 @@ SPECIAL_VAR_GLOSSARY = {
                     "(C3/E5 0E)",
     "pos_forward": "entity-LOCAL offset along the FACING - negative values move toward "
                    "the target; this is how attacks leap/run at it (C3/E5 0F)",
-    "speed_to_target": "walk speed toward the target, from its distance "
+    "speed_to_target": "distance to the target "
                        "(C3 10; the distance is a preview assumption)",
-    "adj_speed_to_target": "walk speed toward the target, from its distance minus both "
-                           "combatants' speed stats (C3 11; assumed in the preview)",
+    "adj_speed_to_target": "distance to the target less both models' radii, where an "
+                           "attack's run stops (C3 11; assumed in the preview)",
     "sine": "sine of the last E5 12 angle, 4096 = 1.0 (C3 12)",
     "cosine": "cosine of the last E5 13 angle, 4096 = 1.0 (C3 13)",
     "rotation_y": "the entity's Y rotation, 4096 = a full turn (C3 17)",
@@ -1037,8 +1047,8 @@ class _Interpreter:
         if parameter == 0x0F:
             return self.position[2]
         if parameter in (0x10, 0x11):
-            return self._assume(parameter, "speed factor toward the target",
-                                self._speed_factor(parameter))
+            return self._assume(parameter, "distance to the target" if parameter == 0x10
+                                else "gap to the target (distance less both radii)", self._target_gap(parameter))
         if parameter == 0x12:
             return self.sine
         if parameter == 0x13:
@@ -1096,15 +1106,17 @@ class _Interpreter:
             return self._assume(parameter, "invisibility", context.invisible)
         return 0  # unlisted parameters read 0, like the engine's default case
 
-    def _speed_factor(self, parameter):
-        """C3 0x10/0x11: how fast to walk to the target, from how far it is."""
+    def _target_gap(self, parameter):
+        """C3 0x10/0x11: how far the target is, and that less both models' radii: where an attack's run stops.
+        AnimSeq92_SetupTargetingContext 0x50D300: 5000 * d' >> 12, d' being the distance * 4096 / 5000
+        (ComputeTransformBetweenPoints 0x50D6B0): the distance itself. Checked against the game's own code
+        (fxrecorder: Squall's Renzokuken on Bite Bug, G-Soldier and Jumbo Cactuar stop within a unit)."""
         if self.context.target_is_self:
             return 1000
-        speed = _c_div(5000 * self.context.target_distance, 4096)
+        gap = 5000 * _c_div(int(self.context.target_distance) << 12, 5000) >> 12
         if parameter == 0x11:
-            speed -= _c_div(2000 * (self.context.own_speed_factor
-                                    + self.context.target_speed_factor), 4096)
-        return speed
+            gap -= 2000 * (self.context.own_radius + self.context.target_radius) >> 12
+        return gap
 
     def _write_special(self, parameter, value):
         """E5 write (FF8_EN.exe AnimSeq_WriteSpecialVar_E5)."""

@@ -66,8 +66,9 @@ def actor_from_model(manager, position=(0., 0., 0.), yaw=0., animation=0, animat
             return np.asarray(position)
         frame = tick if animate else 0
         animations = manager.enemy.animation_data.animations
-        count = len(animations[animation].frames) if animations else 0
-        matrices = manager._get_bone_matrices(animation, frame % max(1, count))
+        shown = min(animation, len(animations) - 1) if animations else animation   # as model_root
+        count = len(animations[shown].frames) if animations else 0
+        matrices = manager._get_bone_matrices(shown, frame % max(1, count))
         selected = raw[4 + selector] if 4 + selector < 16 else 0
         bone_id = selected & 127
         bones = manager.enemy.bone_data.bones
@@ -119,6 +120,9 @@ class BattlePreviewSetup(QWidget):
         self._stage_cache = {}          # (path, mtime) -> StageMesh or the error reading it
         self.stage = None               # the StageMesh drawn, after build(); None: a ground grid
         self.stage_note = ''            # why no stage is drawn in an encounter ('' when one is)
+        # callable(manager) -> (animation, frame) that actor plays instead of its idle loop, or None
+        # (Gunblade: the target's hit reaction)
+        self.pose_override = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
@@ -535,11 +539,12 @@ class BattlePreviewSetup(QWidget):
             if stage_vertices is not None:
                 self._mesh.vertices[:len(stage_vertices)] = stage_vertices   # the stage never moves
         for manager, actor, body, dest in self._mesh_slices:
-            key = (id(manager), id(body), self._pose_frame(body or manager, tick, animate))
+            pose = self.pose_override(body or manager) if self.pose_override is not None else None
+            key = (id(manager), id(body), pose if pose is not None else self._pose_frame(body or manager, tick, animate))
             if key not in self._pose_cache:
                 if len(self._pose_cache) >= 120:
                     self._pose_cache.pop(next(iter(self._pose_cache)))
-                self._pose_cache[key] = self._posed(manager, body, tick, animate)
+                self._pose_cache[key] = self._posed(manager, body, tick, animate, pose)
             engine = self._pose_cache[key]
             engine = engine @ actor.rotation.T + actor.position
             self._mesh.vertices[dest] = self.to_viewer(engine)
@@ -551,17 +556,18 @@ class BattlePreviewSetup(QWidget):
         count = len(animations[0].frames) if animations else 0
         return tick % max(1, count) if animate else 0
 
-    def _posed(self, manager, body, tick, animate):
-        """Engine-space vertices of a scene model on animation 0, before its actor transform.
+    def _posed(self, manager, body, tick, animate, pose=None):
+        """Engine-space vertices of a scene model on animation 0 (or `pose`: (animation, frame)),
+        before its actor transform.
 
         Each model is placed by its own root (a weapon's root track is the hand: see
         Ifrit3DWidget._current_attached_verts); a reduced weapon (no skeleton) is posed by the
         body's bones at the body's frame."""
         if body is not None and manager.enemy.entity_type == EntityType.WEAPON_NO_ANIM:
-            frame = self._pose_frame(body, tick, animate)
-            vertices = (np.asarray(body.get_animated_vertices(0, frame, geometry=manager.enemy.geometry_data))
-                        + model_root(body, 0, frame))
+            animation, frame = pose if pose is not None else (0, self._pose_frame(body, tick, animate))
+            vertices = (np.asarray(body.get_animated_vertices(animation, frame, geometry=manager.enemy.geometry_data))
+                        + model_root(body, animation, frame))
             return vertices * np.array((-1., -1., 1.)) * (model_scale(body) / 2)
-        frame = self._pose_frame(manager, tick, animate)
-        vertices = np.asarray(manager.get_animated_vertices(0, frame)) + model_root(manager, 0, frame)
+        animation, frame = pose if pose is not None else (0, self._pose_frame(manager, tick, animate))
+        vertices = np.asarray(manager.get_animated_vertices(animation, frame)) + model_root(manager, animation, frame)
         return vertices * np.array((-1., -1., 1.)) * (model_scale(manager) / 2)

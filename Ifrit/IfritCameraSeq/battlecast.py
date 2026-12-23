@@ -106,9 +106,9 @@ class BattleCastPanel(QWidget):
         layout.addWidget(self.encounters)
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.addWidget(QLabel("Party"), 0, 0)
-        grid.addWidget(QLabel("Character"), 0, 1)
-        grid.addWidget(QLabel("Weapon"), 0, 2)
+        self._party_widgets = [QLabel("Party"), QLabel("Character"), QLabel("Weapon")]
+        for column, title in enumerate(self._party_widgets):
+            grid.addWidget(title, 0, column)
         self.party_combos, self.weapon_combos = [], []
         for slot in range(PARTY_SIZE):
             character, weapon = QComboBox(), QComboBox()
@@ -118,7 +118,9 @@ class BattleCastPanel(QWidget):
             weapon.setToolTip("The weapon in this character's hands (a loaded d?w###.dat of the same character)")
             character.currentIndexChanged.connect(lambda _index, row=slot: self._party_changed(row))
             weapon.currentIndexChanged.connect(lambda _index: self._emit())
-            grid.addWidget(QLabel(f"{slot}:"), slot + 1, 0)
+            number = QLabel(f"{slot}:")
+            grid.addWidget(number, slot + 1, 0)
+            self._party_widgets += [number, character, weapon]
             grid.addWidget(character, slot + 1, 1)
             grid.addWidget(weapon, slot + 1, 2)
             self.party_combos.append(character)
@@ -357,6 +359,11 @@ class BattleCastPanel(QWidget):
                 combo.addItem(label, key)
             combo.setCurrentIndex(max(0, index_of(combo, selected)))
             combo.blockSignals(False)
+
+    def set_party_visible(self, visible):
+        """Show the party rows (a host whose party is always the same hides them: Gunblade's is Squall)."""
+        for widget in self._party_widgets:
+            widget.setVisible(visible)
 
     def set_cast_visible(self, visible):
         """Show the caster / target / other model rows (a host with nothing to pick there hides them:

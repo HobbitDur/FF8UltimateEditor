@@ -243,20 +243,52 @@ several at once) or Open folder on the `battle` folder; the party picks a charac
 place of the 3-member formation. A monster or party member not opened is a post on the ground.
 
 ### Gunblade — Squall's R1 timing editor (anim sets, `d0w*.dat`)
-When R1 gives Squall a critical hit, per hit, for his Attack (Squall's weapon files `d0w000`-`d0w006`,
-sequence 13; Cronos's 2x Cut, sequence 31) and every Renzokuken (its battle anim set, from the FF8
-exe or an FFNx `effect_NNN.animset`). The game builds the R1 windows from the frame counts of the
-animation list of the action's AB command (one group per hit): each window lasts 27/60 s, R1 is
-critical in its last 200 ms, and the hit is applied when it closes, 2 frames into the hit's
-animation in vanilla. The tool shows each hit on a timeline (what plays, the gunblade's swing read
-from the weapon animation, the Renzokuken's cut, the R1 window, when the damage shows), the hit in
-3D on Squall with his gunblade, and the trigger bar. A window moves by whole frames (drag it, or
-◀ ▶): the AB list is written again with ids whose frame counts give the new position, the
-animations that play stay the same (a 1-frame timing animation is added to a set when its
-animations cannot count that position). Each hit's damage byte (`C1 nn` / `B9 nn` before its `B7`)
-follows the window by default, so the number shows after the hit is applied. Save writes only the
-sequences: a weapon file keeps every other byte, a set its animations (into the exe while it still
-fits its block, else as an `.animset`).
+When R1 gives Squall a critical hit, seen and moved per hit, on vanilla data: for his Attack (his
+weapon files `d0w000`-`d0w006`, sequence 13) and every Renzokuken (its battle anim set, read from the
+FF8 exe or an FFNx `effect_NNN.animset`).
+
+<img src="Resources/screenshots/gunblade.png" width="800">
+
+**Files.** "Choose the folder of the game files" finds and opens everything the tool uses under a folder
+of extracted files; the **Files** button lists the nine kinds, what each one shows, which are opened, and
+opens one alone. Only the exe (or a set) or a gunblade is needed; the others add the 3D view (`d0c000.dat`),
+the encounters (`scene.out`, `c0mNNN.dat`), the trigger bar's sprites (`icon.sp1` with `icon.TEX`), the
+sounds (`audio.fmt` with `audio.dat`) and the Game view (the `magic` folder, `a8def.tim`).
+
+**Moving a window.** Each R1 window lasts 27/60 s and is critical in its last 200 ms. Drag it on the
+timeline, use its "Moved" box (frames from the file's place, 67 ms each) or Shift + Left / Right: only that
+window moves, as far as it can go, and the reason it stops is written under the table. A dashed outline keeps
+the file's place. **Align to swing** puts the critical part on the gunblade's swing (it starts a frame before
+the blade stops), for one hit or all. A window that closes late takes critical time from the next hit (the
+game waits for one hit at a time): what is lost is red and said. Ctrl+Z / Ctrl+Y undo and redo every change,
+"Back to file" too. The damage number follows the window by default (the HP themselves always drop 2 frames
+after the window closes, whatever this byte says), so it shows after the hit is applied:
+a Renzokuken's `C1 nn` (a frame of the playing animation) keeps vanilla's distance to the close, down to one
+frame when the animation ends (past its last frame the damage would never show, so the window goes no later
+unless Follow is unticked); an Attack's `B9 nn` (a pause, so the whole action's length) changes only when the
+number would otherwise show before the window closes, and goes back to the file's value with the window.
+
+**Playing it.** Play (or Space) runs the action at full, half or quarter speed and you press R1 (the R key):
+each press says what it did, read the way the game reads it - critical (1.5 times the damage), too early (the
+hit is spoiled) or not counted. The 3D view follows Squall and the enemy he attacks (drag to turn, the wheel
+zooms; "Follow camera" turns it off) with the R1 window drawn over it, and a Renzokuken's trigger bar as the
+game draws it. Pick the encounter under the table: Squall runs as far as the game makes him (the distance less
+both models' radii), the enemy plays the reaction the game asks for, the damage numbers show (a sample value,
+not the formula) and the cut and hit effect are drawn at the game's times (a drawing, not the game's
+particles). The sounds play at full speed, their waveforms under the timeline. Note: the game shows
+"Trigger!" about 130 ms before a press can be critical.
+
+**3D | Game** switches to the action as the game draws it: Fujin's effect recorder runs the game's own code
+on the opened exe, with the shown set or weapon file (unsaved edits too) and encounter, recorded again after
+each edit (about 1.5 s). The Attack, which is no effect, is recorded as its sequence alone (the recorder's
+`seqonly=1`).
+
+**What is written.** The game builds the windows from the frame counts of the animation list of the action's
+AB command (one group per hit): the list is written again with ids whose frame counts give the new position,
+the animations that play stay the same. When a set's animations cannot count a position, a 1-frame animation
+that is never played is added to it (and taken away when the windows are back). Save writes only the
+sequences: a weapon file keeps every other byte, a set is saved as an `.animset` for FFNx's `direct/exe/`
+folder. The exe is never written.
 
 ## Other tools made by other modders (launched from the toolbar)
 

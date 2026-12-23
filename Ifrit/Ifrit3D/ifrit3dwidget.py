@@ -148,6 +148,7 @@ class Ifrit3DWidget(QWidget):
         self._battle_registry = None
         self._battle_model_source = None
         self._battle_stage_source = None
+        self._battle_view_forced = False # show_battle_view: on, with no toggle
         # Weapon placement is automatic: the weapon's own animation carries a per-frame root
         # position that traces the hand (the game applies each model's own root - see
         # _current_weapon_verts), so no user-picked attach bone is needed.
@@ -681,6 +682,7 @@ class Ifrit3DWidget(QWidget):
         else:
             # Without controls, just show the OpenGL widget
             layout.addWidget(self.gl_widget, 1)
+            self._gl_layout_index = layout.indexOf(self.gl_widget)
 
     def toggle_playlist(self, event=None):
         """Toggle playlist expand/collapse"""
@@ -998,7 +1000,8 @@ class Ifrit3DWidget(QWidget):
         if self.battle_view_active():
             # A new file, or a reload: rebuild the encounter around it (framed again on a new file)
             self._battle_view.model_loaded()
-            self._battle_view.reframe_needed = not keep_view
+            # (a reload that keeps the view still does the framing an encounter just picked asked for)
+            self._battle_view.reframe_needed = not keep_view or self._battle_view.reframe_needed
             self._update_model_translation()
         if hasattr(self, 'timeline_panel'):
             self._timeline_references()      # the first show of a file records it "as opened"
@@ -1459,6 +1462,31 @@ class Ifrit3DWidget(QWidget):
         self._battle_view_cb.toggled.connect(self._on_battle_view_toggled)
         self._toolbar.insertWidget(self._toolbar_spacer_action, self._battle_view_cb)
 
+    def show_battle_view(self, file_registry=None):
+        """The battle view always on, with no toggle: for a host about a battle (Gunblade). Its
+        setup panel shows under the 3D view."""
+        self._battle_registry = file_registry
+        if self._gl_layout_index is None:
+            return   # no GL surface (offscreen tests): no battle view
+        self._battle_view_forced = True
+        if self._battle_view is None:
+            self._create_battle_view()
+        self._battle_view.setVisible(True)
+        if self.gl_widget is not None:
+            self._battle_view.model_loaded()
+            self._battle_view.reframe_needed = True
+            self._update_model_translation()
+
+    def refresh_placement(self):
+        """Place the model again (its root, its battle slot and the host's offset) after the host moved it."""
+        if self.gl_widget is not None:
+            self._update_model_translation()
+
+    @property
+    def battle_view(self):
+        """The BattleView (its setup, Squall's offset, the other actors' poses), None before it is built."""
+        return self._battle_view
+
     def set_battle_model_paths(self, paths):
         """The session's opened models (callable -> paths), the only ones the battle view stands."""
         self._battle_model_source = paths
@@ -1473,7 +1501,8 @@ class Ifrit3DWidget(QWidget):
             self._battle_view.set_stage_source(source)
 
     def battle_view_active(self):
-        return self._battle_view is not None and self._battle_view_cb.isChecked()
+        return self._battle_view is not None and (self._battle_view_forced or (
+            self._battle_view_cb is not None and self._battle_view_cb.isChecked()))
 
     def _create_battle_view(self):
         from Ifrit.Ifrit3D.battleview import BattleView

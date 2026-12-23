@@ -1,4 +1,4 @@
-"""Squall's gunblade trigger (R1): when a press gives a critical hit, for his Attack (and Cronos's 2x Cut)
+"""Squall's gunblade trigger (R1): when a press gives a critical hit, for his Attack
 and every Renzokuken, read from the files and moved by rewriting them. The Gunblade tool's model, no Qt.
 
 How the vanilla game times it (FF8_EN.exe, all data, no code change needed to move a window):
@@ -33,6 +33,7 @@ A set converted to 30 fps (FFNx True30FPS) has 2n frames per animation: FF8Battl
 of them for the windows (its getAnimationFrameCount hook) and keeps the clock at its native pace, so
 one 30 fps frame is 2 units there.
 """
+import math
 from dataclasses import dataclass, field
 
 from .sequencebake import bake_sequence, renzokuken_list_end
@@ -54,6 +55,11 @@ CLOCK_LEAD_FRAMES = 1                # the clock is this many frames ahead of th
 TAIL_MAX_FRAMES = 10                 # the last group counts at most this many frames
 MAX_GROUP_FRAMES = 127               # a group's count is a signed byte
 DAMAGE_MARGIN_UNITS = 7              # the damage shows this long after the window closes (follow rule)
+# A B9 nn damage site is a pause of the sequence: changing it makes the whole action longer or shorter, so the
+# follow rule moves it only when the number would show less than a frame after the window closes (the hit is
+# sent at the close), and only as far as that needs: moving a window then leaves the action as it is.
+WAIT_DAMAGE_MARGIN_UNITS = UNITS_PER_FRAME
+ALIGN_AFTER_SWING_UNITS = 8          # "Align to swing": the window closes this long after the blade stops
 CUT_LIT_UNITS = 8                    # the Renzokuken cut stays lit about 133 ms
 UNIT_MS = 1000.0 / 60.0
 
@@ -76,7 +82,6 @@ RENZOKUKEN_VERSIONS = (
     (342, "Renzokuken vs Ultimecia (Griever)"), (343, "Renzokuken vs Ultimecia (Griever + Junction)"),
 )
 ATTACK_SEQUENCE_ID = 13              # Squall's weapon files (d0w000-006): Attack (ids from 1)
-DOUBLE_CUT_SEQUENCE_ID = 31          # Cronos's 2x Cut (not in vanilla)
 
 
 class GunbladeError(ValueError):
@@ -448,15 +453,104 @@ class GunbladeTiming:
         hit = self.hits[index]
         if not hit.damage_sites:
             raise GunbladeError(f"hit {index + 1}: its damage is not timed by a byte this tool knows")
-        if not 1 <= value <= 0x7F:
-            raise GunbladeError("the damage frame is from 1 to 127")
+        last = self.last_damage_value(index)
+        if not 1 <= value <= last:
+            raise GunbladeError(f"hit {index + 1}: its damage byte is from 1 to {last}" + (
+                "" if last == 0x7F else f" (animation {hit.anim_id} has {last} frames: past them the damage would "
+                "never show, and the next hits would take its place)"))
         for site in hit.damage_sites:
             self.sequence_by_id[site.seq_id][site.offset] = value
         self.refresh()
 
-    def follow_damage_value(self, index: int):
-        """The smallest damage byte that shows hit `index`'s number DAMAGE_MARGIN_UNITS after its window
-        closes (None when its damage cannot be timed here)."""
+    def last_damage_value(self, index: int) -> int:
+        """The highest damage byte hit `index` can have. A 'frame' site (C1 nn) is compared with the frame of the
+        hit's animation: past its last frame the B7 never runs, that damage is lost and the later hits shift."""
+        hit = self.hits[index]
+        if hit.damage_sites and hit.damage_sites[0].kind == 'frame' and hit.anim_frames:
+            return min(0x7F, hit.anim_frames)
+        return 0x7F
+
+    def critical_start(self, index: int) -> int:
+        """The clock from which R1 can really make hit `index` critical: its critical part, or the previous
+        window's close when that one closes inside it (the game waits for one hit at a time)."""
+        hit = self.hits[index]
+        return max(hit.critical_from, self.hits[index - 1].close) if index else hit.critical_from
+
+    def critical_units_left(self, index: int) -> int:
+        """How long R1 is critical for hit `index` (CRITICAL_UNITS unless the previous window eats into it)."""
+        return max(0, self.hits[index].close - self.critical_start(index))
+
+    def closes_of(self, sequence_by_id: dict):
+        """The windows' closes these sequences (the file's, before the edits) give to the shown list, or None."""
+        lists = self.trigger_lists(self.seq_id)
+        position = next((position for position, item in enumerate(lists)
+                         if self.current_list is not None and item.address == self.current_list.address), 0)
+        sequence = sequence_by_id.get(self.seq_id)
+        others = find_trigger_lists(self.vm, bytes(sequence), self.seq_id) if sequence is not None else []
+        if position >= len(others) or others[position].hit_count != len(self.hits):
+            return None
+        return window_closes(others[position].groups, self._frame_count, self.real30)
+
+    def close_limits(self, index: int, follow=True):
+        """(earliest, latest) clocks window `index` can close at with the other windows where they are: after
+        the previous close and before the next one, a group counting 1 to MAX_GROUP_FRAMES frames in every list
+        of the action, and - `follow` - its damage still showing after it."""
+        low, high = -(1 << 30), 1 << 30
+        close = self.hits[index].close
+        for seq_id in self.seq_ids:
+            for item in find_trigger_lists(self.vm, bytes(self.sequence_by_id[seq_id]), seq_id):
+                if item.hit_count != len(self.hits):
+                    continue
+                own = window_closes(item.groups, self._frame_count, self.real30)
+                before = own[index - 1] if index else FIRST_GROUP_EXTRA * UNITS_PER_FRAME
+                span = MAX_GROUP_FRAMES * UNITS_PER_FRAME
+                low = max(low, before + UNITS_PER_FRAME - own[index])
+                high = min(high, before + span - own[index])
+                if index + 1 < len(own):
+                    low = max(low, own[index + 1] - span - own[index])
+                    high = min(high, own[index + 1] - UNITS_PER_FRAME - own[index])
+        latest = self.latest_following_close(index) if follow else None
+        if latest is not None:
+            high = min(high, (latest - close) // UNITS_PER_FRAME * UNITS_PER_FRAME)
+        return close + min(low, 0), close + max(high, 0)
+
+    def aligned_closes(self, swings, indexes=None, follow=lambda index: True) -> list:
+        """The windows' closes with the critical part of hits `indexes` (None: all) on the gunblade's swing:
+        it starts a frame before the blade stops, as vanilla does on the first Renzokuken's last hit. A hit
+        with no swing stays; no window loses critical time to the one before, nor goes past its damage."""
+        indexes = range(len(self.hits)) if indexes is None else indexes
+        closes = [hit.close for hit in self.hits]
+        for index in indexes:
+            swing = swings[index] if index < len(swings) else None
+            if swing is None:
+                continue
+            wanted = int(math.ceil(swing[1] / UNITS_PER_FRAME)) * UNITS_PER_FRAME + ALIGN_AFTER_SWING_UNITS
+            latest = self.latest_following_close(index) if follow(index) else None
+            if latest is not None:
+                wanted = min(wanted, latest // UNITS_PER_FRAME * UNITS_PER_FRAME)
+            room = CRITICAL_UNITS if self.critical_units_left(index) >= CRITICAL_UNITS else UNITS_PER_FRAME
+            low = closes[index - 1] + room if index else (FIRST_GROUP_EXTRA + 1) * UNITS_PER_FRAME
+            high = closes[index + 1] - CRITICAL_UNITS if index + 1 < len(closes) and index + 1 not in indexes else wanted
+            closes[index] = max(low, min(wanted, max(high, low)))
+        return closes
+
+    def latest_following_close(self, index: int):
+        """The latest clock window `index` can close at with its damage still showing after it, or None (no
+        limit: a 'wait' site makes the action longer instead)."""
+        hit = self.hits[index]
+        if not hit.damage_sites and hit.apply is not None:
+            return max(hit.close, hit.apply - WAIT_DAMAGE_MARGIN_UNITS)      # its damage cannot be moved
+        if not hit.damage_sites or hit.damage_sites[0].kind != 'frame' or hit.anim_start is None or not hit.anim_frames:
+            return None
+        last_apply = hit.anim_start + (self.last_damage_value(index) - 1) * units_per_frame(self.real30)
+        return last_apply - WAIT_DAMAGE_MARGIN_UNITS
+
+    def follow_damage_value(self, index: int, base=None):
+        """The damage byte hit `index` follows its window with (None when its damage cannot be timed here):
+        a 'frame' site (C1 nn: a frame of the playing animation, the action keeps its length) the smallest
+        that shows the number DAMAGE_MARGIN_UNITS after the close, at most the animation's last frame; a 'wait' site (B9 nn: a pause, the
+        action's length) `base` (the file's own value; None: the current one) unless the number would then
+        show less than WAIT_DAMAGE_MARGIN_UNITS after the close, then just enough later."""
         hit = self.hits[index]
         if not hit.damage_sites or hit.anim_start is None:
             return None
@@ -466,15 +560,18 @@ class GunbladeTiming:
         if site.kind == 'frame':
             # applied on the animation's frame nn - 1
             frame_index = -(-(wanted - hit.anim_start) // unit)
-            return max(1, min(0x7F, frame_index + 1))
-        # B9 nn: nn frames after the B9 ran (the apply moves with nn)
+            return max(1, min(self.last_damage_value(index), frame_index + 1))
+        # B9 nn: nn frames after the B9 ran (the apply moves with nn, and the rest of the action with it)
         current = hit.apply
-        delta = -(-(wanted - current) // unit)
-        return max(1, min(0x7F, site.value + delta))
+        if current is None:
+            return None
+        wanted = hit.close + WAIT_DAMAGE_MARGIN_UNITS
+        needed = site.value + -(-(wanted - current) // unit)      # the smallest value showing it late enough
+        return max(1, min(0x7F, max(site.value if base is None else base, needed)))
 
-    def follow_damage(self, index: int) -> bool:
+    def follow_damage(self, index: int, base=None) -> bool:
         """Apply follow_damage_value to hit `index`. False when there is nothing to change."""
-        value = self.follow_damage_value(index)
+        value = self.follow_damage_value(index, base)
         if value is None or value == self.hits[index].damage_sites[0].value:
             return False
         self.set_damage_value(index, value)
@@ -513,7 +610,10 @@ def replace_trigger_list(vm, sequence: bytes, trigger_list: TriggerList, groups)
 
 # ----------------------------------------------------------------------------- the swing
 SWING_THRESHOLD = 0.4                # the swing: the frames turning the blade at 40 % of its peak or more
+SWING_SAME_PEAK = 0.95               # frames turning it that close to the fastest one count as fast: the first wins
 SWING_LOOKBACK_UNITS = 24            # a hit's swing is searched from 400 ms before its animation starts
+SWING_LOOKAHEAD_UNITS = 12           # to 200 ms into it (vanilla applies the hit 133 ms into it)
+SWING_MIN_DEGREES = 30               # a blade turning slower than that per 15 fps frame does not swing
 
 
 def blade_directions(frames, bones) -> list:
@@ -539,16 +639,17 @@ def blade_speeds(directions) -> list:
     return result
 
 
-def swing_range(speeds, threshold=SWING_THRESHOLD):
-    """(first frame, end frame) of the swing: the run of frame steps around the fastest one turning the
-    blade at `threshold` of its peak or more. Frame step i is from frame i to i + 1, so the swing goes
-    from frame `first` to frame `end`. None when the blade does not turn."""
+def swing_range(speeds, threshold=SWING_THRESHOLD, min_peak=0.5):
+    """(first frame, end frame) of the swing: the run of frame steps around the fastest one (the first of
+    equally fast ones) turning the blade at `threshold` of its peak or more. Frame step i is from frame i to
+    i + 1, so the swing goes from frame `first` to frame `end`. None when the blade turns `min_peak` degrees
+    a step or less."""
     if not speeds:
         return None
-    peak_index = max(range(len(speeds)), key=lambda index: speeds[index])
-    peak = speeds[peak_index]
-    if peak <= 0.5:
+    peak = max(speeds)
+    if peak <= min_peak:
         return None
+    peak_index = next(index for index, speed in enumerate(speeds) if speed >= SWING_SAME_PEAK * peak)
     first = last = peak_index
     while first > 0 and speeds[first - 1] >= threshold * peak:
         first -= 1
@@ -561,8 +662,9 @@ def swing_clocks(timing: "GunbladeTiming", direction_of, threshold=SWING_THRESHO
     """Per hit of `timing`, (start, end) clocks of the gunblade's swing into it, or None. The blade is
     followed across the animations as they play (a downswing often starts at the end of the previous
     one): direction_of(anim_id, frame) -> its direction on that frame (None: unknown). Hit k's swing is
-    searched from SWING_LOOKBACK_UNITS before its animation (not before the previous hit's damage) to the
-    last frame of its own animation."""
+    searched from SWING_LOOKBACK_UNITS before its animation (not in the previous hit's own search) to
+    SWING_LOOKAHEAD_UNITS into it: the end of the animation is already the swing into the next hit. Only the
+    animations count, not the windows or the damage bytes, so an edit does not change the swings."""
     frames = timing.bake.frame_list if timing.bake is not None else []
     start = timing.ab_frame or 0
     directions = []
@@ -578,24 +680,25 @@ def swing_clocks(timing: "GunbladeTiming", direction_of, threshold=SWING_THRESHO
     result = []
     previous = 0
     lookback = SWING_LOOKBACK_UNITS // unit
+    lookahead = SWING_LOOKAHEAD_UNITS // unit
+    min_peak = SWING_MIN_DEGREES * unit / UNITS_PER_FRAME
     for hit in timing.hits:
         if hit.anim_start is None:
             result.append(None)
             continue
         start_frame = timing.frame_of_clock(hit.anim_start) - start
-        # the steps from a little before the hit's animation to its last frame (not into the next one)
         first = max(previous, start_frame - lookback, 0)
-        end = start_frame + max(hit.anim_frames, 1) - 1
+        end = start_frame + min(lookahead, max(hit.anim_frames, 1) - 1)
         window = speeds[first:max(end, first)]
-        found = swing_range(window, threshold)
+        found = swing_range(window, threshold, min_peak)
         result.append(None if found is None else (timing.clock_of_frame(start + first + found[0]),
                                                   timing.clock_of_frame(start + first + found[1])))
-        previous = (timing.frame_of_clock(hit.apply) - start) if hit.apply is not None else end
+        previous = end
     return result
 
 
 # ----------------------------------------------------------------------------- weapon files
-WEAPON_SEQUENCE_SECTION = 3          # a character weapon file (dXwNNN.dat): its sequences (Cronos's chunk 4)
+WEAPON_SEQUENCE_SECTION = 3          # a character weapon file (dXwNNN.dat): its sequences
 
 
 def replace_sequences_in_section(section: bytes, changes: dict) -> bytes:
@@ -625,6 +728,29 @@ def replace_sequences_in_section(section: bytes, changes: dict) -> bytes:
     while len(section) % 4:
         section.append(0)
     return bytes(section)
+
+
+def read_sequences_in_section(section: bytes) -> dict:
+    """{id (from 1): bytes} of a sequence section as it stores them (each up to the next one stored, so with
+    its padding); an empty slot (offset 0) is left out."""
+    import struct
+    count = struct.unpack_from("<H", section, 0)[0]
+    offsets = list(struct.unpack_from(f"<{count}H", section, 2))
+    result = {}
+    for index, start in enumerate(offsets):
+        if not start:
+            continue
+        higher = [offset for offset in offsets if offset > start]
+        result[index + 1] = bytes(section[start:min(higher) if higher else len(section)])
+    return result
+
+
+def dat_section(data: bytes, section_index: int) -> bytes:
+    """Section `section_index` (from 0) of a battle file."""
+    import struct
+    count = struct.unpack_from("<I", data, 0)[0]
+    offsets = list(struct.unpack_from(f"<{count + 1}I", data, 4))
+    return bytes(data[offsets[section_index]:offsets[section_index + 1]])
 
 
 def replace_dat_sequences(data: bytes, changes: dict, section_index=WEAPON_SEQUENCE_SECTION) -> bytes:

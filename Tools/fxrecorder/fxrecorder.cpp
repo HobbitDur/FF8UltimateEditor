@@ -49,6 +49,7 @@
 // [stillcamera=1: with gamecamera=1, the shots run but what is drawn stays seen from the view they start from]
 // [camvar=N: opening shot] [cameratrack=<file>: the setup's track]
 // [sequences=1: the game's sequence code runs on the actors] [castseq=N: the caster's action sequence N before and around the effect]
+// [seqonly=1: with castseq=N, that sequence alone for ticks=N ticks, no effect (the effect id is not read): its targets set first]
 // [each a:n can be a:n:x:y:z: the caster stands at that model-local offset meanwhile - AnimSeq
 // variables 0x0D-0x0F, the step forward of a cast (Squall's 0, 0, -792), default 0, 0, 0]
 // [overrides=<folder>: unsaved effect-file snapshots, preferred over magic= without changing it]
@@ -124,6 +125,10 @@ struct Opt
 	// castseq=N (with sequences=1): the caster's action sequence N runs as BattleActionSequence_Tick_MagicCast 0x50A9A0 drives it: told
 	// the files are loaded (state flag 0x10), the effect starts when it sets 0x20; the recording ends with the effect
 	int castseq = -1;
+	// seqonly=1 (with castseq=N, sequences=1): the caster's sequence N alone for ticks=N ticks - no effect: its targets set
+	// first, as the battle's action does (the 9E move's place, C3 0x10's distance), a cast's state flags answered as an effect
+	// would (loaded 0x10 at once, over 0x200 once it starts one, 0x20). Gunblade's Attack
+	bool seqonly = false;
 	// animset=ADDRESS:<file>: the animation set at this exe address is this file, as FFNx plays effect_NNN.animset (battle anim sets)
 	std::vector<std::pair<uint32_t, std::string>> animsets;
 	// recall=T:MODE,..: at the effect's tick T its setup called again, the cast context's sequence mode (+8) = MODE and its
@@ -1390,6 +1395,7 @@ static bool parse(int argc, char **argv)
 		else if (k == "stagedraw") O.stagedraw = atoi(v.c_str()) != 0;
 		else if (k == "sequences") O.sequences = atoi(v.c_str()) != 0;
 		else if (k == "castseq") O.castseq = atoi(v.c_str());
+		else if (k == "seqonly") O.seqonly = atoi(v.c_str()) != 0;
 		else if (k == "animset")
 		{
 			const size_t colon = v.find(':');
@@ -1460,7 +1466,8 @@ static bool parse(int argc, char **argv)
 		}
 		else if (k.size() == 7 && k.compare(0, 6, "weapon") == 0 && k[6] >= '0' && k[6] <= '6') O.weapon[k[6] - '0'] = v;
 	}
-	return O.eff > 0 && O.eff < 400 && (!O.schema.empty() || (!O.exe.empty() && !O.out.empty()));
+	// seqonly=: no effect is run, its id is not read (0 allowed)
+	return (O.seqonly || (O.eff > 0 && O.eff < 400)) && (!O.schema.empty() || (!O.exe.empty() && !O.out.empty()));
 }
 
 // ---------------------------------------------------------------- effect lab (FFNx's effect ports)
@@ -1846,6 +1853,25 @@ int main(int argc, char **argv)
 	};
 	if (O.sequences) CreateThread(nullptr, 0, sequence_watchdog, nullptr, 0, nullptr);
 	run_stage();                       // (its task starts drawing from its second run: the first tick has the stage too)
+	if (O.seqonly)
+	{
+		if (!real_cast) { printf("seqonly needs castseq=N, sequences=1 and the caster's model\n"); fclose(g_out); return 1; }
+		setup_targeting();
+		env_reset();
+		((void (__cdecl *)(uint32_t, int))0x505C00)(caster, O.castseq);
+		for (; t < O.ticks; t++)
+		{
+			cast_tick();
+			uint16_t &flags = *(uint16_t *)(cast_state + 0x2C);
+			flags |= 0x10;
+			if (flags & 0x20) flags = (uint16_t)((flags & ~0x20) | 0x200);
+		}
+		fclose(g_out);
+		for (int k = 0; k < 7; k++)
+			if (g_drawn_slot[k]) printf("slot %d faces %d\n", k, *(int16_t *)(0x1D972C0 + 0x9C * k + 14) & 0xFFF);
+		printf("done: sequence %d, %d ticks recorded\n", O.castseq, t);
+		return 0;
+	}
 	if (real_cast)
 	{
 		// A GF's (a character's sequence 14), BattleActionSequence_Tick_GF_Cinematic 0x50B2A0: the summoner's camera shot (its section 5, set 1), the rest of the party

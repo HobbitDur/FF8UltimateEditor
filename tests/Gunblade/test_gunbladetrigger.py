@@ -121,10 +121,43 @@ def test_a_position_the_counts_cannot_reach_asks_for_a_timing_animation(vm, anim
 @needs_exe
 def test_damage_byte_is_written_in_every_sequence(vm, anim_sets):
     timing = set_timing(vm, anim_sets, 160)
-    timing.set_damage_value(2, 9)
+    timing.set_damage_value(2, 8)
     for site in timing.hits[2].damage_sites:
-        assert timing.sequence_by_id[site.seq_id][site.offset] == 9
+        assert timing.sequence_by_id[site.seq_id][site.offset] == 8
     assert {site.seq_id for site in timing.hits[2].damage_sites} == {1, 2}
+    with pytest.raises(GunbladeError, match="8 frames"):       # frame 9 of an 8-frame animation never comes
+        timing.set_damage_value(2, 9)
+
+
+@needs_exe
+@pytest.mark.parametrize("effect_id", RENZOKUKEN)
+def test_a_followed_window_never_loses_a_damage(vm, anim_sets, effect_id):
+    """Every hit moved as late as its damage can follow: each hit keeps its animation and shows its damage
+    after its window closes (a byte past the animation's frames would hand it to the next hit)."""
+    vanilla = set_timing(vm, anim_sets, effect_id)
+    kept = [(hit.anim_id, hit.anim_start) for hit in vanilla.hits]
+    for index in range(len(vanilla.hits)):
+        timing = set_timing(vm, anim_sets, effect_id)
+        timing.frame_count_list.append(1)
+        if not timing.hits[index].damage_sites:
+            assert (effect_id, index) == (340, 6)      # the only damage not timed by a byte the tool knows
+            continue
+        closes = [hit.close for hit in timing.hits]
+        latest = timing.latest_following_close(index)
+        if latest is None:      # timed by a pause (B9): no limit, the action gets longer when it has to
+            assert timing.hits[index].damage_sites[0].kind == 'wait'
+            room = [close - UNITS_PER_FRAME - closes[index] for close in closes[index + 1:]] or [6 * UNITS_PER_FRAME]
+            timing.move_window(index, min(room[0], 6 * UNITS_PER_FRAME))
+            timing.follow_damage(index, timing.hits[index].damage_sites[0].value)
+            assert [hit.anim_id for hit in timing.hits] == [hit.anim_id for hit in vanilla.hits]
+            assert timing.hits[index].apply > timing.hits[index].close
+            continue
+        latest = min([latest] + [close - UNITS_PER_FRAME for close in closes[index + 1:]])
+        timing.move_window(index, latest - closes[index])
+        timing.follow_damage(index)
+        assert [(hit.anim_id, hit.anim_start) for hit in timing.hits] == kept
+        assert timing.hits[index].apply > timing.hits[index].close
+        assert all(hit.apply == before.apply for hit, before in zip(timing.hits, vanilla.hits) if hit.index != index)
 
 
 def test_resized_list_keeps_jumps(vm):
@@ -156,6 +189,8 @@ def test_attack_lists_move_together(vm, game_data):
 def test_swing_range():
     assert swing_range([1, 2, 30, 50, 25, 3]) == (2, 5)
     assert swing_range([0, 0]) is None
+    assert swing_range([12, 20, 9], min_peak=30) is None        # the blade hardly turns
+    assert swing_range([0, 143, 0, 0, 143, 0]) == (1, 2)        # as fast twice: the first one
 
 
 @needs_weapon

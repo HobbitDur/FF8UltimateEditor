@@ -22,6 +22,13 @@ GRID_MARGIN = 3000.     # battle units of ground around the outermost slot
 class BattleView(QWidget):
     """The battle setup panel shown under the 3D view, and what it puts into the GL widget."""
     changed = pyqtSignal()
+    # A host moving the loaded model itself (Gunblade: Squall running to his target): added to its slot,
+    # in battle units; its facing (None: the slot's); the other actors' clock (None: the loaded model's
+    # animation frame). Set per instance by the host.
+    main_offset = (0., 0., 0.)
+    main_yaw = None
+    scene_tick = None
+    view_angles = (20., 180.)     # the camera's tilt and turn when it frames the field
 
     def __init__(self, ifrit_manager, file_registry=None, parent=None, settings=None):
         super().__init__(parent)
@@ -95,8 +102,11 @@ class BattleView(QWidget):
             self._build(anim_id)
         setup = self.setup
         gl.set_model_translation(*model_root(self.ifrit_manager, anim_id, frame))
-        gl.set_preview_model_transform(setup.to_viewer(setup.main_position), -setup.main_yaw)
-        gl.set_preview_actor(setup.opponent_mesh(frame, animate=True))
+        position = np.asarray(setup.main_position, float) + np.asarray(self.main_offset, float)
+        gl.set_preview_model_transform(setup.to_viewer(position),
+                                       -(setup.main_yaw if self.main_yaw is None else self.main_yaw))
+        tick = frame if self.scene_tick is None else self.scene_tick
+        gl.set_preview_actor(setup.opponent_mesh(tick, animate=True))
         unit = setup.unit
         half = self._field_half_size()
         # the stage's floor is the ground: no grid over it
@@ -126,7 +136,7 @@ class BattleView(QWidget):
         size = float(np.max(high - low)) * self.setup.unit
         gl.set_reference_position(*centre)
         gl.zoom = max(size * 1.6, getattr(gl, 'MODEL_SIZE', 1.) * 3)
-        gl.rot_x, gl.rot_y = 20., 180.
+        gl.rot_x, gl.rot_y = self.view_angles
         gl.pan_x = gl.pan_y = 0.
         gl.update()
         self.reframe_needed = False

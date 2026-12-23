@@ -42,7 +42,7 @@ from Common.fileregistry import FileRegistry
 from FF8GameData.monsterdata import PositionType
 from FF8GameData.dat.sequencetimeline import (format_timeline_html, assumption_list,
                                               COLOUR_BY_KIND)
-from FF8GameData.dat.sequencebake import (BattleContext, EVENT_EFFECT,
+from FF8GameData.dat.sequencebake import (BattleContext, EVENT_EFFECT, model_radius,
                                           SPECIAL_VAR_GLOSSARY, special_var_name,
                                           state_flags_text, STATE_FLAG_NAME)
 from FF8GameData.dat.sequencesound import SequenceSoundResolver, SOUND_OP_CODES
@@ -1332,6 +1332,8 @@ class SequencePreviewPanel(QWidget):
             distance = max(int(round(math.hypot(dx, dz))), 1)
             self.battle_context = BattleContext(
                 target_distance=distance,
+                own_radius=model_radius(self.ifrit_manager.enemy),
+                target_radius=model_radius(getattr(setup.cast.actor_model(setup.cast.other_key()), "enemy", None)),
                 target_position=(0, 0, -distance),
                 own_slot=slot.slot_index if slot is not None and setup.encounters.is_monster else 4,
                 target_slot=setup.target_slot.value())
