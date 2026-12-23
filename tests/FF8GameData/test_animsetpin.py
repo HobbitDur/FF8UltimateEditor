@@ -32,10 +32,10 @@ def models(game_data):
 
 @pytest.fixture(scope="module")
 def converted(game_data):
-    """{effect id: (plain 30 fps set, pinned 30 fps set, pin report)} for Squall's 4-hit Renzokuken and
-    Lion Heart, Quistis's Laser Eye and Irvine's Normal Shot."""
+    """{effect id: (plain 30 fps set, pinned 30 fps set, pin report)} for Squall's 4-hit Renzokuken, the
+    one against Elnoyle / Elvoret and Lion Heart, Quistis's Laser Eye and Irvine's Normal Shot."""
     anim_sets = {info: anim_set for info, anim_set in ea.read_exe_anim_sets((ROOT / EXE).read_bytes()).items()
-                 if info.effect_id in (160, 165, 71, 188) and not info.index}
+                 if info.effect_id in (160, 161, 165, 71, 188) and not info.index}
     plain_files, _reports, errors = ea.build_export_files(anim_sets, True, game_data)
     assert not errors
     pinned_files, reports, errors = ea.build_export_files(anim_sets, True, game_data, BATTLE)
@@ -88,6 +88,52 @@ def test_weapons_stay_in_the_hand(converted, models):
         assert gaps["plain"] > 1.0, effect_id          # the fault is there without the models
         assert gaps["pinned"] <= 0.05, (effect_id, gaps)
         assert report['weapon'] > 0 and report['grip_worst_after'] <= 0.05
+
+
+def _blade_detours(anim_set, weapon):
+    """{(animation, in-between): degrees off the direct turn} where the gunblade's tip hardly moves (under
+    30 degrees between the two original frames)."""
+    bones, (drawn,) = weapon.bone_data.bones, {
+        data.bone_id for part in weapon.geometry_data.object_data for data in part.vertices_data if data.vertices}
+    points = np.array([vertex.get_list() for part in weapon.geometry_data.object_data for data in part.vertices_data
+                       for vertex in data.vertices], dtype=float) * wg._FLIP
+    tip = points[np.linalg.norm(points, axis=1).argmax()]
+    tip = tip / np.linalg.norm(tip)
+
+    def angle(a, b):
+        return float(np.degrees(np.arccos(np.clip((a @ tip) @ (b @ tip), -1, 1))))
+    result = {}
+    for anim_id, frames in enumerate(_frames(anim_set.weapon, weapon.bone_data)):
+        turn = [wg._bone_frames(frame, bones)[0][drawn] for frame in frames]
+        for k in range(1, len(frames) - 1, 2):
+            if angle(turn[k - 1], turn[k + 1]) < wg.STEADY_TIP_TURN:
+                result[anim_id, k] = (angle(turn[k - 1], turn[k]) + angle(turn[k], turn[k + 1])
+                                      - angle(turn[k - 1], turn[k + 1]))
+    return result
+
+
+def test_a_steady_gunblade_does_not_follow_a_turning_wrist(converted, models, monkeypatch):
+    weapon = models.of("Squall")['weapon']
+    for effect_id in (160, 161, 165):
+        detours = _blade_detours(converted[effect_id][1], weapon)
+        assert detours and max(detours.values()) < wg.STEADY_MIN_DETOUR, effect_id
+    # without the step the gunblade points backwards for one frame against Elnoyle / Elvoret
+    monkeypatch.setattr(wg, "straighten_steady_weapon", lambda *_args: 0)
+    followed, _report = ap.pin_anim_set(converted[161][0], models)
+    assert _blade_detours(followed, weapon)[3, 15] > 90
+
+
+def test_real_swings_are_left_alone(converted, models, monkeypatch):
+    """Only in-betweens whose blade is steady change: the big swings keep the hand's pose."""
+    weapon = models.of("Squall")['weapon']
+    monkeypatch.setattr(wg, "straighten_steady_weapon", lambda *_args: 0)
+    for effect_id in (160, 161, 165):
+        followed, _report = ap.pin_anim_set(converted[effect_id][0], models)
+        steady = _blade_detours(followed, weapon)
+        for anim_id, (old, new) in enumerate(zip(_frames(followed.weapon, weapon.bone_data),
+                                                 _frames(converted[effect_id][1].weapon, weapon.bone_data))):
+            changed = {(anim_id, k) for k, (a, b) in enumerate(zip(old, new)) if not ap._same_pose(a, b)}
+            assert changed <= set(steady), (effect_id, changed)
 
 
 def test_planted_feet_stay_planted(converted, models):

@@ -29,6 +29,11 @@ import numpy as np
 HELD_DISTANCE = 0.5
 # Below this the in-between is already in the hand: left untouched.
 MIN_CORRECTION = 0.01
+# straighten_steady_weapon: a rigid weapon whose tip turns less than this between two original frames
+# (degrees) is held steady there; a real swing turns more and is left alone...
+STEADY_TIP_TURN = 30.0
+# ... and its in-between is straightened when it takes the weapon this far off the direct turn.
+STEADY_MIN_DETOUR = 10.0
 # A weapon bone keeps one place against the grip bone over a step when it moves less than this
 # (vertex units) and turns less than RIGID_TURN (largest rotation matrix entry, ~0.6 deg); the
 # in-between then keeps it there, the bones of its chain fitted in at most CLOSE_STEPS steps,
@@ -416,6 +421,71 @@ def smooth_in_betweens(grip, body_model, weapon_model, body_frames, weapon_frame
             report['nb_changed'] += 1
         report['worst_after'] = max(report['worst_after'], farthest)
     return report
+
+
+def straighten_steady_weapon(grip, body_model, weapon_model, body_frames, weapon_frames) -> int:
+    """After smooth_in_betweens, which may carry the weapon rigidly by the hand: right for a swing,
+    wrong where the hand bone turns far while the weapon hardly moves. In Squall's Renzokuken against
+    Elnoyle / Elvoret (effect 161, animation 3, in-between 15) his wrist turns 150 degrees while the
+    gunblade counter-turns in his grip: carried by the hand, it pointed backwards along his legs for
+    1/30 s, 163 degrees off (shipped in Cronos 06a9b4c9; nine more in-betweens tilted by 5 to 28).
+    Where the weapon's tip turns less than STEADY_TIP_TURN between the two original frames and the
+    in-between leaves the direct turn by STEADY_MIN_DETOUR or more (tip or whole turn), the drawn
+    bone takes the middle of the direct turn in the model. It turns about its own joint, so the
+    handle stays in the hand; a drawn root bone is pinned again. Only rigid weapons (one drawn
+    bone): a nunchaku or a whip bends. Returns how many in-betweens changed."""
+    from FF8GameData.dat import rotation3d
+    bones = weapon_model.bone_data.bones
+    vertex_lists = {}
+    for object_data in weapon_model.geometry_data.object_data:
+        for vertices_data in object_data.vertices_data:
+            if vertices_data.vertices:
+                vertex_lists.setdefault(vertices_data.bone_id, []).extend(
+                    vertex.get_list() for vertex in vertices_data.vertices)
+    if len(vertex_lists) != 1:
+        return 0
+    drawn, vertices = next(iter(vertex_lists.items()))
+    vertices = np.array(vertices, dtype=float) * _FLIP
+    tip = vertices[np.linalg.norm(vertices, axis=1).argmax()]
+    if not np.linalg.norm(tip):
+        return 0
+    tip = tip / np.linalg.norm(tip)
+    parent = None if bones[drawn].parent_id == 0xFFFF else bones[drawn].parent_id
+
+    def degrees(cosine):
+        return float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+
+    def turns(first, second):
+        """(turn of the tip's direction, whole turn) between two rotations, degrees"""
+        return (degrees((first @ tip) @ (second @ tip)),
+                degrees((np.trace(first.T @ second) - 1) / 2))
+
+    changed = 0
+    for index in range(1, min(len(body_frames), len(weapon_frames)) - 1, 2):
+        around = [np.asarray(_bone_frames(weapon_frames[i], bones)[0][drawn]) for i in (index - 1, index, index + 1)]
+        direct = turns(around[0], around[2])
+        if direct[0] >= STEADY_TIP_TURN:
+            continue
+        detour = [a + b - c for a, b, c in zip(turns(around[0], around[1]), turns(around[1], around[2]), direct)]
+        if max(detour) < STEADY_MIN_DETOUR:
+            continue
+        frame = weapon_frames[index]
+        target = np.asarray(rotation3d.slerp_matrix(around[0].tolist(), around[2].tolist(), 0.5))
+        if parent is not None:
+            target = np.asarray(_bone_frames(frame, bones)[0][parent]).T @ target
+        near = tuple(value.get_rotate_raw() for value in frame.rotation_vector_data[drawn])
+        for value, raw in zip(frame.rotation_vector_data[drawn],
+                              rotation3d.matrix_to_euler_raw(target.tolist(), near=near)):
+            value.rotate_raw(int(round(raw)))
+        frame.bone_matrices = None
+        if parent is None:
+            before, now, after = (np.asarray(grip.offset(body_model, weapon_model, body_frames[i], weapon_frames[i]))
+                                  for i in (index - 1, index, index + 1))
+            for axis, position in enumerate(frame.position[:3]):
+                position.move_world(((before + after) / 2 - now)[axis] / ROOT_TO_VERTEX)
+            frame.bone_matrices = None
+        changed += 1
+    return changed
 
 
 def carry_last_in_between(grip, body_model, weapon_model, body_frames, weapon_frames) -> bool:

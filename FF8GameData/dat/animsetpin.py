@@ -7,7 +7,8 @@ characters' skeletons are known:
 - the weapon is not attached to a bone: its own root traces the hand (weapongrip). Blended on its own,
   it left the hand on every in-between (Squall's Renzokuken and finishers by up to 7 vertex units,
   Quistis's Blue Magic 2.0, Irvine's shots 1.1, Seifer's No Mercy 2.0): the weapon trembled at 30 Hz.
-  weapongrip.pin_frames, smooth_in_betweens and carry_last_in_between put it back in the hand;
+  weapongrip.pin_frames, smooth_in_betweens and carry_last_in_between put it back in the hand, and
+  straighten_steady_weapon keeps a weapon that hardly moves from following a wrist that turns far;
 - the root moves straight between two original frames while the leg bones turn: a foot that stands
   still on both frames around an in-between dipped or slid on it (0.2 to 0.7 vertex units on
   Squall's dashes and finishers), every other frame. pin_planted_feet bends that leg on the
@@ -234,7 +235,8 @@ def _same_pose(frame_a, frame_b) -> bool:
 
 def pin_anim_set(anim_set: AnimSet, models: CharacterModels) -> tuple:
     """(AnimSet, report) for one converted set of a character: its planted feet kept planted, then its
-    weapon pinned in the hand (pin_frames, smooth_in_betweens, carry_last_in_between) when the
+    weapon pinned in the hand (pin_frames, smooth_in_betweens, straighten_steady_weapon,
+    carry_last_in_between) when the
     character's weapon holds a steady grip. The boss sets of the Renzokuken packs, and the animations
     of another skeleton (BODY_BONE_EXCEPTIONS), are left as they are. Only odd frames change, checked
     once re-encoded: AnimSetError otherwise. report = {'feet': in-betweens moved, 'weapon':
@@ -268,6 +270,7 @@ def pin_anim_set(anim_set: AnimSet, models: CharacterModels) -> tuple:
             pinned = weapongrip.pin_frames(grip, body_model, weapon_model, body_frames, weapon_frames)
             report['grip_worst_before'] = max(report['grip_worst_before'], pinned['worst_before'])
             weapongrip.smooth_in_betweens(grip, body_model, weapon_model, body_frames, weapon_frames)
+            weapongrip.straighten_steady_weapon(grip, body_model, weapon_model, body_frames, weapon_frames)
             weapongrip.carry_last_in_between(grip, body_model, weapon_model, body_frames, weapon_frames)
             weapon_changed = sum(not _same_pose(a, b) for a, b in zip(reference, weapon_frames))
             if weapon_changed:
