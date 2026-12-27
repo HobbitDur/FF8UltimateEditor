@@ -64,9 +64,11 @@ class TonberryManager():
 
     def read_shop_file(self, file_path):
         if file_path:
-            self.file_path = file_path
             with open(file_path, "rb") as in_file:
-                self.shop_file_data.extend(in_file.read())  # one read: byte by byte took seconds on the exe
+                shop_file_data = bytearray(in_file.read())
+            # Replaces the file loaded before, and only once the read worked
+            self.shop_file_data = shop_file_data
+            self.file_path = file_path
 
     def analyze_shop_file(self):
         for shop_index in range(self.NB_SHOP):

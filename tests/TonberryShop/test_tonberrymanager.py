@@ -131,3 +131,87 @@ def test_items_past_the_game_ones_are_kept_and_named(manager, shop_file, tmp_pat
     saved = tmp_path / "saved.bin"
     manager.write_shop_file(str(saved))
     assert saved.read_bytes()[4] == 230 and saved.read_bytes()[6] == 231
+
+
+@pytest.fixture
+def other_shop_file(tmp_path):
+    """A second shop file, with nothing in common with shop_file: every slot = item 5, rare."""
+    file_path = tmp_path / "other_shop.bin"
+    file_path.write_bytes(bytes([0x05, 0x00]) * (SHOP_FILE_SIZE // 2))
+    return file_path
+
+
+class TestOpeningAnotherFile:
+    """Opening a file replaces the one loaded before (it used to be added after it)."""
+
+    def test_same_file_opened_twice_saves_back_identical(self, manager, shop_file):
+        original = shop_file.read_bytes()
+        for _ in range(2):
+            manager.read_shop_file(str(shop_file))
+            manager.analyze_shop_file()
+        manager.write_shop_file()
+        assert shop_file.read_bytes() == original
+
+    def test_second_file_is_the_one_shown_and_saved(self, manager, shop_file, other_shop_file):
+        first, second = shop_file.read_bytes(), other_shop_file.read_bytes()
+        manager.read_shop_file(str(shop_file))
+        manager.analyze_shop_file()
+        manager.read_shop_file(str(other_shop_file))
+        manager.analyze_shop_file()
+        assert all(shop.item_id == [0x05] * NB_ITEM for shop in manager.shop_info)
+        assert all(shop.rare == [True] * NB_ITEM for shop in manager.shop_info)
+        manager.write_shop_file()
+        assert other_shop_file.read_bytes() == second
+        assert shop_file.read_bytes() == first
+
+    def test_failed_read_keeps_the_loaded_file(self, manager, shop_file, tmp_path):
+        original = shop_file.read_bytes()
+        manager.read_shop_file(str(shop_file))
+        manager.analyze_shop_file()
+        missing = tmp_path / "missing.bin"
+        with pytest.raises(FileNotFoundError):
+            manager.read_shop_file(str(missing))
+        assert manager.file_path == str(shop_file)
+        assert manager.shop_file_data == original
+        manager.write_shop_file()
+        assert not missing.exists()
+        assert shop_file.read_bytes() == original
+
+    def test_file_already_doubled_keeps_its_bytes(self, manager, shop_file, other_shop_file):
+        """The files the old bug doubled are neither trimmed nor resized."""
+        doubled = shop_file.read_bytes() + other_shop_file.read_bytes()
+        shop_file.write_bytes(doubled)
+        manager.read_shop_file(str(shop_file))
+        manager.analyze_shop_file()
+        manager.write_shop_file()
+        assert shop_file.read_bytes() == doubled
+
+
+@pytest.fixture
+def widget():
+    from TonberryShop.tonberryshop import TonberryShop
+    return TonberryShop(resource_folder=RESOURCE_FOLDER,
+                        game_data_folder=str(PROJECT_ROOT / "FF8GameData"))
+
+
+class TestOpeningAnotherFileInTheWidget:
+    def test_second_file_is_the_one_shown_and_saved(self, widget, shop_file, other_shop_file):
+        first, second = shop_file.read_bytes(), other_shop_file.read_bytes()
+        widget.load_file(str(shop_file))
+        widget.load_file(str(other_shop_file))
+        assert [combo.currentData() for combo in widget.item_combo] == [0x05] * NB_ITEM
+        assert all(rare.isChecked() for rare in widget.item_rare)
+        widget.save_file()
+        assert other_shop_file.read_bytes() == second
+        assert shop_file.read_bytes() == first
+
+    def test_failed_open_does_not_redirect_the_save(self, widget, shop_file, tmp_path):
+        """The next save used to write the file still shown over the path that failed to open."""
+        original = shop_file.read_bytes()
+        widget.load_file(str(shop_file))
+        missing = tmp_path / "missing.bin"
+        with pytest.raises(FileNotFoundError):
+            widget.load_file(str(missing))
+        widget.save_file()
+        assert not missing.exists()
+        assert shop_file.read_bytes() == original

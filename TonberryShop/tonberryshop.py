@@ -113,8 +113,8 @@ class TonberryShop(QWidget):
                     combo.addItem(f"{item_id}: {name}" if item_id >= 199 else name, item_id)
 
     def load_file(self, file_name):
-        self.file_path = file_name
         self.tonberry_manager.read_shop_file(file_name)
+        self.file_path = file_name  # after the read: a failed one must not redirect the next save
         self.tonberry_manager.analyze_shop_file()
         self.reload_item()
 
