@@ -62,10 +62,21 @@ class TestPriceEntry:
         assert entry.buy_price == 2500
 
     def test_sell_price_formula(self):
-        # sell = round((buy / 10 / 2) * sell_mult) = round((1000/10/2)*3) = round(50*3) = 150
+        # sell = (buy / 10) * sell_mult / 2 = 100 * 3 / 2 = 150
         entry = PriceEntry(1, "X", price_div10=100, sell_mult=3)
         assert entry.buy_price == 1000
         assert entry.sell_price == 150
+
+    @pytest.mark.parametrize("price_div10, sell_mult, sell_price", [
+        (23, 13, 149),  # 149.5: the game drops the decimals
+        (15, 5, 37),    # 37.5
+        (5, 5, 12),     # 12.5
+        (0, 0, 1),      # the game never pays less than 1 G
+        (1, 1, 1),      # 0.5
+        (0xFFFF, 255, 8355712),
+    ])
+    def test_sell_price_is_rounded_down_like_the_game(self, price_div10, sell_mult, sell_price):
+        assert PriceEntry(1, "X", price_div10, sell_mult).sell_price == sell_price
 
     def test_to_bytes_is_four_bytes_little_endian(self):
         entry = PriceEntry(1, "X", price_div10=0x1234, sell_mult=0x56, padding=0x78)

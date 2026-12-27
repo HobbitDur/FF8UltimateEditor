@@ -18,7 +18,8 @@ class SirenWidget(QWidget):
     """price.bin editor (shop item buy/sell prices).
 
     Ported from the original Siren tool: each item has a buy price (a multiple of 10) and a
-    sell price multiplier. The sell price shown in shops is round((buy / 10 / 2) * mult)."""
+    sell price multiplier. The sell price shown in shops is (buy / 10) * mult / 2, rounded down,
+    1 G at least."""
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
         QWidget.__init__(self)
@@ -70,7 +71,8 @@ class SirenWidget(QWidget):
         self.sell_mult_spinbox.valueChanged.connect(self._on_data_changed)
 
         self.sell_price_label = QLabel("0 G")
-        self.sell_price_label.setToolTip("Sell price = round((buy price / 10 / 2) * sell multiplier)")
+        self.sell_price_label.setToolTip("Sell price = (buy price / 10) * sell multiplier / 2, rounded down like the game does, "
+                                         "1 G at least")
 
         edit_group = QGroupBox("Prices")
         edit_form = QFormLayout()
@@ -78,7 +80,7 @@ class SirenWidget(QWidget):
         edit_form.addRow("Buy price:", self.buy_spinbox)
         edit_form.addRow("Sell price multiplier:", self.sell_mult_spinbox)
         edit_form.addRow("Sell price*:", self.sell_price_label)
-        edit_form.addRow(QLabel("*Sell price = ((Buy price / 10) / 2) * Sell mult"))
+        edit_form.addRow(QLabel("*Sell price = (Buy price / 10) * Sell mult / 2, rounded down"))
         edit_group.setLayout(edit_form)
 
         self.editor_container = QWidget()

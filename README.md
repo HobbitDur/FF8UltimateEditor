@@ -123,7 +123,7 @@ Use **Audio output** to select your speakers or headphones for either Julia tab.
 
 ### Siren — item price editor (`price.bin`)
 Edits each item's buy price and sell price multiplier (the sell price the shop pays back is
-`round((buy price / 10 / 2) * sell multiplier)`). Ported from the original Siren tool.
+`(buy price / 10) * sell multiplier / 2`, rounded down like the game does, 1 G at least). Ported from the original Siren tool.
 
 ### Adding items (FFNx AddMoreItems)
 FFNx's AddMoreItems lets a mod add items 199-255 and gives the player 255 inventory slots

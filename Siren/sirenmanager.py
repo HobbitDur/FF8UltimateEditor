@@ -10,7 +10,8 @@ class PriceEntry:
         - offset 2 (byte)  : sell price multiplier
         - offset 3 (byte)  : unused padding (preserved as-is on save)
 
-    The in-game sell price is round((buy_price / 10 / 2) * sell_mult).
+    The in-game sell price is (buy_price / 10) * sell_mult / 2, without its decimals (the game
+    never rounds up: 149.5 is sold 149) and at least 1 G (FF8_EN.exe 0x4EDC50 and 0x4EBBA0).
     Item id 0 ("Nothing") is a dummy entry with a price of 0.
     """
 
@@ -33,8 +34,9 @@ class PriceEntry:
 
     @property
     def sell_price(self):
-        """The price the shop pays back when selling the item (display only)."""
-        return round((self.buy_price / self.PRICE_STEP / 2) * self.sell_mult)
+        """The price the shop pays back when selling the item, without the Sell-High ability
+        (display only)."""
+        return max(1, self.price_div10 * self.sell_mult // 2)
 
     def to_bytes(self):
         return bytes([
