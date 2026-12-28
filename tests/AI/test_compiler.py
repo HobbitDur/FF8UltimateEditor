@@ -11,7 +11,7 @@ from FF8GameData.dat.daterrors import ParamBattleTextError, ParamAptitudeError, 
     ParamMonsterAbilityError, ParamLocalVarError, ParamBattleVarError, ParamGlobalVarError, ParamTargetSlotError, ParamBoolError, \
     ParamAttackAnimationError, ParamInt16Error, ParamActivateError, ParamSceneOutSlotIdError, ParamMagicTypeError, ParamGfError, \
     ParamSlotIdEnableError, \
-    ParamCardError, ParamItemError, ParamSlotIdError, ParamScanTextError, ParamTargetAdvanceGenericError
+    ParamCardError, ParamItemError, ParamSlotIdError, ParamScanTextError, ParamTargetAdvanceGenericError, SubjectIdError
 from FF8GameData.gamedata import GameData
 from Ifrit.IfritAI.AICompiler.AICompiler import AICompiler
 
@@ -872,6 +872,29 @@ class TestAICompiler:
             compiler.game_data.load_ai_data("ai_vanilla.json")
             compiler.reset_ai_data()
         assert compiled[:9] == [43, 0, 13, 2, 43, 1, 13, 2, 10] and not any(compiled[9:])
+
+    def test_if_last_action_result(self, compiler: AICompiler):
+        """Left value 6 of ATTACKER is Cronos's AttackResult.dll: only its AI file knows it."""
+        source = """
+            if({}, ==, {})
+            {{
+                stop;
+            }}
+            """
+        compiler.game_data.load_ai_data("ai_cronos.json")
+        compiler.reset_ai_data()
+        try:
+            compiled = [compiler.compile(source.format("LAST_ACTION_RESULT", name))
+                        for name in ("Hit", "Protected", "Shelled", "Missed", "Immune", "Reflected")]
+            raw = compiler.compile(source.format("10, 6", 2).replace("==", "0"))
+        finally:
+            compiler.game_data.load_ai_data("ai_vanilla.json")
+            compiler.reset_ai_data()
+        for value, code in enumerate(compiled):
+            assert code[:10] == [2, 10, 6, 0, value, 0, 4, 0, 0, 35]
+        assert raw == compiled[2]
+        with pytest.raises(SubjectIdError):
+            compiler.compile(source.format("LAST_ACTION_RESULT", "Missed"))
 
     def test_printWithDelay(self, compiler: AICompiler):
         # The game reads 2 parameter bytes for opcode 34: the text, then the delay

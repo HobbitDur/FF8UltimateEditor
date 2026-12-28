@@ -735,6 +735,19 @@ class TestAIDecompiler:
             """
         )
 
+    def test_if_last_action_result(self, decompiler: AIDecompiler):
+        """Left value 6 of ATTACKER is Cronos's AttackResult.dll."""
+        decompiler.game_data.load_ai_data("ai_cronos.json")
+        decompiler.reset_ai_data()
+        try:
+            codes = [self.normalize_code(decompiler.decompile([2, 10, 6, 0, value, 0, 4, 0, 0, 35, 0, 0]))
+                     for value in range(6)]
+        finally:
+            decompiler.game_data.load_ai_data("ai_vanilla.json")
+            decompiler.reset_ai_data()
+        for code, name in zip(codes, ("HIT", "PROTECTED", "SHELLED", "MISSED", "IMMUNE", "REFLECTED")):
+            assert self.normalize_code(f"if(ATTACKER, LAST_ACTION_RESULT, ⩵, {name})") in code
+
     def test_printWithDelay(self, decompiler: AIDecompiler):
         bytecode = [34, 1, 5]
         code = decompiler.decompile(bytecode)

@@ -55,7 +55,7 @@ class AIDecompilerTypeResolver:
             "activate", "aptitude", "magic_type", "gforce",
             "scene_out_slot_id", "slot_id_enable", "assign_slot_id", "slot_id",
             "card", "item", "gender", "special_byte_check", "subject_id", "hp_percent",
-            "subject10", "attack_type", "command_type", "subject10_right", "scan_text"
+            "subject10", "attack_type", "command_type", "action_result", "subject10_right", "scan_text"
         ]
 
     def _get_formula_type_handlers(self):
@@ -266,6 +266,10 @@ class AIDecompilerTypeResolver:
             for command_type in self.game_data.ai_data_json.get('command_type', []):
                 normalized = self._normalize_string(command_type['data'])
                 mappings['type_values']['command_type'][command_type['id']] = normalized
+            # action_result (Cronos)
+            for action_result in self.game_data.ai_data_json.get('action_result', []):
+                normalized = self._normalize_string(action_result['data'])
+                mappings['type_values']['action_result'][action_result['id']] = normalized
         return mappings
 
     def _normalize_string(self, text):

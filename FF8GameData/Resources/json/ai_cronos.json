@@ -145,6 +145,7 @@
    {"param_id": 3, "text": "LAST ACTION COMMAND"			, "right_type":"command_type"},
    {"param_id": 4, "text": "LAST ACTION ID"         , "right_type":"int"},
    {"param_id": 5, "text": "LAST ACTION ELEMENT"     , "right_type":"magic_type"},
+   {"param_id": 6, "text": "LAST ACTION RESULT"      , "right_type":"action_result"},
    {"param_id": 203, "text": "LAST ATTACKER cOm ID"         , "right_type":"target_advanced_specific"}
   ],
   "target_basic": [
@@ -268,6 +269,14 @@
   "attack_type": [
     {"id": 0, "type": "Physical"},
     {"id": 1, "type": "Magical"}
+  ],
+  "action_result": [
+    {"id": 0, "data": "Hit", "comment": "Cronos's AttackResult.dll. It landed whole, even for 0 damage. Also before any attack. Several hits: Hit if one landed whole"},
+    {"id": 1, "data": "Protected", "comment": "It landed, halved by Protect. <= Shelled: it landed"},
+    {"id": 2, "data": "Shelled", "comment": "It landed, halved by Shell"},
+    {"id": 3, "data": "Missed", "comment": "It could work and did not: dodged, or a status that failed its roll. >= Missed: it did nothing"},
+    {"id": 4, "data": "Immune", "comment": "It could not work: immune to its statuses, to gravity, Earth on Float, Invincible..."},
+    {"id": 5, "data": "Reflected", "comment": "Sent back by Reflect. The game does not run the counter section then: only the section before a hit and the monster's turn see it"}
   ],
   "gender_type": [
     {"id": 202, "type": "Male"},

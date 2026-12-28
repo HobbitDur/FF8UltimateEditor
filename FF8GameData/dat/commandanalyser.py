@@ -995,6 +995,9 @@ class CommandAnalyser:
     def __get_possible_attack_type(self):
         return [{'id': val_dict['id'], 'data': val_dict['type']} for id, val_dict in enumerate(self.game_data.ai_data_json["attack_type"])]
 
+    def __get_possible_action_result(self):
+        return [{'id': val_dict['id'], 'data': val_dict['data']} for val_dict in self.game_data.ai_data_json.get("action_result", [])]
+
     def __get_possible_command_type(self):
         return [{'id': val_dict['id'], 'data': val_dict['data']} for id, val_dict in enumerate(self.game_data.ai_data_json["command_type"])]
 
@@ -1271,6 +1274,14 @@ class CommandAnalyser:
                     else:
                         right_subject = {'text': '{}', 'param': param[0]}
                     list_param_possible_right = self.__get_possible_command_type()
+                elif right_param_type == 'action_result':
+                    list_param_possible_right = self.__get_possible_action_result()
+                    param = [x['data'] for x in list_param_possible_right if x['id'] == op_code_right_condition_param]
+                    if not param:
+                        print(f"action_result {op_code_right_condition_param} not found")
+                        right_subject = {'text': '{}', 'param': op_code_right_condition_param}
+                    else:
+                        right_subject = {'text': '{}', 'param': param[0]}
                 elif right_param_type in ('int', "int16", "slot_id"):
                     right_subject = {'text': '{}', 'param': op_code_right_condition_param}
                 elif right_param_type == "special_byte_check":
