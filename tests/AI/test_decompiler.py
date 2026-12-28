@@ -715,6 +715,26 @@ class TestAIDecompiler:
         decompiler.game_data.load_ai_data("ai_vanilla.json")
         decompiler.reset_ai_data()
 
+    def test_addCast_and_useCasts(self, decompiler: AIDecompiler):
+        """Opcodes 13 and 10 are Cronos's AddCast.dll: with its AI file they are addCast(line) and useCasts()."""
+        bytecode = [43, 0, 13, 2, 43, 1, 13, 2, 10]
+        decompiler.game_data.load_ai_data("ai_cronos.json")
+        decompiler.reset_ai_data()
+        try:
+            code = self.normalize_code(decompiler.decompile(bytecode))
+        finally:
+            decompiler.game_data.load_ai_data("ai_vanilla.json")
+            decompiler.reset_ai_data()
+        assert code == self.normalize_code(
+            """
+            targetBattleSlot(0);
+            addCast(2);
+            targetBattleSlot(1);
+            addCast(2);
+            useCasts();
+            """
+        )
+
     def test_printWithDelay(self, decompiler: AIDecompiler):
         bytecode = [34, 1, 5]
         code = decompiler.decompile(bytecode)

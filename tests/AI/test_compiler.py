@@ -855,6 +855,24 @@ class TestAICompiler:
         compiler.game_data.load_ai_data("ai_vanilla.json")
         compiler.reset_ai_data()
 
+    def test_addCast_and_useCasts(self, compiler: AICompiler):
+        """Opcodes 13 and 10 are Cronos's AddCast.dll: with its AI file they are addCast(line) and useCasts()."""
+        compiler.game_data.load_ai_data("ai_cronos.json")
+        compiler.reset_ai_data()
+        try:
+            compiled = compiler.compile(
+                """
+                targetBattleSlot(0);
+                addCast(2);
+                targetBattleSlot(1);
+                addCast(2);
+                useCasts();
+                """)
+        finally:
+            compiler.game_data.load_ai_data("ai_vanilla.json")
+            compiler.reset_ai_data()
+        assert compiled[:9] == [43, 0, 13, 2, 43, 1, 13, 2, 10] and not any(compiled[9:])
+
     def test_printWithDelay(self, compiler: AICompiler):
         # The game reads 2 parameter bytes for opcode 34: the text, then the delay
         # First declare different source code case
