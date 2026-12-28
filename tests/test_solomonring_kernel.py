@@ -1655,6 +1655,37 @@ def test_the_cronos_box_makes_the_padding_a_revive_percent(qapp, tmp_path, secti
 
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
+def test_the_cronos_box_makes_the_padding_a_repeat_hit_loss(qapp, tmp_path):
+    """Cronos's RepeatHitDamage.dll reads magic byte 0x3A as what a spell loses each time it hits the same target again.
+    With the Cronos box it is an editable field (0-255); without it, the greyed vanilla padding. The value typed is saved
+    in that byte, and only there: 0x3B, the other half of the padding, stays 0."""
+    work = tmp_path / "kernel.bin"
+    work.write_bytes(KERNEL.read_bytes())
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    widget.load_file(str(work))
+    widget.cronos_check.setChecked(False)
+    tab = widget._section_tabs[2]
+    index = _select_entry_named(tab, "Fire")
+    spin = tab._field_widgets["unknown_0x3a"][2]
+    label = next(lbl for field, lbl, _outer in tab._cronos_fields if field["name"] == "unknown_0x3a")
+    assert label.text() == "Unused (padding)" and not spin.isEnabled() and spin.value() == 0
+    widget.cronos_check.setChecked(True)
+    assert label.text() == "Damage lost on repeat hits" and spin.isEnabled() and spin.maximum() == 255
+    assert "RepeatHitDamage" in label.toolTip()
+    spin.setValue(110)
+    widget._save_kernel()
+
+    saved = work.read_bytes()
+    entry = int.from_bytes(saved[8:12], "little") + index * 60  # the header's 2nd section: the spells, 60 bytes each
+    assert saved[entry + 0x3A] == 110 and saved[entry + 0x3B] == 0
+    reloaded = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
+    reloaded.load_file(str(work))
+    data, _ = _snapshot(reloaded.game_data, work)
+    original, _ = _snapshot(reloaded.game_data, KERNEL)
+    assert [section for section in data if data[section] != original[section]] == [2]     # nothing else moved
+
+
+@pytest.mark.ff8data("extracted_files/main/kernel.bin")
 def test_added_enemy_attack_copies_the_selected_one(qapp, tmp_path):
     """FFNx's AddMoreEnemyAttack reads enemy attacks past the original 384. "+ Add entry" on
     Enemy Attacks appends id 384 as a copy of the selected attack (its own name aside), keeps

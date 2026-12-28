@@ -527,10 +527,20 @@
    {
     "name": "unknown_0x3a",
     "offset": 58,
-    "size": 2,
+    "size": 1,
     "label": "Unused (padding)",
     "group": "Misc",
-    "help": "No code references these 2 bytes (IDA: 0 xrefs).",
+    "help": "No code references this byte (IDA: 0 xrefs).",
+    "readonly": true,
+    "cronos": {"label": "Damage lost on repeat hits", "help": "Cronos RepeatHitDamage.dll: how much less this spell does when it hits a target already hit in the same action. hit = 1 for the first hit on that target, 2 for the next...\n0 = always 100% (vanilla).\n1-100: damage% = 100 - (hit - 1) x value. 20 gives 100, 80, 60, 40, 20, 10.\n101-255: damage% = 100 - (value - 100) x hit x (hit - 1) / 2, a loss that grows. 110 gives 100, 90, 70, 40, 10.\nNever under 10%.\nHits are counted per target, over one action: all the hits of a spell (Meteor), all the casts of a Double, Triple or Slot, everything a monster does in one turn (several use() in its AI). A miss does not count. Every other hit does, but only a spell is lowered, each by its own value. Whoever casts the spell: characters too.", "readonly": false, "max": 255}
+   },
+   {
+    "name": "unknown_0x3b",
+    "offset": 59,
+    "size": 1,
+    "label": "Unused (padding)",
+    "group": "Misc",
+    "help": "No code references this byte (IDA: 0 xrefs).",
     "readonly": true
    }
   ],
