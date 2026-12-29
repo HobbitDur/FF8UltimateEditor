@@ -125,7 +125,7 @@ class BattleContext:
                  nb_target_hit=1, another_entity_busy=1, encounter_id=0, invisible=0,
                  target_effect_y_offset_f0=0, target_effect_y_offset_f1=0,
                  weapon_word_28=0, weapon_word_30=0, weapon_word_32=0,
-                 original_scene_out_x=0, neutral_scale=_PSX_ONE, idle_sequence_id=1,
+                 original_position_z=0, neutral_scale=_PSX_ONE, idle_sequence_id=1,
                  target_position=None, effect_signal_ready=True, seed=0):
         self.own_slot = own_slot                      # C3 0x1B
         self.target_slot = target_slot                # C3 0x18
@@ -154,7 +154,7 @@ class BattleContext:
         self.weapon_word_28 = weapon_word_28          # C3 0x14
         self.weapon_word_30 = weapon_word_30          # C3 0x15
         self.weapon_word_32 = weapon_word_32          # C3 0x16
-        self.original_scene_out_x = original_scene_out_x  # C3 0x2C
+        self.original_position_z = original_position_z  # C3 0x2C at the start of the sequence
         # What the engine's scale fields hold for "unscaled". The model's own scale in the
         # file is 1024-neutral (monsterdata.ScaleType) but the runtime field E5 0x24-0x27
         # writes has not been pinned down, so it is a knob rather than a hidden constant:
@@ -1093,7 +1093,8 @@ class _Interpreter:
         if parameter == 0x2A:
             return self.model_radius_raw
         if parameter == 0x2C:
-            return self._assume(parameter, "original sceneout Z", context.original_scene_out_x)
+            # The preview counts the entity's place from where it stood when the sequence started.
+            return self._assume(parameter, "original position Z", context.original_position_z) + self.move_anchor[1]
         if parameter == 0x2E:
             return self._assume(parameter, "another entity busy",
                                 context.another_entity_busy)
@@ -1163,7 +1164,9 @@ class _Interpreter:
         elif parameter == 0x2A:
             self.model_radius_raw = value
         elif parameter == 0x2C:
-            self.position[0] = value
+            # The entity's place on the stage and the one it comes back to, on Z (0x5048E0: based_position_z and
+            # original_sceneout_position_z), not the offset of the model: how the Tonberries walk.
+            self.move_position[1] = self.move_anchor[1] = value - self.context.original_position_z
 
 
 def _annotate_local_writes(frame_list):

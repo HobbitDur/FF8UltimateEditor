@@ -327,6 +327,17 @@ class TestMoveTaskAndChaining:
                        context=context)
         assert all(frame.move_position == (0, 0, 0) for frame in result.frame_list)
 
+    def test_e5_2c_walks_the_entity_forward_on_the_stage(self, game_data):
+        # Tonberry's walk (c0m056 sequence 12) in 3 steps: turn to the neutral direction, then 12 more
+        # on the original position Z each frame. X and the model's own offset never move.
+        walk = [0xC3, 0x1C, 0xE5, 0x17, 0xC1, 0x03, 0xE5, 0x7F,
+                0xC3, 0x2C, 0xC5, 0x0C, 0xE5, 0x2C, 0xA1, 0xC3, 0x7F, 0xC5, 0xFF, 0xE5, 0x7F, 0xE7, 0xF3, 0xA9]
+        for start in (0, -1500):
+            result = _bake(game_data, [walk], context=BattleContext(original_position_z=start))
+            assert [frame.move_position for frame in result.frame_list[:3]] == [(0, 0, 12), (0, 0, 24), (0, 0, 36)]
+            assert all(frame.position == (0, 0, 0) for frame in result.frame_list)
+            assert result.frame_list[0].rotation_y == 2048
+
     def test_the_9e_target_position_is_a_named_assumption(self, game_data):
         result = _bake(game_data, [[0x9E, 0x00, 0x04, 0xA1, 0xA9]])
         assert any("9E move" in what for _f, _p, what, _v in result.assumption_list)
