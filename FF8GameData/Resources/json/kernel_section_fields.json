@@ -213,6 +213,7 @@
    },
    {
     "name": "draw_resist",
+    "formula": "draw_resist",
     "offset": 12,
     "size": 1,
     "label": "Draw resist",
@@ -243,7 +244,7 @@
     "group": "General",
     "help": "No code references this byte (IDA: 0 xrefs).",
     "readonly": true,
-    "cronos": {"label": "Revive HP %", "help": "Cronos RevivePercent.dll: the HP a revive with this spell gives back (Life, attack type Revive), in % of the target's max HP, in battle and from the field Magic menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Spell power keeps its own use: the damage the spell deals to a Zombie target.", "readonly": false, "max": 100}
+    "cronos": {"label": "Revive HP %", "formula": "revive_percent", "help": "Cronos RevivePercent.dll: the HP a revive with this spell gives back (Life, attack type Revive), in % of the target's max HP, in battle and from the field Magic menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Spell power keeps its own use: the damage the spell deals to a Zombie target.", "readonly": false, "max": 100}
    },
    {
     "name": "status_2",
@@ -269,11 +270,12 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "General",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
     "name": "j_hp",
+    "formula": "junction_hp",
     "offset": 23,
     "size": 1,
     "label": "J-HP",
@@ -281,6 +283,7 @@
    },
    {
     "name": "j_str",
+    "formula": "junction_str",
     "offset": 24,
     "size": 1,
     "label": "J-STR",
@@ -288,6 +291,7 @@
    },
    {
     "name": "j_vit",
+    "formula": "junction_vit",
     "offset": 25,
     "size": 1,
     "label": "J-VIT",
@@ -295,6 +299,7 @@
    },
    {
     "name": "j_mag",
+    "formula": "junction_mag",
     "offset": 26,
     "size": 1,
     "label": "J-MAG",
@@ -302,6 +307,7 @@
    },
    {
     "name": "j_spr",
+    "formula": "junction_spr",
     "offset": 27,
     "size": 1,
     "label": "J-SPR",
@@ -309,6 +315,7 @@
    },
    {
     "name": "j_spd",
+    "formula": "junction_spd",
     "offset": 28,
     "size": 1,
     "label": "J-SPD",
@@ -316,6 +323,7 @@
    },
    {
     "name": "j_eva",
+    "formula": "junction_eva",
     "offset": 29,
     "size": 1,
     "label": "J-EVA",
@@ -323,6 +331,7 @@
    },
    {
     "name": "j_hit",
+    "formula": "junction_hit",
     "offset": 30,
     "size": 1,
     "label": "J-HIT",
@@ -330,6 +339,7 @@
    },
    {
     "name": "j_luck",
+    "formula": "junction_luck",
     "offset": 31,
     "size": 1,
     "label": "J-LUCK",
@@ -345,6 +355,7 @@
    },
    {
     "name": "j_elem_attack_value",
+    "formula": "junction_elem_attack",
     "offset": 33,
     "size": 1,
     "label": "J-Elem attack value",
@@ -360,6 +371,7 @@
    },
    {
     "name": "j_elem_defense_value",
+    "formula": "junction_elem_defense",
     "offset": 35,
     "size": 1,
     "label": "J-Elem defense value",
@@ -368,6 +380,7 @@
    },
    {
     "name": "j_status_attack_value",
+    "formula": "junction_status_attack",
     "offset": 36,
     "size": 1,
     "label": "J-Status attack value",
@@ -375,6 +388,7 @@
    },
    {
     "name": "j_status_defense_value",
+    "formula": "junction_status_defense",
     "offset": 37,
     "size": 1,
     "label": "J-Status defense value",
@@ -532,7 +546,7 @@
     "group": "Misc",
     "help": "No code references this byte (IDA: 0 xrefs).",
     "readonly": true,
-    "cronos": {"label": "Damage lost on repeat hits", "help": "Cronos RepeatHitDamage.dll: how much less this spell does when it hits a target already hit in the same action. hit = 1 for the first hit on that target, 2 for the next...\n0 = always 100% (vanilla).\n1-100: damage% = 100 - (hit - 1) x value. 20 gives 100, 80, 60, 40, 20, 10.\n101-255: damage% = 100 - (value - 100) x hit x (hit - 1) / 2, a loss that grows. 110 gives 100, 90, 70, 40, 10.\nNever under 10%.\nHits are counted per target, over one action: all the hits of a spell (Meteor), all the casts of a Double, Triple or Slot, everything a monster does in one turn (several use() in its AI). A miss does not count. Every other hit does, but only a spell is lowered, each by its own value. Whoever casts the spell: characters too.", "readonly": false, "max": 255}
+    "cronos": {"label": "Damage lost on repeat hits", "formula": "repeat_hits", "help": "Cronos RepeatHitDamage.dll: how much less this spell does when it hits a target already hit in the same action. hit = 1 for the first hit on that target, 2 for the next...\n0 = always 100% (vanilla).\n1-100: damage% = 100 - (hit - 1) x value. 20 gives 100, 80, 60, 40, 20, 10.\n101-255: damage% = 100 - (value - 100) x hit x (hit - 1) / 2, a loss that grows. 110 gives 100, 90, 70, 40, 10.\nNever under 10%.\nHits are counted per target, over one action: all the hits of a spell (Meteor), all the casts of a Double, Triple or Slot, everything a monster does in one turn (several use() in its AI). A miss does not count. Every other hit does, but only a spell is lowered, each by its own value. Whoever casts the spell: characters too.", "readonly": false, "max": 255}
    },
    {
     "name": "unknown_0x3b",
@@ -1866,6 +1880,7 @@
    },
    {
     "name": "boost_param_1",
+    "formula": "boost_time",
     "offset": 128,
     "size": 1,
     "group": "General",
@@ -1874,6 +1889,7 @@
    },
    {
     "name": "boost_param_2",
+    "formula": "boost_time",
     "offset": 129,
     "size": 1,
     "group": "General",
@@ -2134,7 +2150,7 @@
     "size": 1,
     "label": "Attack crit bonus",
     "group": "Data",
-    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK - but a MONSTER has no LUCK stat (always 0), so here the chance is exactly this/256 and this byte is the only source of crits for the monster. 255 = always crits. A crit doubles physical damage. Only crit-rolling Attack Types read it (Physical, % physical, Physical ignore VIT). Click f(x) for detail.",
+    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK - but a MONSTER has no LUCK stat (always 0), so here the chance is exactly this/256 and this byte is the only source of crits for the monster. 255 = always crits. A crit doubles physical damage. Only the physical attack types read it (1, 7, 9, 18, 34, 36): greyed for the others, magic never crits. Click f(x) for detail.",
     "formula": "monster_crit"
    },
    {
@@ -2143,7 +2159,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -2649,7 +2665,7 @@
     "size": 1,
     "label": "Crit bonus",
     "group": "Data",
-    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Ignored for Squall's gunblades (Attack Type 10): they never roll a crit - the trigger replaces it. Click f(x) for detail.",
+    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Ignored for Squall's gunblades (Attack Type 10): they never roll a crit - the trigger replaces it. Click f(x) for detail.",
     "formula": "weapon_crit"
    },
    {
@@ -2698,6 +2714,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 8,
     "size": 1,
     "label": "Attack power",
@@ -2782,6 +2799,7 @@
    },
    {
     "name": "element_percent",
+    "formula": "element_percent",
     "offset": 14,
     "size": 1,
     "label": "Element attack %",
@@ -2794,7 +2812,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -2835,6 +2853,7 @@
   "fields": [
    {
     "name": "crisis_level_hp_mult",
+    "formula": "crisis_hp",
     "offset": 2,
     "size": 1,
     "label": "Crisis level HP multiplier",
@@ -2859,6 +2878,7 @@
    },
    {
     "name": "limit_break_param",
+    "formula": "renzokuken_power",
     "offset": 5,
     "size": 1,
     "label": "Limit break param",
@@ -3161,6 +3181,7 @@
    },
    {
     "name": "eva_scaling",
+    "formula": "cronos_eva",
     "offset": 11,
     "size": 1,
     "mask": 240,
@@ -3295,7 +3316,7 @@
     "group": "Data",
     "help": "Unused - 0x00 for all 33 items; its only xref is pointer arithmetic in getTextBattleItem's non-battle-item branch, not a semantic read.",
     "readonly": true,
-    "cronos": {"label": "Revive HP %", "help": "Cronos RevivePercent.dll: the HP a revive with this item gives back (Phoenix Down, Mega Phoenix: attack type Revive), in % of the target's max HP, in battle and from the field Item menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Med Data doubles it in battle (at most max HP). Attack power keeps its own use: the damage the item deals to a Zombie target.", "readonly": false, "max": 100}
+    "cronos": {"label": "Revive HP %", "formula": "revive_percent", "help": "Cronos RevivePercent.dll: the HP a revive with this item gives back (Phoenix Down, Mega Phoenix: attack type Revive), in % of the target's max HP, in battle and from the field Item menu. 0 = vanilla (1/8 of max HP), 1-100 = that %, above 100 counts as 100; at least 1 HP. Med Data doubles it in battle (at most max HP). Attack power keeps its own use: the damage the item deals to a Zombie target.", "readonly": false, "max": 100}
    },
    {
     "name": "status_attack_enabler",
@@ -3303,7 +3324,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -3326,11 +3347,12 @@
    },
    {
     "name": "hit_rate",
+    "formula": "item_hit",
     "offset": 20,
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
+    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
    },
    {
     "name": "random_select_flag",
@@ -3404,6 +3426,7 @@
    },
    {
     "name": "gf_power",
+    "formula": "nonj_gf_damage",
     "offset": 5,
     "size": 1,
     "label": "GF power",
@@ -3416,7 +3439,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -3549,15 +3572,16 @@
     "size": 1,
     "label": "Power mod",
     "group": "Data",
-    "help": "Flat power modifier added inside the GF damage formula (levelMod×GFLvl/10 + Power + powerMod). Click f(x) on Level mod for the full formula."
+    "help": "Flat power modifier added inside the GF damage formula (levelMod×GFLvl/10 + Power + powerMod)."
    },
    {
     "name": "level_mod",
+    "formula": "nonj_level_mod",
     "offset": 19,
     "size": 1,
     "label": "Level mod",
     "group": "Data",
-    "help": "Scales the GF-level term of the GF damage formula (levelMod×GFLvl/10 + Power + powerMod). Click f(x) for the full GF damage."
+    "help": "Scales the GF-level term of the GF damage formula (levelMod×GFLvl/10 + Power + powerMod). The game also loads it as the hit rate (Battle_applyDamage 0x48FFDC): a physical, curative item or fixed damage type reads it as that."
    }
   ],
   "text_labels": [
@@ -3604,6 +3628,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 5,
     "size": 1,
     "label": "Attack power",
@@ -3652,7 +3677,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -3779,6 +3804,7 @@
    },
    {
     "name": "increase_value",
+    "formula": "stat_percent",
     "offset": 6,
     "size": 1,
     "label": "Increase value",
@@ -3897,6 +3923,7 @@
    },
    {
     "name": "increase_value",
+    "formula": "gf_percent",
     "offset": 7,
     "size": 1,
     "label": "Increase value",
@@ -4002,6 +4029,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 7,
     "size": 1,
     "label": "Attack power",
@@ -4096,6 +4124,7 @@
    },
    {
     "name": "element_percent",
+    "formula": "element_percent",
     "offset": 14,
     "size": 1,
     "label": "Element attack %",
@@ -4108,7 +4137,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -4256,7 +4285,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -4265,7 +4294,7 @@
     "size": 1,
     "label": "Crit bonus",
     "group": "Data",
-    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Click f(x) for detail.",
+    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Click f(x) for detail.",
     "formula": "weapon_crit"
    },
    {
@@ -4316,11 +4345,12 @@
    },
    {
     "name": "hit_rate",
+    "formula": "blue_magic_hit",
     "offset": 7,
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
+    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
    }
   ],
   "entry_names": [
@@ -4413,6 +4443,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 7,
     "size": 1,
     "label": "Attack power",
@@ -4507,6 +4538,7 @@
    },
    {
     "name": "element_percent",
+    "formula": "element_percent",
     "offset": 14,
     "size": 1,
     "label": "Element attack %",
@@ -4519,7 +4551,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -4547,7 +4579,7 @@
     "size": 1,
     "label": "Crit increase",
     "group": "Data",
-    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Click f(x) for detail.",
+    "help": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Click f(x) for detail.",
     "formula": "weapon_crit"
    },
    {
@@ -4588,6 +4620,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 7,
     "size": 1,
     "label": "Attack power",
@@ -4681,6 +4714,7 @@
    },
    {
     "name": "element_percent",
+    "formula": "element_percent",
     "offset": 14,
     "size": 1,
     "label": "Element attack %",
@@ -4693,7 +4727,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -5802,6 +5836,7 @@
    },
    {
     "name": "attack_power",
+    "formula": "ability_damage",
     "offset": 5,
     "size": 1,
     "label": "Attack power",
@@ -5895,6 +5930,7 @@
    },
    {
     "name": "element_percent",
+    "formula": "element_percent",
     "offset": 12,
     "size": 1,
     "label": "Element attack %",
@@ -5907,7 +5943,7 @@
     "size": 1,
     "label": "Status attack accuracy",
     "group": "Data",
-    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a flat % cure chance for Curative Item family, unconditional (byte unused) for Curative Magic/Revive, an action-success gate for LV Up/Down, or unused entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+    "help": "Accuracy for inflicting/curing the statuses below - what it actually does depends on this entry's Attack Type: an STR/VIT or MAG/SPR inflict roll for physical/magic attacks, a cure chance without stats for the Curative Item family, an action-success gate for LV Up/Down, the status chance against a Zombie for Revive, and unused (greyed) for Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "formula": "status_accuracy"
    },
    {
@@ -6617,6 +6653,7 @@
    },
    {
     "name": "magic_1_count",
+    "formula": "slot_casts",
     "offset": 1,
     "size": 1,
     "label": "Magic 1 count",
@@ -6635,6 +6672,7 @@
    },
    {
     "name": "magic_2_count",
+    "formula": "slot_casts",
     "offset": 3,
     "size": 1,
     "label": "Magic 2 count",
@@ -6653,6 +6691,7 @@
    },
    {
     "name": "magic_3_count",
+    "formula": "slot_casts",
     "offset": 5,
     "size": 1,
     "label": "Magic 3 count",
@@ -6671,6 +6710,7 @@
    },
    {
     "name": "magic_4_count",
+    "formula": "slot_casts",
     "offset": 7,
     "size": 1,
     "label": "Magic 4 count",
@@ -6689,6 +6729,7 @@
    },
    {
     "name": "magic_5_count",
+    "formula": "slot_casts",
     "offset": 9,
     "size": 1,
     "label": "Magic 5 count",
@@ -6707,6 +6748,7 @@
    },
    {
     "name": "magic_6_count",
+    "formula": "slot_casts",
     "offset": 11,
     "size": 1,
     "label": "Magic 6 count",
@@ -6725,6 +6767,7 @@
    },
    {
     "name": "magic_7_count",
+    "formula": "slot_casts",
     "offset": 13,
     "size": 1,
     "label": "Magic 7 count",
@@ -6743,6 +6786,7 @@
    },
    {
     "name": "magic_8_count",
+    "formula": "slot_casts",
     "offset": 15,
     "size": 1,
     "label": "Magic 8 count",

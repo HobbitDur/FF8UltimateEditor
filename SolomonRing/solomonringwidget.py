@@ -12,7 +12,7 @@ from Common.fileregistry import FileRegistry
 from FF8GameData.gamedata import GameData
 from FF8GameData import itemids
 from FF8GameData.kernel.kernelmanager import KernelManager
-from SolomonRing import formula_specs
+from SolomonRing import attack_reads, formula_specs
 from SolomonRing.kernellookups import LookupRegistry
 from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.kernelsectiontab import KernelSectionTab
@@ -87,7 +87,7 @@ class SolomonRingWidget(QWidget):
         self.registry = LookupRegistry(self.game_data, game_data_folder)
         cronos = bool(settings.value(self.CRONOS_KEY, defaultValue=False, type=bool)) if settings is not None else False
         self.registry.set_cronos_effects(cronos)
-        formula_specs.CRONOS_ATTACK_TYPES = cronos
+        formula_specs.set_cronos(cronos)
         formula_specs.SECTION_ENTRY = self._section_entry   # Blue Magic params read their spell's type
         self.loaded_filename = None
 
@@ -124,6 +124,8 @@ class SolomonRingWidget(QWidget):
         self.unlock_check.setToolTip(
             "Off (default): a field the unmodified game never reads is shown - so you can see its "
             "value - but greyed out, so you cannot change something that does nothing.\n"
+            "The same goes for a value the entry's attack type does not read: the crit bonus of a magic attack, "
+            "the power of Scan...\n"
             "On: every field becomes editable, for a mod that gave those bytes/flags a purpose. "
             "This only changes what the UI lets you edit; loading and saving are identical either way.")
         self.unlock_check.toggled.connect(self._set_unlock_all)
@@ -140,6 +142,7 @@ class SolomonRingWidget(QWidget):
             "(MissingHpPower.dll): a magic attack whose power is the kernel power + 18 x min(1, (1 - HP / max HP) / 0.9).\n"
             "Magic byte 0x0F and battle item byte 0x0C (vanilla padding) become \"Revive HP %\" (RevivePercent.dll):\n"
             "the HP Life, Phoenix Down or Mega Phoenix gives back, in % of max HP (0 = vanilla 1/8, at most 100).\n"
+            "The f(x) previews show Cronos's formulas, and the fields an attack type does not read (greyed) are Cronos's.\n"
             "Only names, previews and those fields change: the values loaded and saved are the same either way.")
         self.cronos_check.setChecked(self.registry.cronos_effects)
         self.cronos_check.toggled.connect(self._set_cronos)
@@ -157,6 +160,8 @@ class SolomonRingWidget(QWidget):
                 self._tab_index_by_section[section_id] = index
         main_layout.addWidget(self.tabs)
         self._add_cronos_extension()
+        self._section_tabs[attack_reads.BLUE_MAGIC_SECTION]._field_widgets["attack_type"][2] \
+            .currentIndexChanged.connect(self._blue_magic_type_changed)
         self._restore_current_tab()
         self.tabs.currentChanged.connect(self._remember_current_tab)
 
@@ -191,6 +196,12 @@ class SolomonRingWidget(QWidget):
         opened ones, IfritMonsterWidget.battle_setup_monsters)."""
         BATTLE_SETUP.monsters_provider = provider
 
+    def _blue_magic_type_changed(self, _=None):
+        """The rows of the Blue Magic parameters are greyed by their spell's attack type, in the tab beside theirs."""
+        self._section_tabs[attack_reads.BLUE_MAGIC_SECTION].commit()     # the rows read the entry, not the form
+        for sync in self._section_tabs[attack_reads.BLUE_MAGIC_PARAM_SECTION]._enable_syncs:
+            sync()
+
     def _set_unlock_all(self, unlocked):
         """Apply the "unlock unused fields" switch to every section tab at once."""
         for tab in self._section_tabs.values():
@@ -201,7 +212,7 @@ class SolomonRingWidget(QWidget):
         """The Cronos box: the effect lists name Cronos's own effects (or show their slots as free), the attack
         type lists Cronos's own attack types, and the formula previews show their routine."""
         self.registry.set_cronos_effects(enabled)
-        formula_specs.CRONOS_ATTACK_TYPES = bool(enabled)
+        formula_specs.set_cronos(enabled)
         for tab in self._section_tabs.values():
             tab.refresh_dynamic_combos(lookups=("attack_animation", "attack_type"))
             tab.set_cronos(enabled)   # the bytes a Cronos DLL gives a meaning (RevivePercent's revive %)

@@ -329,10 +329,15 @@ class FormulaPopup(QDialog):
     def _reset(self):
         fs.reset_params()
         self._cronos_check.blockSignals(True)
-        self._cronos_check.setChecked(False)
+        self._cronos_check.setChecked(bool(fs.PARAM_VALUES["cronos_formula"]))    # as SolomonRing's Cronos box
         self._cronos_check.blockSignals(False)
         self._apply_overrides()
         self._recompute()
+
+    def refresh(self):
+        """Show the field again after the Cronos box changed what the game does with it."""
+        if self.isVisible() and self._field is not None:
+            self.show_for(self._field)
 
     def _current_entry(self):
         row = getattr(self._tab, "_current_index", -1)

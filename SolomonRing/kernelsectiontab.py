@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 
 from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.menu_refine_reference import MenuRefineReference
+from SolomonRing import attack_reads, formula_specs
 from SolomonRing.formula_popup import FormulaPopup
 from SolomonRing.attack_behaviour import AttackBehaviourPanel
 from SolomonRing.duel_buttons_panel import DuelButtonsPanel
@@ -208,6 +209,7 @@ class KernelSectionTab(QWidget):
         # replace the field's own. (field, label, outer widget) of each, and the widgets it unlocks.
         self._cronos_fields = []
         self._cronos_unlocked = set()    # id() of the locked widgets the Cronos box opens
+        self._cronos_formula_buttons = []    # f(x) buttons of the values only a Cronos DLL reads
         self._cronos = False
         # A byte a Cronos DLL reads as other fields (HP c4 = EvaFormula's two 4-bit values): the vanilla field
         # says "hidden_with_cronos", the Cronos ones "cronos_only", and the box shows one side or the other:
@@ -274,6 +276,7 @@ class KernelSectionTab(QWidget):
         self._form_layout = QVBoxLayout(self._form_host)
         self._build_form()
         self._wire_enable_when()
+        self._wire_attack_type_reads()
         self.set_cronos(getattr(self.registry, "cronos_effects", False))
         self._form_layout.addStretch()
         scroll.setWidget(self._form_host)
@@ -770,6 +773,49 @@ class KernelSectionTab(QWidget):
             self._enable_syncs.append(_sync)
             _sync()
 
+    def _wire_attack_type_reads(self):
+        """Grey the values the entry's attack type never reads (a magic attack's crit bonus, Scan's power...), per
+        attack_reads, and say why in their tooltip. Live: follows the attack type, the Cronos box and the unlock box."""
+        roles = {name: role for name, role in attack_reads.FIELD_ROLES.get(self.section_id, {}).items()
+                 if name in self._field_widgets}
+        if not roles:
+            return
+        self._attack_read_roles = roles
+        self._attack_read_unused = {}           # field name -> why it is greyed now, for the tooltip
+        source = self._field_widgets.get("attack_type")
+        if source is not None:
+            source[2].currentIndexChanged.connect(self._sync_attack_type_reads)
+        self._enable_syncs.append(self._sync_attack_type_reads)
+
+    def _shown_attack_type(self):
+        """The attack type the game runs for the entry shown, or None when there is none to read."""
+        if self.section_id == attack_reads.BLUE_MAGIC_PARAM_SECTION:     # the row's spell holds it
+            index = self.current_entry_index()
+            if index is None or formula_specs.SECTION_ENTRY is None:
+                return None
+            spell = formula_specs.SECTION_ENTRY(attack_reads.BLUE_MAGIC_SECTION,
+                                                index // formula_specs.BLUE_MAGIC_CRISIS_LEVELS)
+            return None if spell is None else spell.get("attack_type")
+        attack_type = self._field_widgets["attack_type"][2].currentData()
+        if self.section_id == attack_reads.WEAPON_SECTION:
+            attack_type = attack_reads.weapon_type(attack_type, self._field_widgets["character_id"][2].currentData())
+        return attack_type
+
+    def _sync_attack_type_reads(self, _=None):
+        attack_type = self._shown_attack_type()
+        for name, role in self._attack_read_roles.items():
+            field, widget = self._field_widgets[name][1:]
+            if field.get("readonly") and id(widget) not in self._cronos_unlocked:
+                self._attack_read_unused.pop(name, None)
+                continue                        # padding for the vanilla game: _apply_locks greys it
+            reason = None if attack_type is None else attack_reads.unused_reason(role, attack_type, self._cronos)
+            widget.setEnabled(self._unlock_all or reason is None)
+            shown = {**field, **field["cronos"]} if self._cronos and field.get("cronos") else field
+            tooltip = self._field_tooltip(shown)
+            if reason is not None:
+                tooltip = _wrap_tooltip(reason) + "\n\n" + tooltip
+            widget.setToolTip(tooltip)
+
     def _lock(self, widget, kind="plain"):
         """Grey ``widget`` out because the unmodified game never reads that value, and remember
         it so "Unlock all fields" can hand it back. ``kind`` says what else the default freezes
@@ -831,8 +877,14 @@ class KernelSectionTab(QWidget):
             if not shown.get("readonly"):
                 self._cronos_unlocked.update(id(w) for w in self._concrete_widgets(kind, widget))
         self._apply_locks()
+        for button in self._cronos_formula_buttons:
+            button.setVisible(self._cronos)
         if getattr(self, "_duel_panel", None) is not None:
             self._duel_panel.set_cronos(self._cronos)     # a Duel pair in its kept order (bit 0x400)
+        for sync in self._enable_syncs:
+            sync()
+        if self._formula_popup is not None:
+            self._formula_popup.refresh()
         if reload:
             self._load_entry(self._current_index)
         elif self._current_index < 0:
@@ -863,9 +915,9 @@ class KernelSectionTab(QWidget):
         lookup = self.registry.resolve(lookup_name)
         return bool(lookup) and lookup["type"] == "flags"
 
-    def _with_formula_button(self, field, inner):
+    def _with_formula_button(self, field, inner, cronos_only=False):
         """Wrap ``inner`` (the editor) with a small trailing 'f(x)' button that opens the
-        live formula preview for ``field``."""
+        live formula preview for ``field``. ``cronos_only``: only shown while the Cronos box is ticked."""
         container = QWidget()
         row = QHBoxLayout(container)
         row.setContentsMargins(0, 0, 0, 0)
@@ -880,6 +932,9 @@ class KernelSectionTab(QWidget):
         btn.clicked.connect(lambda _=False, f=field: self._open_formula_popup(f))
         row.addWidget(btn)
         row.addStretch(1)
+        if cronos_only:
+            btn.setVisible(False)
+            self._cronos_formula_buttons.append(btn)
         return container
 
     def _open_formula_popup(self, field):
@@ -1158,6 +1213,9 @@ class KernelSectionTab(QWidget):
             # a live formula preview (formula + this value + assumptions -> result).
             if field.get("formula") and not readonly:
                 return self._with_formula_button(field, inner)
+            cronos_formula = field.get("cronos", {}).get("formula")
+            if cronos_formula:     # padding for the vanilla game, a value with a formula for a Cronos DLL
+                return self._with_formula_button({**field, **field["cronos"]}, inner, cronos_only=True)
             return inner
         # 32-bit values overflow QSpinBox -> hex line edit
         edit = QLineEdit()

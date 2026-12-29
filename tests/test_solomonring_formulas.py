@@ -178,7 +178,7 @@ def test_cronos_damage_roll_is_246_to_266(cronos):
              ("magic_damage", _Entry(attack_type=3, spell_power=20, hit_count=1)),   # healing
              ("monster_damage", _Entry(attack_type=1, attack_power=20)),
              ("monster_damage", _Entry(attack_type=2, attack_power=20)),
-             ("gf_damage", _Entry(gf_power=20, level_mod=10, power_mod=0))]
+             ("gf_damage", _Entry(attack_type=11, gf_power=20, level_mod=10, power_mod=0))]
     def spread(out):
         avg, lo, hi = re.search(r"≈ (\d+) .*random(?: spread)? (\d+)–(\d+)", out["result"]).groups()
         return int(avg), int(lo), int(hi)

@@ -900,29 +900,29 @@ HELP = {
     "target_info": _TARGET_INFO_HELP,
     "status_attack_enabler": "Accuracy for inflicting/curing the statuses below - what it actually "
                              "does depends on this entry's Attack Type: an STR/VIT or MAG/SPR "
-                             "inflict roll for physical/magic attacks, a flat % cure chance for "
-                             "Curative Item family, unconditional (byte unused) for Curative "
-                             "Magic/Revive, an action-success gate for LV Up/Down, or unused "
-                             "entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+                             "inflict roll for physical/magic attacks, a cure chance without stats for "
+                             "the Curative Item family, an action-success gate for LV Up/Down, the "
+                             "status chance against a Zombie for Revive, and unused (greyed) for "
+                             "Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "status_accuracy": "Accuracy for inflicting/curing the statuses below - what it actually "
                        "does depends on this entry's Attack Type: an STR/VIT or MAG/SPR "
-                       "inflict roll for physical/magic attacks, a flat % cure chance for "
-                       "Curative Item family, unconditional (byte unused) for Curative "
-                       "Magic/Revive, an action-success gate for LV Up/Down, or unused "
-                       "entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+                       "inflict roll for physical/magic attacks, a cure chance without stats for "
+                       "the Curative Item family, an action-success gate for LV Up/Down, the "
+                       "status chance against a Zombie for Revive, and unused (greyed) for "
+                       "Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "status_attack": "Accuracy for inflicting/curing the statuses below - what it actually "
                      "does depends on this entry's Attack Type: an STR/VIT or MAG/SPR "
-                     "inflict roll for physical/magic attacks, a flat % cure chance for "
-                     "Curative Item family, unconditional (byte unused) for Curative "
-                     "Magic/Revive, an action-success gate for LV Up/Down, or unused "
-                     "entirely for Fixed Damage types. Click f(x) for the exact mechanic.",
+                     "inflict roll for physical/magic attacks, a cure chance without stats for "
+                     "the Curative Item family, an action-success gate for LV Up/Down, the "
+                     "status chance against a Zombie for Revive, and unused (greyed) for "
+                     "Curative Magic, Fixed Damage and the types that roll no status. Click f(x) for the exact mechanic.",
     "status_1": "Statuses 0-15 inflicted / affected. Bitfield: tick each status.",
     "status_2": "Statuses 16-47 inflicted / affected. Bitfield: tick each status.",
     "ap": "Ability Points required to learn this ability.",
     "crit_bonus": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this "
-                  "+ attacker LUCK; a crit doubles physical damage. Click f(x) for detail.",
+                  "+ attacker LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Click f(x) for detail.",
     "crit_increase": "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= "
-                     "this + attacker LUCK; a crit doubles physical damage. Click f(x) for detail.",
+                     "this + attacker LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Click f(x) for detail.",
     "element_percent": "Elemental percentage of the attack. 100 = fully elemental, but the "
                        "byte can exceed 100 (e.g. 200 = double elemental weight); full range 0-255.",
     "character_id": "Which playable character wields this weapon.",
@@ -932,7 +932,10 @@ HELP = {
     "melee": "Melee-weapon flag: bit 0 set marks the character a melee attacker "
              "(sets BATTLE_FLAG_MELEE_CHARA in initializeBattleSlotData).",
     "hit_rate": "Physical hit rate — accuracy rolled against the target's Evade to decide "
-                "hit vs. miss. 0xFF (255) = always hits. Battle_applyDamage loads it into "
+                "hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP "
+                "roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage "
+                "subtracts it from the damage; greyed for the types that do not read it (magic, GF...). "
+                "Battle_applyDamage loads it into "
                 "HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate "
                 "from status attack accuracy (which governs status infliction).",
     "attack_param": "Secondary value read by Battle_applyDamage; its exact role depends on "
@@ -954,8 +957,8 @@ _CRIT_BONUS_MONSTER_HELP = (
     "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker "
     "LUCK - but a MONSTER has no LUCK stat (always 0), so here the chance is exactly this/256 "
     "and this byte is the only source of crits for the monster. 255 = always crits. A crit "
-    "doubles physical damage. Only crit-rolling Attack Types read it (Physical, % physical, "
-    "Physical ignore VIT). Click f(x) for detail.")
+    "doubles physical damage. Only the physical attack types read it (1, 7, 9, 18, 34, 36): "
+    "greyed for the others, magic never crits. Click f(x) for detail.")
 
 # ---- IDA field-xref findings for previously-unknown bytes -------------------
 # (section_id, field_name) -> (new_label or None, help)
@@ -1066,7 +1069,7 @@ _MEANING = {
         "Click f(x) for detail."),
     (5, "crit_bonus"): (None,
         "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker "
-        "LUCK; a crit doubles physical damage. Ignored for Squall's gunblades (Attack Type 10): "
+        "LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Ignored for Squall's gunblades (Attack Type 10): "
         "they never roll a crit - the trigger replaces it. Click f(x) for detail."),
     (4, "hit_rate"): (None,
         "Physical hit rate of this enemy attack. 255 = always hits; otherwise hit = this - "
@@ -1444,6 +1447,12 @@ for sid_s, cfg in sections.items():
         # coupled pair like Weapon's STR bonus (each is independently meaningful elsewhere -
         # attack_type also drives status accuracy's stat pair, hit_count is just hit count) - one
         # shared button on spell_power avoids 3 redundant buttons opening the identical popup.
+        if sid == 10 and f["name"] == "level_mod":
+            f["help"] = f["help"].replace(" Click f(x) for the full GF damage.", "") + (
+                " The game also loads it as the hit rate (Battle_applyDamage 0x48FFDC): a physical, curative item or "
+                "fixed damage type reads it as that.")
+        if sid == 10 and f["name"] == "power_mod":
+            f["help"] = f["help"].replace(" Click f(x) on Level mod for the full formula.", "")
         if sid == 2 and f["name"] == "spell_power":
             f["formula"] = "magic_damage"
         if sid == 30 and f["name"].startswith("limit_"):
@@ -1680,6 +1689,47 @@ for cfg in sections.values():
         else:
             new_fields.append(f)
     cfg["fields"] = new_fields
+
+# The f(x) previews of the fields whose formula depends on nothing said above (formula_specs.FORMULAS).
+_FORMULA_FIELDS = {2: {'draw_resist': 'draw_resist',
+     'j_elem_attack_value': 'junction_elem_attack',
+     'j_elem_defense_value': 'junction_elem_defense',
+     'j_eva': 'junction_eva',
+     'j_hit': 'junction_hit',
+     'j_hp': 'junction_hp',
+     'j_luck': 'junction_luck',
+     'j_mag': 'junction_mag',
+     'j_spd': 'junction_spd',
+     'j_spr': 'junction_spr',
+     'j_status_attack_value': 'junction_status_attack',
+     'j_status_defense_value': 'junction_status_defense',
+     'j_str': 'junction_str',
+     'j_vit': 'junction_vit'},
+ 3: {'boost_param_1': 'boost_time', 'boost_param_2': 'boost_time'},
+ 6: {'attack_power': 'ability_damage', 'element_percent': 'element_percent'},
+ 7: {'crisis_level_hp_mult': 'crisis_hp', 'eva_scaling': 'cronos_eva', 'limit_break_param': 'renzokuken_power'},
+ 8: {'hit_rate': 'item_hit'},
+ 10: {'gf_power': 'nonj_gf_damage', 'level_mod': 'nonj_level_mod'},
+ 11: {'attack_power': 'ability_damage'},
+ 14: {'increase_value': 'stat_percent'},
+ 17: {'increase_value': 'gf_percent'},
+ 19: {'attack_power': 'ability_damage', 'element_percent': 'element_percent'},
+ 21: {'attack_power': 'blue_magic_power', 'hit_rate': 'blue_magic_hit'},
+ 22: {'attack_power': 'ability_damage', 'element_percent': 'element_percent'},
+ 23: {'attack_power': 'ability_damage', 'element_percent': 'element_percent'},
+ 26: {'attack_power': 'ability_damage', 'element_percent': 'element_percent'},
+ 28: {'magic_1_count': 'slot_casts',
+      'magic_2_count': 'slot_casts',
+      'magic_3_count': 'slot_casts',
+      'magic_4_count': 'slot_casts',
+      'magic_5_count': 'slot_casts',
+      'magic_6_count': 'slot_casts',
+      'magic_7_count': 'slot_casts',
+      'magic_8_count': 'slot_casts'}}
+for _sid, _keys in _FORMULA_FIELDS.items():
+    for f in sections[str(_sid)]["fields"]:
+        if f["name"] in _keys:
+            f["formula"] = _keys[f["name"]]
 
 # Battle commands and command ability data may grow (FFNx AddMoreCommand), so the
 # pickers naming them are rebuilt from the loaded kernel.bin, not the vanilla lists:

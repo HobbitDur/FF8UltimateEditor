@@ -11,6 +11,8 @@ attack's.
 import inspect
 import weakref
 
+from PyQt6 import sip
+
 from FF8GameData.dat.monsterstatcurve import monster_stat, monster_hp  # noqa: F401 (re-exported)
 
 from . import formula_specs as fs
@@ -18,7 +20,8 @@ from . import formula_specs as fs
 # Formulas where the character attacks the monster, and where the monster attacks.
 # Blue Magic is Quistis's: her stats, the monster's defence, and the Cronos formula switch.
 CHARACTER_ATTACKS = {"magic_damage", "item_damage", "physical_damage", "weapon_hit", "weapon_crit", "gf_damage",
-                     "blue_magic_power"}
+                     "blue_magic_power", "blue_magic_hit", "ability_damage", "nonj_gf_damage", "nonj_level_mod", "item_hit",
+                     "renzokuken_power", "junction_status_attack"}
 MONSTER_ATTACKS = {"monster_damage", "monster_hit", "monster_crit"}
 SETUP_FORMULAS = CHARACTER_ATTACKS | MONSTER_ATTACKS
 
@@ -28,11 +31,18 @@ BONUS_STATS = ("str", "vit", "mag", "spr")
 def _held(provider):
     """How SETUP keeps a provider: a widget's bound method weakly - this module-level object must
     not keep a closed SolomonRing / Ifrit window alive (every window ever opened, with its
-    popups, stayed in memory and slowed each new one) - anything else as it is."""
+    popups, stayed in memory and slowed each new one) - anything else as it is. A window already
+    deleted, its Python half still around, no longer provides anything."""
     if provider is None:
         return None
     if inspect.ismethod(provider):
-        return weakref.WeakMethod(provider)
+        held = weakref.WeakMethod(provider)
+
+        def alive():
+            method = held()
+            owner = method.__self__ if method is not None else None
+            return None if isinstance(owner, sip.simplewrapper) and sip.isdeleted(owner) else method
+        return alive
     return lambda: provider
 
 
