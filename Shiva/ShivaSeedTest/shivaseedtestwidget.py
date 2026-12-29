@@ -1,4 +1,5 @@
 import csv
+import os
 
 from PyQt6.QtCore import QRect, QSize, QSignalBlocker
 from PyQt6.QtGui import QImage, QPainter, QPixmap
@@ -6,6 +7,7 @@ from PyQt6.QtWidgets import (QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QLa
                              QListWidget, QComboBox, QPlainTextEdit, QGroupBox, QScrollArea, QMessageBox,
                              QSizePolicy)
 
+from Common.fileregistry import FileRegistry
 from FF8GameData.gamedata import GameData
 from Shiva.ShivaSeedTest.seedtest import SeedString, SeedTestSet
 from SmallWidget.listsearchbar import ListSearchBar
@@ -254,13 +256,16 @@ class ShivaSeedTestWidget(QWidget):
     Reads its sections out of the shared mngrp, so it cannot overwrite the other tabs' sections.
     The CSV export/import stays here, on the tab, as it only concerns the SeeD test strings."""
 
-    def __init__(self, game_data, font_source=None):
+    CSV_FOLDER_KEY = "Shiva SeeD test CSV"  # FileRegistry.last_folder key, shared by export and import
+
+    def __init__(self, game_data, font_source=None, file_registry=None):
         """`font_source`: the menu font (sysfnt.TEX / sysfnt.tdw side files, Common.pagefontsource) the
         preview draws with; None draws boxes of a uniform width."""
         QWidget.__init__(self)
         self.game_data = game_data
         self.seed_tests = None
         self.font_source = font_source
+        self.file_registry = file_registry or FileRegistry()
 
         self.file_dialog = QFileDialog()
 
@@ -345,10 +350,12 @@ class ShivaSeedTestWidget(QWidget):
     def export_csv(self):
         if not self.seed_tests:
             return
-        file_name = self.file_dialog.getSaveFileName(parent=self, caption="Export SeeD tests to CSV",
-                                                     filter="*.csv", directory="seed_test.csv")[0]
+        file_name = self.file_dialog.getSaveFileName(
+            parent=self, caption="Export SeeD tests to CSV", filter="*.csv",
+            directory=os.path.join(self.file_registry.last_folder(self.CSV_FOLDER_KEY), "seed_test.csv"))[0]
         if not file_name:
             return
+        self.file_registry.remember_folder(self.CSV_FOLDER_KEY, os.path.dirname(file_name))
         # Fixed "|" delimiter (same as the shiva CLI export), so GUI and CLI CSVs are interchangeable
         with open(file_name, "w", newline="", encoding="utf-8") as csv_file:
             writer = csv.writer(csv_file, delimiter="|", quotechar='"', quoting=csv.QUOTE_MINIMAL)
@@ -358,10 +365,12 @@ class ShivaSeedTestWidget(QWidget):
     def import_csv(self):
         if not self.seed_tests:
             return
-        file_name = self.file_dialog.getOpenFileName(parent=self, caption="Import SeeD tests from CSV (UTF-8)",
-                                                     filter="*.csv")[0]
+        file_name = self.file_dialog.getOpenFileName(
+            parent=self, caption="Import SeeD tests from CSV (UTF-8)", filter="*.csv",
+            directory=self.file_registry.last_folder(self.CSV_FOLDER_KEY))[0]
         if not file_name:
             return
+        self.file_registry.remember_folder(self.CSV_FOLDER_KEY, os.path.dirname(file_name))
         try:
             delimiter = GameData.find_delimiter_from_csv_file(file_name)
             with open(file_name, newline="", encoding="utf-8") as csv_file:

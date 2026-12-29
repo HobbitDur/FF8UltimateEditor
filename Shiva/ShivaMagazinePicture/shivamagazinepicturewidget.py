@@ -5,6 +5,7 @@ from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QLabel, QPushButton,
                              QFileDialog, QMessageBox)
 
+from Common.fileregistry import FileRegistry
 from FF8GameData.menu.magpagemanager import TEXTURE_CATEGORIES
 from FF8GameData.menu.magpicture import (ADDED_FIRST_SLOT, ADDED_LAST_SLOT, PC_PICTURE_FILES, TEMPLATE_SLOT,
                                          encode_picture_tim, is_added_slot, is_page_picture_tim, pc_picture_file_name,
@@ -37,8 +38,11 @@ class ShivaMagazinePictureWidget(QWidget):
     (Zone, Moomba) and the PSX path reads.
     """
 
-    def __init__(self):
+    PICTURE_FOLDER_KEY = "Shiva magazine picture"  # FileRegistry.last_folder key, shared by export and replace
+
+    def __init__(self, file_registry=None):
         QWidget.__init__(self)
+        self.file_registry = file_registry or FileRegistry()
         self.manager = None
         self.menu_folder = ""
         self._pending = {}       # slot -> (palette, indices) waiting for the next save
@@ -282,15 +286,21 @@ class ShivaMagazinePictureWidget(QWidget):
         image, _origin = self._picture(raw_file)
         if image is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export the picture",
-                                              f"{pc_picture_name(raw_file)}.png", "PNG (*.png)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export the picture",
+            os.path.join(self.file_registry.last_folder(self.PICTURE_FOLDER_KEY), f"{pc_picture_name(raw_file)}.png"),
+            "PNG (*.png)")
         if path:
+            self.file_registry.remember_folder(self.PICTURE_FOLDER_KEY, os.path.dirname(path))
             image.save(path)
 
     def _replace(self):
         raw_file = self._current_slot()
-        path, _ = QFileDialog.getOpenFileName(self, "Picture to put in this slot", "", "Images (*.png *.bmp)")
+        path, _ = QFileDialog.getOpenFileName(self, "Picture to put in this slot",
+                                              self.file_registry.last_folder(self.PICTURE_FOLDER_KEY),
+                                              "Images (*.png *.bmp)")
         if path:
+            self.file_registry.remember_folder(self.PICTURE_FOLDER_KEY, os.path.dirname(path))
             self.replace_from_file(raw_file, path)
 
     def replace_from_file(self, raw_file, path):

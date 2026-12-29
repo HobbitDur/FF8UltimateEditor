@@ -62,7 +62,7 @@ class ShivaWidget(QWidget):
         self.section_tabs = []
         self.tabs.setEnabled(False)
 
-        self.refine_tab = ShivaRefineWidget(self.game_data)
+        self.refine_tab = ShivaRefineWidget(self.game_data, file_registry=file_registry)
         self.add_section_tab(self.refine_tab, "Refine")
         # kernel.bin, complementary and read-only: names the items and magic a refine takes or gives,
         # the ones a mod adds with FFNx's AddMoreItems (199-255) included, and holds the range of
@@ -80,7 +80,8 @@ class ShivaWidget(QWidget):
         self.refine_tab.kernel_ranges_written.connect(self._warn_other_kernel_editors)
         # The menu font, two read-only side files: the SeeD test preview draws its text with them
         self.font_source = PageFontSource(file_registry)
-        self.seed_test_tab = ShivaSeedTestWidget(self.game_data, font_source=self.font_source)
+        self.seed_test_tab = ShivaSeedTestWidget(self.game_data, font_source=self.font_source,
+                                                 file_registry=file_registry)
         self.add_section_tab(self.seed_test_tab, "SeeD tests")
         # icon.sp1 (read with the icon.TEX beside it), read-only (Minimog edits it): the menu's hand
         # and window border, for the SeeD test preview
@@ -89,7 +90,8 @@ class ShivaWidget(QWidget):
         self.icon_binding.file_closed.connect(lambda _path=None: self._set_icons(None))
         self._set_icons(None)
         self.add_section_tab(ShivaSpriteWidget(), "Sprites")
-        self.add_section_tab(ShivaMagazinePictureWidget(), "Magazine pictures")
+        self.magazine_tab = ShivaMagazinePictureWidget(file_registry=file_registry)
+        self.add_section_tab(self.magazine_tab, "Magazine pictures")
         self.add_section_tab(ShivaTutorialWidget(self.game_data), "Tutorial demos")
 
         main_layout = QVBoxLayout()

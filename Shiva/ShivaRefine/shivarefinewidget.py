@@ -1,4 +1,5 @@
 import copy
+import os
 from functools import partial
 
 from PyQt6.QtCore import QSignalBlocker, pyqtSignal
@@ -6,6 +7,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWid
                              QComboBox, QSpinBox, QLineEdit, QTableWidget, QHeaderView, QFileDialog,
                              QMessageBox, QInputDialog, QDialog)
 
+from Common.fileregistry import FileRegistry
 from Common.kernelnamesource import KernelNameSource
 from FF8GameData.m00x.dataclass import TypeId
 from FF8GameData.menu.mngrp.m00x.refineabilities import (MAX_TABLE_ENTRIES, RefineKernelError,
@@ -51,9 +53,12 @@ class ShivaRefineWidget(QWidget):
                         "The PC game ignores it (every refine counts as level 100) unless FF8 Gameplay "
                         "Customizer's Archeology > Refine GF level option is on.")
 
-    def __init__(self, game_data):
+    CSV_FOLDER_KEY = "Shiva refine CSV"  # FileRegistry.last_folder key, shared by export and import
+
+    def __init__(self, game_data, file_registry=None):
         QWidget.__init__(self)
         self.game_data = game_data
+        self.file_registry = file_registry or FileRegistry()
         self.manager = None
         self.layout = None            # RefineLayout of the loaded mngrp
         self.kernel_abilities = None  # kernel.bin's refine abilities as saved (None: no kernel.bin)
@@ -297,16 +302,21 @@ class ShivaRefineWidget(QWidget):
     def export_csv(self):
         if not self.refine_views:
             return
-        file_name = QFileDialog.getSaveFileName(self, "Export refine entries to CSV", "refine.csv", "*.csv")[0]
+        file_name = QFileDialog.getSaveFileName(
+            self, "Export refine entries to CSV",
+            os.path.join(self.file_registry.last_folder(self.CSV_FOLDER_KEY), "refine.csv"), "*.csv")[0]
         if file_name:
+            self.file_registry.remember_folder(self.CSV_FOLDER_KEY, os.path.dirname(file_name))
             write_refine_csv(file_name, self.layout)
 
     def import_csv(self):
         if not self.refine_views:
             return
-        file_name = QFileDialog.getOpenFileName(self, "Import refine entries from CSV (UTF-8)", "", "*.csv")[0]
+        file_name = QFileDialog.getOpenFileName(self, "Import refine entries from CSV (UTF-8)",
+                                                self.file_registry.last_folder(self.CSV_FOLDER_KEY), "*.csv")[0]
         if not file_name:
             return
+        self.file_registry.remember_folder(self.CSV_FOLDER_KEY, os.path.dirname(file_name))
         try:
             applied = read_refine_csv(file_name, self.layout)
         except (UnicodeDecodeError, ValueError, KeyError, IndexError) as error:
