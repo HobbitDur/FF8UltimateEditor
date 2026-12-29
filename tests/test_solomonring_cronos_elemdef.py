@@ -25,39 +25,41 @@ class _Entry:
 
 
 def test_round_trip(tmp_path):
-    spells = {1: [50, -50, 0, 0, 0, 0, 0, 0], 7: [0] * 8, 56: [-275, 999, -999, 1, 2, 3, 4, 5]}
-    gfs = {2: {1: [30, -30, 0, 0, 0, 0, 0, 0], 34: [50, -20, 0, 0, 0, 0, 0, 0], 67: [100, 0, 0, 0, 0, 0, 0, 0]},
-           15: {50: [0, 0, 0, 0, 0, 0, 0, 100]}}
-    characters = {0: [10, -10, 0, 0, 0, 0, 0, 0], 7: [0, 0, 0, 0, 0, 0, 0, -20]}
+    spells = {1: [50, -50, 0, 0, 0, 0, 0, 0, 0], 7: [0] * 9, 56: [-275, 999, -999, 1, 2, 3, 4, 5, 6]}
+    gfs = {2: {1: [30, -30, 0, 0, 0, 0, 0, 0, 0], 34: [50, -20, 0, 0, 0, 0, 0, 0, 0], 67: [100, 0, 0, 0, 0, 0, 0, 0, 0]},
+           15: {50: [0, 0, 0, 0, 0, 0, 0, 100, -20]}}
+    characters = {0: [10, -10, 0, 0, 0, 0, 0, 0, 0], 7: [0, 0, 0, 0, 0, 0, 0, -20, 30]}
     path = tmp_path / "elemdef.csv"
     write_table(path, spells, gfs, characters, {1: "Fire", 56: "Ultima # with a hash"}, {2: "Ifrit"}, {0: "Squall"})
     assert read_table(path) == (spells, gfs, characters)
     text = path.read_text(encoding="utf-8")
     assert "# id;" + ";".join(ELEMENTS) in text
-    assert "1;50;-50;0;0;0;0;0;0    # Fire" in text
-    assert ("GF2@1;30;-30;0;0;0;0;0;0    # Ifrit\nGF2@34;50;-20;0;0;0;0;0;0    # Ifrit\n"
-            "GF2@67;100;0;0;0;0;0;0;0    # Ifrit\n") in text
-    assert "GF15@50;0;0;0;0;0;0;0;100\n" in text
-    assert "CH0;10;-10;0;0;0;0;0;0    # Squall" in text
+    assert "1;50;-50;0;0;0;0;0;0;0    # Fire" in text
+    assert ("GF2@1;30;-30;0;0;0;0;0;0;0    # Ifrit\nGF2@34;50;-20;0;0;0;0;0;0;0    # Ifrit\n"
+            "GF2@67;100;0;0;0;0;0;0;0;0    # Ifrit\n") in text
+    assert "GF15@50;0;0;0;0;0;0;0;100;-20\n" in text
+    assert "CH0;10;-10;0;0;0;0;0;0;0    # Squall" in text
 
 
 def test_spells_only_file_has_no_gf_section(tmp_path):
     path = tmp_path / "elemdef.csv"
-    write_table(path, {1: [20] + [0] * 7})
+    write_table(path, {1: [20] + [0] * 8})
     data = "".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
     assert "GF" not in data and "CH" not in data
-    assert read_table(path) == ({1: [20] + [0] * 7}, {}, {})
+    assert read_table(path) == ({1: [20] + [0] * 8}, {}, {})
 
 
 def test_parser_rules_match_the_dll(tmp_path):
-    # Same rules as NegativeElemDef.dll: '#' lines, ; , or tab, 9 numbers, spell id 0-255,
+    # Same rules as NegativeElemDef.dll: '#' lines, ; , or tab, 9 or 10 numbers (no 10th = Gravity 0), spell id 0-255,
     # GF id 0-15 after "GF" with an optional @level 1-100 (none = 1, a repeated level replaces, 8 levels at
     # most), character id 0-7 after "CH" (any case), the rest ignored
     path = tmp_path / "elemdef.csv"
     path.write_text("# comment\n\n"
                     "2,10,20,30,40,50,60,70,80\n"
                     "3\t-1\t-2\t-3\t-4\t-5\t-6\t-7\t-8\r\n"
-                    "4;1;2;3;4;5;6;7;8;99 trailing\n"
+                    "4;1;2;3;4;5;6;7;8;99 trailing\n"    # 99 = Gravity
+                    "6;1;2;3;4;5;6;7;8;-9;10;11\n"
+                    "7;1;2;3;4;5;6;7;8 text;9\n"     # stops at the text
                     "  gf2;30;-30;0;0;0;0;0;0    # Ifrit\n"
                     "GF2@34;40;0;0;0;0;0;0;0\n"
                     "GF2@34;45;0;0;0;0;0;0;0\n"     # same level: replaces
@@ -75,20 +77,22 @@ def test_parser_rules_match_the_dll(tmp_path):
                     "300;1;2;3;4;5;6;7;8\n"          # spell id out of range
                     "not;a;line\n", encoding="utf-8")
     spells, gfs, characters = read_table(path)
-    assert spells == {2: [10, 20, 30, 40, 50, 60, 70, 80],
-                      3: [-1, -2, -3, -4, -5, -6, -7, -8],
-                      4: [1, 2, 3, 4, 5, 6, 7, 8]}
-    assert gfs == {2: {1: [30, -30, 0, 0, 0, 0, 0, 0], 34: [45, 0, 0, 0, 0, 0, 0, 0]}, 15: {1: [1] * 8},
-                   4: {level: [level] + [0] * 7 for level in (10, 20, 30, 40, 60, 70, 80, 90)}}   # 50 = 9th
-    assert characters == {3: [5] * 8}
+    assert spells == {2: [10, 20, 30, 40, 50, 60, 70, 80, 0],
+                      3: [-1, -2, -3, -4, -5, -6, -7, -8, 0],
+                      4: [1, 2, 3, 4, 5, 6, 7, 8, 99],
+                      6: [1, 2, 3, 4, 5, 6, 7, 8, -9],
+                      7: [1, 2, 3, 4, 5, 6, 7, 8, 0]}
+    assert gfs == {2: {1: [30, -30, 0, 0, 0, 0, 0, 0, 0], 34: [45, 0, 0, 0, 0, 0, 0, 0, 0]}, 15: {1: [1] * 8 + [0]},
+                   4: {level: [level] + [0] * 8 for level in (10, 20, 30, 40, 60, 70, 80, 90)}}   # 50 = 9th
+    assert characters == {3: [5] * 8 + [0]}
 
 
 def test_rows_from_kernel_change_nothing():
     rows = rows_from_kernel({1: _Entry(0x01, 20), 15: _Entry(0x07, 40), 20: _Entry(0xFF, 60), 30: _Entry(0, 0)})
-    assert rows[1] == [20, 0, 0, 0, 0, 0, 0, 0]
-    assert rows[15] == [40, 40, 40, 0, 0, 0, 0, 0]
-    assert rows[20] == [60] * 8
-    assert rows[30] == [0] * 8
+    assert rows[1] == [20, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert rows[15] == [40, 40, 40, 0, 0, 0, 0, 0, 0]
+    assert rows[20] == [60] * 8 + [0]   # the kernel knows no Gravity
+    assert rows[30] == [0] * 9
 
 
 def _group_names_above(widget):
@@ -132,12 +136,12 @@ def test_dialog_on_a_real_kernel(qapp, tmp_path):
     assert set(dialog.rows()) == set(entries)
     assert dialog.gf_rows() == {} and dialog.character_rows() == {}   # GFs and characters not touched
     fire_id = next(i for i, name in names.items() if name == "Fire")
-    assert dialog.rows()[fire_id][0] > 0 and dialog.rows()[fire_id][1:] == [0] * 7
+    assert dialog.rows()[fire_id][0] > 0 and dialog.rows()[fire_id][1:] == [0] * 8
 
     # Editing a value of an unused row puts it in the table; unticking takes it out.
     dialog.magic_grid.load({})
     dialog.magic_grid.spins[fire_id][1].setValue(-50)
-    assert dialog.rows() == {fire_id: [0, -50, 0, 0, 0, 0, 0, 0]}
+    assert dialog.rows() == {fire_id: [0, -50, 0, 0, 0, 0, 0, 0, 0]}
     dialog.magic_grid.use[fire_id].setChecked(False)
     assert dialog.rows() == {}
 
@@ -153,20 +157,22 @@ def test_dialog_on_a_real_kernel(qapp, tmp_path):
     gf_grid.spins[(2, 2)][0].setValue(80)    # Ifrit high: Fire +80
     gf_grid.levels[(2, 2)].setValue(70)      # ... from level 70
     gf_grid.levels[(5, 1)].setValue(20)      # editing a level alone puts the row in the table
-    assert dialog.gf_rows() == {2: {1: [30, -30, 0, 0, 0, 0, 0, 0], 70: [80, 0, 0, 0, 0, 0, 0, 0]},
-                                5: {20: [0] * 8}}
+    assert dialog.gf_rows() == {2: {1: [30, -30, 0, 0, 0, 0, 0, 0, 0], 70: [80, 0, 0, 0, 0, 0, 0, 0, 0]},
+                                5: {20: [0] * 9}}
     gf_grid.use[(5, 1)].setChecked(False)
     assert not gf_grid.levels[(5, 1)].isEnabled()
     dialog.character_grid.spins[4][7].setValue(20)   # Rinoa Holy +20
+    assert dialog.character_grid.horizontalHeaderItem(3 + 8).text() == "Gravity"
+    dialog.character_grid.spins[4][8].setValue(-5)   # Rinoa Gravity -5
     dialog._path = str(tmp_path / "elemdef.csv")
     assert dialog._save()
-    assert read_table(tmp_path / "elemdef.csv") == ({fire_id: [50, -50, 0, 0, 0, 0, 0, 0]},
-                                                    {2: {1: [30, -30, 0, 0, 0, 0, 0, 0],
-                                                         70: [80, 0, 0, 0, 0, 0, 0, 0]}},
-                                                    {4: [0, 0, 0, 0, 0, 0, 0, 20]})
-    assert "CH4;0;0;0;0;0;0;0;20    # Rinoa" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
-    assert "GF2@1;30;-30;0;0;0;0;0;0    # Ifrit" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
-    assert "GF2@70;80;0;0;0;0;0;0;0    # Ifrit" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
+    assert read_table(tmp_path / "elemdef.csv") == ({fire_id: [50, -50, 0, 0, 0, 0, 0, 0, 0]},
+                                                    {2: {1: [30, -30, 0, 0, 0, 0, 0, 0, 0],
+                                                         70: [80, 0, 0, 0, 0, 0, 0, 0, 0]}},
+                                                    {4: [0, 0, 0, 0, 0, 0, 0, 20, -5]})
+    assert "CH4;0;0;0;0;0;0;0;20;-5    # Rinoa" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
+    assert "GF2@1;30;-30;0;0;0;0;0;0;0    # Ifrit" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
+    assert "GF2@70;80;0;0;0;0;0;0;0;0    # Ifrit" in (tmp_path / "elemdef.csv").read_text(encoding="utf-8")
 
     # Import puts every row back, on every page
     other = CronosElemDefDialog(widget, entries, names, gf_names, character_names, page=CHARACTER_PAGE)
@@ -178,10 +184,10 @@ def test_dialog_on_a_real_kernel(qapp, tmp_path):
     assert [other.gf_grid.levels[(2, tier)].value() for tier in range(3)] == [1, 70, 67]
     assert [other.gf_grid.use[(2, tier)].isChecked() for tier in range(3)] == [True, True, False]
     # A GF with more levels than rows gets more rows, right after its own
-    other.gf_grid.load({3: {level: [level] + [0] * 7 for level in (1, 20, 40, 60, 80)}})
+    other.gf_grid.load({3: {level: [level] + [0] * 8 for level in (1, 20, 40, 60, 80)}})
     assert other.gf_grid.ids.index((3, 4)) == other.gf_grid.ids.index((3, 0)) + 4
     assert other.gf_grid.ids[other.gf_grid.ids.index((3, 4)) + 1] == (4, 0)
-    assert other.gf_rows() == {3: {level: [level] + [0] * 7 for level in (1, 20, 40, 60, 80)}}
+    assert other.gf_rows() == {3: {level: [level] + [0] * 8 for level in (1, 20, 40, 60, 80)}}
     for opened in (dialog, other):
         opened._dirty = False
         opened.close()

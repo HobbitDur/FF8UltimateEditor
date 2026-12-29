@@ -189,3 +189,46 @@ def test_status_defense_rows_are_named_in_the_engine_order():
                                                 "status.json", encoding="utf8"))["status"]]
     assert names[16] == "Confusion" and names[17] == "Drain"
     assert names[12:16] == ["Reflect", "Doom", "Sub-petrify", "Float"] and names[18] == "Ejection"
+
+
+def test_gravity_resistance_with_the_cronos_box(app, monkeypatch, tmp_path):
+    """Byte 0x17B is read by nothing in the game: with the Cronos box it is the monster's Gravity
+    (GravityElement.dll), shown with the elements as the damage taken %; without, the unused status."""
+    import shutil
+    from PyQt6.QtCore import QSettings
+    from Common.fileregistry import FileRegistry
+    from FF8GameData.monsterdata import AIData
+    from Ifrit.ifritmonsterwidget import IfritMonsterWidget
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    # every byte has its value in the range, and comes back
+    assert [AIData.gravity_status_def(byte - 100) for byte in (0, 100, 150, 200, 255)] == [200, 100, 50, 0, -55]
+    assert all(AIData.gravity_status_def(AIData.gravity_status_def(value)) == value for value in range(-100, 156))
+    work = tmp_path / MODEL.name
+    shutil.copy(MODEL, work)
+    ifrit = IfritMonsterWidget(QSettings("FF8UltimateEditorTest", "GravityDef"),
+                               game_data_folder=str(PROJECT_ROOT / "FF8GameData"),
+                               file_registry=FileRegistry())
+    ifrit._cronos_checkbox.setChecked(False)
+    ifrit.load_file(str(work))
+    unused = AIData.GRAVITY_DEF_INDEX
+
+    def rows(stats):
+        return (stats._elem_form.isRowVisible(stats._gravity_spin),
+                stats._status_form.isRowVisible(stats._status_spins[unused]))
+
+    assert rows(ifrit._files[0]['pane']._stat_widget) == (False, True)
+    ifrit._cronos_checkbox.setChecked(True)          # reloads the file
+    f = ifrit._files[0]
+    stats = f['pane']._stat_widget
+    assert rows(stats) == (True, False)
+    assert stats._gravity_spin.value() == 100        # byte 100 = normal
+    before = [list(stats._data[key]) for key in ('elem_def', 'status_def')]
+    stats._gravity_spin.setValue(50)
+    f['manager'].save_file(str(work))
+    saved = f['manager'].parse_file(str(work), free_animation=True).info_stat_data
+    assert saved['status_def'][unused] == 50         # byte 150: resists 50%
+    assert saved['elem_def'] == before[0] and saved['status_def'][:unused] == before[1][:unused]
+    ifrit._cronos_checkbox.setChecked(False)
+    stats = ifrit._files[0]['pane']._stat_widget
+    assert rows(stats) == (False, True) and stats._status_spins[unused].value() == 50
+    ifrit.deleteLater()

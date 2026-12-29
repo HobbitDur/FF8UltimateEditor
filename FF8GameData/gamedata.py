@@ -353,6 +353,11 @@ class GameData:
         with open(file_path, encoding="utf8") as f:
             self.ai_data_json = json.load(f)
 
+    @property
+    def is_cronos(self) -> bool:
+        """The Cronos tables are in use (Ifrit's Cronos box, Cronos's own build)."""
+        return self.ai_json_file_name == self.CRONOS_AI_FILE
+
     def load_gforce_data(self):
         file_path = os.path.join(self.resource_folder_json, "gforce.json")
         with open(file_path, encoding="utf8") as f:

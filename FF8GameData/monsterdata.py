@@ -2592,6 +2592,19 @@ class AIData:
     # engine's cmp 0C8h), below 0 = more vulnerable than neutral (byte < 100).
     STATUS_DEF_MIN_VAL = -100
     STATUS_DEF_MAX_VAL = 155
+    # The 20th byte of status_def (0x17B) is read by nothing in the game. With Cronos it is the
+    # monster's Gravity resistance (GravityElement.dll): damage taken % = 200 - byte, in steps of 1,
+    # shown like the elements: 100 = normal (byte 100, every vanilla file but c0m014), 0 = immune.
+    GRAVITY_DEF_INDEX = 19
+    GRAVITY_NAME = "Gravity"
+    GRAVITY_DEF_MIN_VAL = -55
+    GRAVITY_DEF_MAX_VAL = 200
+
+    @staticmethod
+    def gravity_status_def(value: int) -> int:
+        """Gravity's damage taken % <-> its value in status_def (byte - 100): the same both ways."""
+        return 100 - value
+
     STAT_MIN_VAL = 0
     STAT_MAX_VAL = 255
     AI_DATA_PATH = os.path.join("Resources", "ai_vanilla.json")

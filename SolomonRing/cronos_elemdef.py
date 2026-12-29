@@ -12,15 +12,18 @@ NegativeElemDef DLL reads this table instead:
     Laguna, Kiros and Ward use Squall, Zell and Irvine's records in the dreams, so their lines too).
 Everything adds up on top of the neutral 800 and the DLL clamps the total to -800% .. +200%.
 
+Every line has a 9th value, Gravity: the element GravityElement.dll adds (Gravidiv, Gravija, Diablos...: the
+attacks of cronos/gravity.csv). A line of 8 values, as before it, gives none.
+
 The file (cronos/elemdef.csv in the mod, served by Junction VIII from the game folder):
 
     # comment
-    id;Fire;Ice;Thunder;Earth;Poison;Wind;Water;Holy      a spell (magic id)
-    GFid@level;Fire;Ice;...;Holy                          a G-Force (GF0 = Quezacotl ... GF15 = Eden) from
+    id;Fire;Ice;Thunder;Earth;Poison;Wind;Water;Holy;Gravity      a spell (magic id)
+    GFid@level;Fire;Ice;...;Gravity                       a G-Force (GF0 = Quezacotl ... GF15 = Eden) from
                                                           that GF level (1-100) up; no "@level" = from 1;
                                                           8 levels per GF at most
-    CHid;Fire;Ice;Thunder;Earth;Poison;Wind;Water;Holy    a character (CH0 = Squall ... CH7 = Edea)
-                                                          anything after the 9 numbers is ignored
+    CHid;Fire;Ice;...;Gravity                             a character (CH0 = Squall ... CH7 = Edea)
+                                                          anything after the 10 numbers is ignored
 
 A spell without a line keeps its kernel.bin values, exactly as vanilla; a GF or a character without a
 line gives nothing.
@@ -35,13 +38,15 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushBut
 
 from SmallWidget.nowheel import NoWheelSpinBox
 
-ELEMENTS = ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy"]
+ELEMENTS = ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy", "Gravity"]
+GAME_ELEMENT_COUNT = 8   # the kernel.bin's; a line may stop there (no Gravity)
 GF_COUNT = 16
 CHARA_COUNT = 8   # the save's character records; Laguna/Kiros/Ward use Squall/Zell/Irvine's in the dreams
 VALUE_MIN, VALUE_MAX = -999, 999
 LEVEL_MIN, LEVEL_MAX = 1, 100
 GF_TIER_LEVELS = (1, 34, 67)   # low / mid / high: the "from level" of a GF's rows by default
 GF_TIER_MAX = 8                # the DLL's limit of levels per GF
+_LEADING_NUMBER = re.compile(r"[+-]?\d+")
 _GF_KEY = re.compile(r"^([+-]?\d+)@\s*([+-]?\d+)$")   # "id@level", as the DLL's strtol reads it
 FILE_FILTER = "Elemental defense table (*.csv);;All files (*)"
 DEFAULT_FILE_NAME = "elemdef.csv"
@@ -52,11 +57,11 @@ MAGIC_PAGE, GF_PAGE, CHARACTER_PAGE = 0, 1, 2
 # ---- the file ---------------------------------------------------------------------------------------
 
 def read_table(path):
-    """(spell rows, GF rows, character rows): spells and characters {id: [8 values]}, GFs
-    {id: {from level: [8 values]}} - the same rules as the DLL: '#' lines skipped, ; , or tab between the
-    numbers, 9 numbers per line (a GF line starts with GF, a character line with CH, any case), spell id
+    """(spell rows, GF rows, character rows): spells and characters {id: [9 values]}, GFs
+    {id: {from level: [9 values]}} - the same rules as the DLL: '#' lines skipped, ; , or tab between the
+    numbers, 9 or 10 numbers per line - no 10th = no Gravity - (a GF line starts with GF, a character line with CH, any case), spell id
     0-255, GF id 0-15 with an optional "@level" 1-100 (none = 1; a repeated level replaces the earlier
-    line, a 9th level is ignored), character id 0-7, anything after the 9 numbers ignored."""
+    line, a 9th level is ignored), character id 0-7, anything after them ignored."""
     spells, gfs, characters = {}, {}, {}
     with open(path, encoding="utf-8-sig") as file:
         for line in file:
@@ -73,12 +78,17 @@ def read_table(path):
                 fields[0], level = match.group(1), int(match.group(2))
                 if not LEVEL_MIN <= level <= LEVEL_MAX:
                     continue
-            try:
-                numbers = [int(part) for part in fields[:9]]
-            except ValueError:
+            numbers = []
+            for part in fields[:1 + len(ELEMENTS)]:
+                match = _LEADING_NUMBER.match(part)
+                if not match:
+                    break
+                numbers.append(int(match.group()))
+                if match.end() != len(part):   # "8 text": the DLL stops there
+                    break
+            if len(numbers) < 1 + GAME_ELEMENT_COUNT:
                 continue
-            if len(numbers) != 9:
-                continue
+            numbers += [0] * (1 + len(ELEMENTS) - len(numbers))
             target, limit = {"GF": (gfs, GF_COUNT), "CH": (characters, CHARA_COUNT), "": (spells, 256)}[kind]
             if not 0 <= numbers[0] < limit:
                 continue
@@ -125,17 +135,17 @@ def rows_from_kernel(entries):
     rows = {}
     for magic_id, entry in entries.items():
         mask, value = entry.get("j_elem_defense"), entry.get("j_elem_defense_value")
-        rows[magic_id] = [value if (mask >> element) & 1 else 0 for element in range(8)]
+        rows[magic_id] = [value if (mask >> element) & 1 else 0 for element in range(GAME_ELEMENT_COUNT)] + [0]
     return rows
 
 
 # ---- one grid (spells, GFs or characters) --------------------------------------------------------------
 
 class _ElemGrid(QTableWidget):
-    """Use | Id | Name | Fire .. Holy. A row is written to the file only when Use is ticked;
+    """Use | Id | Name | Fire .. Gravity. A row is written to the file only when Use is ticked;
     editing a value ticks it.
 
-    With tiers (the GFs): Use | GF | Name | From Lv | Fire .. Holy, one row per level line, keyed
+    With tiers (the GFs): Use | GF | Name | From Lv | Fire .. Gravity, one row per level line, keyed
     (GF id, tier index): 3 rows per GF by default (low / mid / high from GF_TIER_LEVELS), more when a
     loaded file has more levels for a GF."""
 
@@ -228,7 +238,7 @@ class _ElemGrid(QTableWidget):
         spin.setStyleSheet("color: #d04040;" if value < 0 else ("color: #2f9e44;" if value > 0 else ""))
 
     def load(self, rows):
-        """rows: {id: [8 values]}, or with tiers {GF id: {from level: [8 values]}}."""
+        """rows: {id: [9 values]}, or with tiers {GF id: {from level: [9 values]}}."""
         if self._tiers:
             # a GF's levels fill its rows in order; rows left over go back to their default level, unused
             by_key = {(row_id, tier): (level, tiers[level])
@@ -251,7 +261,7 @@ class _ElemGrid(QTableWidget):
             self._loading = False
 
     def rows(self):
-        """{id: [8 values]}, or with tiers {GF id: {from level: [8 values]}} (two rows of a GF with the
+        """{id: [9 values]}, or with tiers {GF id: {from level: [9 values]}} (two rows of a GF with the
         same level: the lower one wins, like the later line in the DLL)."""
         used = [key for key in self.ids if self.use[key].isChecked()]
         if not self._tiers:
@@ -289,7 +299,8 @@ class CronosElemDefDialog(QDialog):
             "it is junctioned to, from its <b>From Lv</b> GF level up (3 rows: low / mid / high, by default from "
             "levels 1 / 34 / 67; the used row with the highest level not above the GF's applies). "
             "<b>Characters</b>: the character's own base, flat, always (Squall/Zell/Irvine "
-            "also cover Laguna/Kiros/Ward). Everything adds up, clamped to -800% .. +200%.<br>"
+            "also cover Laguna/Kiros/Ward). Everything adds up, clamped to -800% .. +200%. "
+            "<b>Gravity</b> also needs <b>GravityElement.dll</b>.<br>"
             "Cronos ships the file as <i>CronosFiles/GameEnhancement/NegativeElemDef/cronos/elemdef.csv</i>.")
         info.setWordWrap(True)
         layout.addWidget(info)

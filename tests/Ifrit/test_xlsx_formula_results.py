@@ -45,7 +45,7 @@ def test_a_drop_down_source_is_absolute_on_both_rows():
     assert ref_data_list_source(2, 97) == "=ref_data!$C$2:$C$98"
 
 
-def _write_monster(path, with_stat_graph=True):
+def _write_monster(path, with_stat_graph=True, cronos=False):
     """c0m071 written as the editor writes it, and the monster it was written from."""
     from FF8GameData.dat.monsteranalyser import MonsterAnalyser
     from FF8GameData.gamedata import GameData
@@ -54,6 +54,8 @@ def _write_monster(path, with_stat_graph=True):
 
     game_data = GameData(str(PROJECT_ROOT / "FF8GameData"))
     game_data.load_all()
+    if cronos:
+        game_data.load_ai_data(game_data.CRONOS_AI_FILE)
     monster = MonsterAnalyser(game_data)
     with contextlib.redirect_stdout(io.StringIO()):
         monster.load_file_data(str(PROJECT_ROOT / BATTLE_FILE), game_data)
@@ -150,3 +152,38 @@ def test_the_elemental_defense_only_accepts_what_the_game_stores(written):
     assert rule.formula1 == "AND(MOD(P2,10)=0,P2>=-1650,P2<=900)"
     assert "Damage taken" in rule.prompt and len(rule.prompt) <= 255
     assert [sheet.cell(row, 16).value for row in range(2, 10)] == monster.info_stat_data['elem_def']
+
+
+@pytest.mark.ff8data(BATTLE_FILE)
+def test_gravity_has_the_unused_status_row_of_a_cronos_workbook(written, tmp_path):
+    """The 20th status byte is the monster's Gravity with Cronos, written like an element (damage taken %).
+    The row's name says how to read it: "Unused" (before Gravity, or not Cronos) keeps its raw value."""
+    from types import SimpleNamespace
+    from FF8GameData.gamedata import GameData
+    from FF8GameData.monsterdata import AIData
+    from Ifrit.IfritXlsx.xlsxmanager import XlsxToDat
+    game_data = GameData(str(PROJECT_ROOT / "FF8GameData"))
+    game_data.load_all()
+    vanilla_path, monster = written
+    row = 2 + 8 + AIData.GRAVITY_DEF_INDEX
+    path, _monster = _write_monster(tmp_path / "cronos.xlsx", cronos=True)
+    vanilla, book = (openpyxl.load_workbook(name) for name in (vanilla_path, path))
+    assert [vanilla.worksheets[0].cell(row, column).value for column in (15, 16)] == ["Unused", 0]
+    sheet = book.worksheets[0]
+    assert [sheet.cell(row, column).value for column in (15, 16)] == ["Gravity", 100]
+    rule = [rule for rule in sheet.data_validations.dataValidation if f"P{row}" in rule.sqref][0]
+    assert (rule.type, rule.formula1, rule.formula2) == ("whole", "-55", "200")
+
+    def status_def(sheet):
+        enemy = SimpleNamespace(info_stat_data={})
+        XlsxToDat.read_def(game_data, sheet, enemy)
+        assert enemy.info_stat_data["elem_def"] == monster.info_stat_data["elem_def"]
+        assert enemy.info_stat_data["status_def"][:19] == monster.info_stat_data["status_def"][:19]
+        return enemy.info_stat_data["status_def"][19]
+
+    assert status_def(vanilla.worksheets[0]) == 0 and status_def(sheet) == 0
+    for shown, stored in ((50, 50), (0, 100), (-55, 155), (200, -100)):   # stored = byte - 100
+        sheet.cell(row, 16).value = shown
+        assert status_def(sheet) == stored
+        vanilla.worksheets[0].cell(row, 16).value = stored
+        assert status_def(vanilla.worksheets[0]) == stored

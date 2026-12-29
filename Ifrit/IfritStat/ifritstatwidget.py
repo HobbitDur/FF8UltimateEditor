@@ -403,6 +403,20 @@ class IfritStatWidget(QWidget):
             row_label.setToolTip(elem_tip)
             elem_form.addRow(row_label, spin)
             self._elem_spins.append(spin)
+        # Cronos: the monster's Gravity resistance, in the byte of the status the game never reads
+        gravity_tip = ("Cronos (GravityElement.dll): damage taken from Gravity in %, range {0}..{1}.\n"
+                       "Gravity attacks: every one that takes a share of the HP (Gravidiv, Gravija, Diablos, Micro Missiles...).\n"
+                       "100 = normal, 200 = double (weak), 50 = half, 0 = none (immune), below 0 = absorbs (heals).\n"
+                       "The Gravity Immunity flag (Flags tab) blocks the same attacks whatever is written here:\n"
+                       "Cronos leaves it off, and 0 here for an immune monster.\n"
+                       "Stored byte (0x17B) = 200 - value."
+                       ).format(AIData.GRAVITY_DEF_MIN_VAL, AIData.GRAVITY_DEF_MAX_VAL)
+        self._gravity_spin = self._spin(AIData.GRAVITY_DEF_MIN_VAL, AIData.GRAVITY_DEF_MAX_VAL, step=5, tooltip=gravity_tip)
+        self._gravity_spin.valueChanged.connect(self._on_gravity_changed)
+        gravity_label = QLabel(AIData.GRAVITY_NAME)
+        gravity_label.setToolTip(gravity_tip)
+        elem_form.addRow(gravity_label, self._gravity_spin)
+        self._elem_form = elem_form
         layout.addWidget(elem_group)
 
         status_group = QGroupBox("Status resistance %")
@@ -421,6 +435,7 @@ class IfritStatWidget(QWidget):
             row_label.setToolTip(status_tip)
             status_form.addRow(row_label, spin)
             self._status_spins.append(spin)
+        self._status_form = status_form
         layout.addWidget(status_group)
         layout.addStretch(1)
         return self._scrollable(container)
@@ -785,6 +800,13 @@ class IfritStatWidget(QWidget):
             for i, spin in enumerate(self._status_spins):
                 status = data.get('status_def', [])
                 spin.setValue(status[i] if i < len(status) else 0)
+            # One byte, two rows: Gravity with the Cronos box, the unused status without
+            status = data.get('status_def', [])
+            gravity = status[AIData.GRAVITY_DEF_INDEX] if len(status) > AIData.GRAVITY_DEF_INDEX else 0
+            self._gravity_spin.setValue(AIData.gravity_status_def(gravity))
+            cronos = self.game_data.is_cronos
+            self._elem_form.setRowVisible(self._gravity_spin, cronos)
+            self._status_form.setRowVisible(self._status_spins[AIData.GRAVITY_DEF_INDEX], not cronos)
 
             # Bit flags
             for flag_key, checks in self._flag_checks.items():
@@ -881,6 +903,11 @@ class IfritStatWidget(QWidget):
         if self._loading or self._data is None:
             return
         self._data['status_def'][index] = value
+
+    def _on_gravity_changed(self, value):
+        if self._loading or self._data is None:
+            return
+        self._data['status_def'][AIData.GRAVITY_DEF_INDEX] = AIData.gravity_status_def(value)
 
     def _on_flag_toggled(self, flag_key, bit_name, checked):
         if self._loading or self._data is None:

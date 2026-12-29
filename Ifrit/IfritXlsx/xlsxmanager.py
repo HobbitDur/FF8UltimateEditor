@@ -82,6 +82,10 @@ ELEM_DEF_HELP = ("Damage taken from this element: 100 = normal, 200 = double (we
 STATUS_DEF_HELP = ("Resistance to this status: 0 = none, each point removes 1% of the chance it lands, "
                    "100 or more = immune. Between {} and {}.".format(AIData.STATUS_DEF_MIN_VAL, AIData.STATUS_DEF_MAX_VAL))
 
+GRAVITY_DEF_HELP = ("Damage taken from Gravity (Gravidiv, Gravija, Diablos...): 100 = normal, 200 = double (weak), "
+                    "50 = half, 0 = immune, below 0 = absorbs. Between {} and {}. Leave the Gravity Immunity flag at 0: "
+                    "it blocks the same attacks whatever is written here.".format(AIData.GRAVITY_DEF_MIN_VAL, AIData.GRAVITY_DEF_MAX_VAL))
+
 # What a spreadsheet shows for a formula dividing by 0 - a stat byte of 0 does that
 EXCEL_DIV_ZERO = '#DIV/0!'
 
@@ -277,6 +281,13 @@ class DatToXlsx:
                                'minimum': AIData.STATUS_DEF_MIN_VAL, 'maximum': AIData.STATUS_DEF_MAX_VAL,
                                'input_title': 'Status def',
                                'input_message': STATUS_DEF_HELP})
+
+    def __validate_gravity_def(self, worksheet, row_index, column_index):
+        self.__add_validation(row_index, column_index, row_index, column_index,
+                              {'validate': 'integer', 'criteria': 'between',
+                               'minimum': AIData.GRAVITY_DEF_MIN_VAL, 'maximum': AIData.GRAVITY_DEF_MAX_VAL,
+                               'input_title': 'Gravity def',
+                               'input_message': GRAVITY_DEF_HELP})
 
     def __validation_post_process_all(self, worksheet, game_data: GameData):
         self.__validate_stat(worksheet, game_data)
@@ -573,6 +584,10 @@ class DatToXlsx:
                                             [x['name'] for x in game_data.magic_data_json['magic_type'] if x['id'] == index[param_name]][0], self.magic_style)
                             worksheet.write(row_index['def'], column_index['def'] + 1, el2, self.magic_style)
                             self.__validate_elem_def(worksheet, game_data, row_index['def'], column_index['def'] + 1)
+                        elif index[param_name] == AIData.GRAVITY_DEF_INDEX and game_data.is_cronos:
+                            worksheet.write(row_index['def'], column_index['def'], AIData.GRAVITY_NAME, self.magic_style)
+                            worksheet.write(row_index['def'], column_index['def'] + 1, AIData.gravity_status_def(el2), self.magic_style)
+                            self.__validate_gravity_def(worksheet, row_index['def'], column_index['def'] + 1)
                         elif param_name == 'status_def':
                             worksheet.write(row_index['def'], column_index['def'],
                                             [x['name'] for x in game_data.status_data_json['status'] if x['id'] == index[param_name]][0], self.status_style)
@@ -1067,10 +1082,12 @@ class XlsxToDat:
         # Read all defense values in one batch
         def_range = sheet.iter_rows(min_row=2,
                                     max_row=2 + elem_count + status_count - 1,
-                                    min_col=COL_DEF + 2, max_col=COL_DEF + 2,
+                                    min_col=COL_DEF + 1, max_col=COL_DEF + 2,
                                     values_only=True)
 
-        all_values = [row[0] for row in def_range]
+        # A Cronos workbook has Gravity in the unused status's row, written like an element. The name tells: a workbook
+        # from before it (or not from Cronos) has "Unused" there, with the value as it is.
+        all_values = [AIData.gravity_status_def(value) if name == AIData.GRAVITY_NAME else value for name, value in def_range]
         enemy.info_stat_data['elem_def'] = all_values[:elem_count]
         enemy.info_stat_data['status_def'] = all_values[elem_count:elem_count + status_count]
 
