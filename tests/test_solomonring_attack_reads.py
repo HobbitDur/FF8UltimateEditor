@@ -502,3 +502,15 @@ def test_the_battle_setup_gives_the_healer_its_spr(monkeypatch):
     monkeypatch.setattr(setup, "monster_stats", lambda: {**stats, "spr": 33, "name": "Bomb", "level": 1})
     assert setup.overrides("magic_damage")[0]["caster_spr"] == 77
     assert setup.overrides("monster_damage")[0]["caster_spr"] == 33
+
+
+def test_the_notes_follow_the_other_cronos_options():
+    """Limit break not refreshable, GF level cap, DoubleTripleImmune and the steady Draw -> Cast."""
+    spell = _Entry(attack_type=2, spell_power=20, hit_count=1, status_accuracy=100)
+    gf = _Entry(gf_level_modifier_1=50, gf_level_modifier_2=0)
+    shown = (("crisis_hp", None, "once a turn only"), ("gf_next_exp", gf, "earns no EXP"),
+             ("status_accuracy", spell, "DoubleTripleImmune"), ("magic_damage", spell, "138 / 150"))
+    for cronos in (False, True):
+        formula_specs.set_cronos(cronos)
+        for formula, entry, words in shown:
+            assert (words in formula_specs.compute(formula, 100, entry)["note"]) == cronos, formula

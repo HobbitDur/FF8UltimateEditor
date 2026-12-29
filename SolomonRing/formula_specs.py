@@ -482,7 +482,9 @@ def _gf_next_exp(value, P, entry):
         "plot": {"param": "gf_level", "x_label": "GF level", "y_label": "Total EXP"},
         "note": "GetGFLevelFromExperience @0x4960c0 starts at level 1 and moves on to level n+1 while "
                 "experience ≥ 10×mod1×n + mod2×n²/256, so level L is reached at n = L−1. "
-                "mod1 = linear term, mod2 = quadratic (÷256) acceleration.",
+                "mod1 = linear term, mod2 = quadratic (÷256) acceleration."
+                + (" With Cronos a GF earns no EXP while its level is at or above its character's (GameplayCustomizer's GF level "
+                   "cap, which Cronos turns on)." if CRONOS_ATTACK_TYPES else ""),
         "latex": r"Exp(L) = 10\,mod_1\,(L-1) + \left\lfloor\frac{mod_2\,(L-1)^2}{256}\right\rfloor",
         "latex_sub": rf"10\cdot{m1}\cdot{n} + \lfloor {m2}\cdot{n}^2/256\rfloor = {exp}",
     }
@@ -658,7 +660,8 @@ def _magic_damage(value, P, entry):
             f"Attack type '{name}'. " + _cronos_magic_note(P)
             + "Real formula (Damage_ComputeMagicAndGF), incl. the random roll and " + _element_note()
             + " Not modelled: " + ("" if _cronos(P) else "monster casters halve, ") + "Shell halves (and shows the Shell shimmer, "
-            "effect 40), Defend halves (magic only — Defend fully nullifies PHYSICAL)."
+            "effect 40), Defend halves (magic only — Defend fully nullifies PHYSICAL); a spell cast straight from Draw is "
+            + ("multiplied by 138 / 150 (DamageFormulaUpdate)." if _cronos(P) else "multiplied by (10 to 265) / 150, at random.")
             + (" LV? Attack also only hits on matching level." if att == 26 else ""),
             ("caster_mag", "target_spr", "elem_defense"),
             latex=(rf"dmg=\left\lfloor\frac{{rand}}{{256}}\cdot\frac{{P\,({k}-SPR){base_tex}}}{{4\cdot256}}"
@@ -1344,7 +1347,9 @@ def _status_accuracy(value, P, entry):
                 "per status (0% = neutral, >= 100% = immune, as the Ifrit Stat tab shows it).\n"
                 "Exceptions, whatever the roll: Stop never lands on a monster; a Zombie target "
                 "can't get Slow or Death; Angel Wing blocks Shell, Silence and Berserk; "
-                "inflicting Zombie removes Doom.")
+                "inflicting Zombie removes Doom."
+                + (" Cronos DoubleTripleImmune.dll: Double and Triple never land on a monster, except the few that use them "
+                   "(cronos\\doubletriple.csv)." if CRONOS_ATTACK_TYPES else ""))
         if value == 255:
             return {"params": params, "note": note, "latex": r"accuracy=255\Rightarrow 100\%",
                     "latex_sub": r"255 \Rightarrow \text{always}",
@@ -2318,7 +2323,9 @@ def _crisis_hp(value, P, entry):
         "plot": {"param": "hp_ratio", "x_label": "HP %", "y_label": "Limit break %"},
         "note": "Battle_ComputeCrisisLevelAndLimitFlag @0x4941f0, without any status (each one adds its own value, section "
                 "Misc). A higher multiplier makes the HP left count more: the limit comes at lower HP. Rolled each time the "
-                "command window opens.",
+                "command window opens" + (", but once a turn only: switching characters no longer rolls it again (GameplayCustomizer's "
+                "Limit break not refreshable, which Cronos turns on)." if CRONOS_ATTACK_TYPES else
+                ", so switching characters rolls it again."),
         "latex": r"\frac{40\,(5\,deadAllies + 40) - 10\,value\cdot HP\%}{rand + 160} - 4",
         "latex_sub": rf"P(limit) \approx {limit:.0f}\%",
     }

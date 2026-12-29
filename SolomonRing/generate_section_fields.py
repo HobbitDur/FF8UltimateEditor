@@ -932,7 +932,7 @@ HELP = {
     "melee": "Melee-weapon flag: bit 0 set marks the character a melee attacker "
              "(sets BATTLE_FLAG_MELEE_CHARA in initializeBattleSlotData).",
     "hit_rate": "Physical hit rate — accuracy rolled against the target's Evade to decide "
-                "hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP "
+                "hit vs. miss. 0xFF (255) = always hits (with Cronos it still rolls). Curative Item, White Wind and Give % HP "
                 "roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage "
                 "subtracts it from the damage; greyed for the types that do not read it (magic, GF...). "
                 "Battle_applyDamage loads it into "
@@ -1064,15 +1064,15 @@ _MEANING = {
     (5, "hit_rate"): (None,
         "The character's base Hit% stat while this weapon is equipped (Stat_ComputeCharaHit): "
         "HIT% = weapon.hitRate + (junctioned HIT magic bonus), capped at 255 - no level term. "
-        "In battle: 255 = never misses; otherwise hit = HIT% + LUCK/2 - target EVA (monsters have "
-        "no LUCK). Ignored for Squall's gunblades (Attack Type 10): they never roll to hit. "
+        "In battle: 255 = never misses (with Cronos it still rolls); otherwise hit = HIT% + LUCK/2 - target EVA (monsters have "
+        "no LUCK). Ignored for Squall's gunblades (Attack Type 10): they never roll to hit (with Cronos they do). "
         "Click f(x) for detail."),
     (5, "crit_bonus"): (None,
         "Bonus to the critical-hit rate. Damage_RollCrit: crit if rand(0-255) <= this + attacker "
         "LUCK; a crit doubles physical damage. Only the physical attack types roll it: greyed for the others (magic, GF, healing, fixed damage never crit). Ignored for Squall's gunblades (Attack Type 10): "
         "they never roll a crit - the trigger replaces it. Click f(x) for detail."),
     (4, "hit_rate"): (None,
-        "Physical hit rate of this enemy attack. 255 = always hits; otherwise hit = this - "
+        "Physical hit rate of this enemy attack. 255 = always hits (with Cronos it still rolls); otherwise hit = this - "
         "target EVA - target LUCK (the monster attacker has no LUCK, so no LUCK/2 bonus). Only "
         "physical-type attacks roll it; separate from the status attack accuracy. Click f(x) "
         "for detail."),

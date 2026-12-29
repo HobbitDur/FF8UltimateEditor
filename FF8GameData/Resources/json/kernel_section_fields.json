@@ -2168,7 +2168,7 @@
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "Physical hit rate of this enemy attack. 255 = always hits; otherwise hit = this - target EVA - target LUCK (the monster attacker has no LUCK, so no LUCK/2 bonus). Only physical-type attacks roll it; separate from the status attack accuracy. Click f(x) for detail.",
+    "help": "Physical hit rate of this enemy attack. 255 = always hits (with Cronos it still rolls); otherwise hit = this - target EVA - target LUCK (the monster attacker has no LUCK, so no LUCK/2 bonus). Only physical-type attacks roll it; separate from the status attack accuracy. Click f(x) for detail.",
     "formula": "monster_hit"
    },
    {
@@ -2638,7 +2638,7 @@
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "The character's base Hit% stat while this weapon is equipped (Stat_ComputeCharaHit): HIT% = weapon.hitRate + (junctioned HIT magic bonus), capped at 255 - no level term. In battle: 255 = never misses; otherwise hit = HIT% + LUCK/2 - target EVA (monsters have no LUCK). Ignored for Squall's gunblades (Attack Type 10): they never roll to hit. Click f(x) for detail.",
+    "help": "The character's base Hit% stat while this weapon is equipped (Stat_ComputeCharaHit): HIT% = weapon.hitRate + (junctioned HIT magic bonus), capped at 255 - no level term. In battle: 255 = never misses (with Cronos it still rolls); otherwise hit = HIT% + LUCK/2 - target EVA (monsters have no LUCK). Ignored for Squall's gunblades (Attack Type 10): they never roll to hit (with Cronos they do). Click f(x) for detail.",
     "formula": "weapon_hit"
    },
    {
@@ -3352,7 +3352,7 @@
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
+    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits (with Cronos it still rolls). Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
    },
    {
     "name": "random_select_flag",
@@ -4350,7 +4350,7 @@
     "size": 1,
     "label": "Hit rate",
     "group": "Data",
-    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits. Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
+    "help": "Physical hit rate — accuracy rolled against the target's Evade to decide hit vs. miss. 0xFF (255) = always hits (with Cronos it still rolls). Curative Item, White Wind and Give % HP roll it too (without Evade), LV? Attack reads it as the level divisor and Fixed Damage subtracts it from the damage; greyed for the types that do not read it (magic, GF...). Battle_applyDamage loads it into HIT_ATTACK_HITPERCENT, the same slot a character's Hit% stat fills; separate from status attack accuracy (which governs status infliction)."
    }
   ],
   "entry_names": [
