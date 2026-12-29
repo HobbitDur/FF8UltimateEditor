@@ -7,7 +7,7 @@ from openpyxl.reader.excel import load_workbook
 
 from FF8GameData.GenericSection.ff8text import FF8Text
 from FF8GameData.dat.monsteranalyser import MonsterAnalyser
-from FF8GameData.dat.monsterstatcurve import str_mag_terms, to_stat_byte
+from FF8GameData.dat.monsterstatcurve import hp_terms, str_mag_terms, to_stat_byte
 from FF8GameData.gamedata import GameData
 from FF8GameData.monsterdata import AIData
 from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
@@ -26,6 +26,7 @@ ROW_MUG = 5
 ROW_DROP = 9
 ROW_MONSTER_NAME = 1
 ROW_MONSTER_LVL = 2
+ROW_ELEM_DEF = 1
 ROW_MONSTER_NB_ANIMATION = 3
 ROW_MONSTER_COMBAT_TEXT = 4
 
@@ -73,6 +74,14 @@ MAX_COMBAT_TXT = 34
 MAX_SHEET_TITLE_SIZE = 31
 INVALID_CHAR_TITLE_EXCEL_LIST = ['[', ']', ':', '*', '?', '/', '\\']
 
+# The defense column holds two different things: the elements come first, then the statuses
+DEF_TITLE = "Elem % taken / Status % resist"
+ELEM_DEF_HELP = ("Damage taken from this element: 100 = normal, 200 = double (weak), 50 = half, 0 = immune, "
+                 "below 0 = absorbs. In steps of 10, the game stores nothing finer. Between {} and {}."
+                 .format(AIData.ELEM_DEF_MIN_VAL, AIData.ELEM_DEF_MAX_VAL))
+STATUS_DEF_HELP = ("Resistance to this status: 0 = none, each point removes 1% of the chance it lands, "
+                   "100 or more = immune. Between {} and {}.".format(AIData.STATUS_DEF_MIN_VAL, AIData.STATUS_DEF_MAX_VAL))
+
 # What a spreadsheet shows for a formula dividing by 0 - a stat byte of 0 does that
 EXCEL_DIV_ZERO = '#DIV/0!'
 
@@ -83,7 +92,7 @@ def stat_impacts(stat_name: str, stat_bytes: list, level: int) -> list:
     An impact whose formula divides by a 0 byte is None: the spreadsheet shows #DIV/0! there."""
     b0, b1, b2, b3 = stat_bytes
     if stat_name == 'hp':
-        return [floor(b0 * (level * level / 20 + level)), 10 * b1, b2 * 100 * level, 1000 * b3]
+        return hp_terms(stat_bytes, level)
     if stat_name in ('str', 'mag'):
         # The game's four terms, each divided by the one final /4 so the impacts still add up to
         # the stat (Stat_ComputeMonsterStatCurve: (C + L*A/10 + L/B - (L*L/D)/2) / 4).
@@ -181,8 +190,9 @@ class DatToXlsx:
         self.percent_style = self.workbook.add_format({'num_format': '#,##0.00%', 'border': 1})
 
     def __hp_excel_formula(self, stat_cell: list, monster_lvl: int):
-        return ('=(FLOOR({}*({}*{}/20+{}),1) + 10*{} + {}*100*{} + 1000*{})/100'
-                .format(stat_cell[0], monster_lvl, monster_lvl, monster_lvl, stat_cell[1], stat_cell[2], monster_lvl, stat_cell[3]))
+        # The division comes last: A*(L*L/20+L) is a hair under the whole number at some levels, 1 HP too low once floored
+        return ('=(FLOOR({0}*{1}*{1}/20,1)+{0}*{1} + 10*{2} + {3}*100*{1} + 1000*{4})/100'
+                .format(stat_cell[0], monster_lvl, stat_cell[1], stat_cell[2], stat_cell[3]))
 
     def __str_excel_formula(self, stat_cell: list, monster_lvl: int):
         # (C + L*A/10 + L/B - (L*L/D)/2) / 4, truncated, capped at 255, wrapped into a byte
@@ -200,7 +210,7 @@ class DatToXlsx:
         worksheet.write_row(0, COL_STAT + 1,
                             ["Value 1", "Value 2", "Value 3", "Value 4", "Impact 1", "Impact 2", "Impact 3", "Impact 4", "Total"],
                             cell_format=self.column_title_style)
-        worksheet.write_row(0, COL_DEF, ["Defense name", "% Resistance"], cell_format=self.column_title_style)
+        worksheet.write_row(0, COL_DEF, ["Defense name", DEF_TITLE], cell_format=self.column_title_style)
         worksheet.write_row(0, COL_ITEM + 1, ["Low Level", "Number", "Medium Level", "Number", "High Level", "Number"],
                             cell_format=self.column_title_style)
         worksheet.write_row(0, COL_MISC, ["Property name", "Value"], cell_format=self.column_title_style)
@@ -251,18 +261,22 @@ class DatToXlsx:
         self.__validations = {}
 
     def __validate_elem_def(self, worksheet, game_data: GameData, row_index, column_index):
+        # Written for the first element's cell; a spreadsheet moves it along with the cells below that share the rule
+        first_cell = xlsxwriter.utility.xl_rowcol_to_cell(ROW_ELEM_DEF, column_index)
         self.__add_validation(row_index, column_index, row_index, column_index,
-                              {'validate': 'integer', 'criteria': 'between',
-                               'minimum': AIData.ELEM_DEF_MIN_VAL, 'maximum': AIData.ELEM_DEF_MAX_VAL,
-                               'input_title': 'Elem def',
-                               'input_message': 'Between ' + str(AIData.ELEM_DEF_MIN_VAL) + ' and ' + str(AIData.ELEM_DEF_MAX_VAL)})
+                              {'validate': 'custom',
+                               'value': '=AND(MOD({0},10)=0,{0}>={1},{0}<={2})'.format(
+                                   first_cell, AIData.ELEM_DEF_MIN_VAL, AIData.ELEM_DEF_MAX_VAL),
+                               'input_title': 'Elem def', 'input_message': ELEM_DEF_HELP,
+                               'error_title': 'Elem def', 'error_message': 'A multiple of 10 between {} and {}'.format(
+                                   AIData.ELEM_DEF_MIN_VAL, AIData.ELEM_DEF_MAX_VAL)})
 
     def __validate_status_def(self, worksheet, game_data: GameData, row_index, column_index):
         self.__add_validation(row_index, column_index, row_index, column_index,
                               {'validate': 'integer', 'criteria': 'between',
                                'minimum': AIData.STATUS_DEF_MIN_VAL, 'maximum': AIData.STATUS_DEF_MAX_VAL,
                                'input_title': 'Status def',
-                               'input_message': 'Between ' + str(AIData.STATUS_DEF_MIN_VAL) + ' and ' + str(AIData.STATUS_DEF_MAX_VAL)})
+                               'input_message': STATUS_DEF_HELP})
 
     def __validation_post_process_all(self, worksheet, game_data: GameData):
         self.__validate_stat(worksheet, game_data)
@@ -385,8 +399,8 @@ class DatToXlsx:
 
         series_name = pretty_name + '/100' if param_name == 'hp' else pretty_name
         stat_chart.add_series({'name': series_name,
-                               'categories': '=\'' + tab_name + '\'!$E$35:$E$135',
-                               'values': '=\'' + tab_name + '\'!${}$35:${}$135'.format(column_letter, column_letter),
+                               'categories': '=\'' + tab_name + '\'!$E$35:$E$134',
+                               'values': '=\'' + tab_name + '\'!${}$35:${}$134'.format(column_letter, column_letter),
                                'smooth': True})
 
     def export_to_xlsx(self, monster_analyser: MonsterAnalyser, file_name: str, game_data: GameData, analyse_ai=True):
@@ -424,7 +438,7 @@ class DatToXlsx:
         row_index = {}
         row_index['stat'] = 1
         row_index['stat'] = 1
-        row_index['def'] = 1
+        row_index['def'] = ROW_ELEM_DEF
         row_index['item'] = 1
         row_index['misc'] = 1
         row_index['abilities'] = 2
@@ -481,7 +495,7 @@ class DatToXlsx:
                         # Impact 1
                         stat_cell[0] = xlsxwriter.utility.xl_col_to_name(COL_STAT + 1) + str(row_index['stat'] + 1)
                         worksheet.write_formula(row_index['stat'], column_index['stat'],
-                                                '=FLOOR({}*({}*{}/20+{}),1)'.format(stat_cell[0], monster_lvl_cell, monster_lvl_cell, monster_lvl_cell),
+                                                '=FLOOR({0}*{1}*{1}/20,1)+{0}*{1}'.format(stat_cell[0], monster_lvl_cell),
                                                 self.not_modified_style, cell_result(impacts[0]))
                         # Impact 2
                         stat_cell[1] = xlsxwriter.utility.xl_col_to_name(COL_STAT + 2) + str(row_index['stat'] + 1)

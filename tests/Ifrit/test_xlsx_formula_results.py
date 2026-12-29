@@ -123,3 +123,30 @@ def test_the_drop_downs_share_a_rule_and_read_their_whole_list(written):
     assert len(sources) == len(set(sources))   # one rule per list, not one per cell
     draw_rule = [cells.split() for cells, source in rules if source.startswith("ref_data!$C$")][0]
     assert {"S2:S5", "U2:U5", "W2:W5"} <= set(draw_rule)   # Draw 1-4 of the three levels
+
+
+def test_the_hp_formula_is_exact_at_every_level():
+    """A*(L*L/20+L) computed with decimals is 7812.999... instead of 7813 at some levels: the xlsx showed 1 HP less."""
+    for first_byte in range(256):
+        for level in range(1, 101):
+            assert stat_impacts('hp', [first_byte, 0, 0, 0], level)[0] == first_byte * level * level // 20 + first_byte * level
+
+
+@pytest.mark.ff8data(BATTLE_FILE)
+def test_the_hp_formula_divides_last(written):
+    path, _monster = written
+    sheet = openpyxl.load_workbook(path).worksheets[0]
+    assert sheet["I2"].value == '=FLOOR(E2*B3*B3/20,1)+E2*B3'
+    assert sheet["F35"].value == '=(FLOOR(E2*E35*E35/20,1)+E2*E35 + 10*F2 + G2*100*E35 + 1000*H2)/100'
+
+
+@pytest.mark.ff8data(BATTLE_FILE)
+def test_the_elemental_defense_only_accepts_what_the_game_stores(written):
+    """One byte, damage taken % = 900 - 10 x byte: a 175 typed there became 180 in the .dat without a word."""
+    path, monster = written
+    sheet = openpyxl.load_workbook(path).worksheets[0]
+    rule = [rule for rule in sheet.data_validations.dataValidation if "P2" in rule.sqref][0]
+    assert str(rule.sqref) in ("P2:P9", "P2 P3 P4 P5 P6 P7 P8 P9") and rule.type == "custom"
+    assert rule.formula1 == "AND(MOD(P2,10)=0,P2>=-1650,P2<=900)"
+    assert "Damage taken" in rule.prompt and len(rule.prompt) <= 255
+    assert [sheet.cell(row, 16).value for row in range(2, 10)] == monster.info_stat_data['elem_def']
