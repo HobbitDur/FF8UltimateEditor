@@ -35,7 +35,9 @@ def render(latex: str, color: str = "#000000", pt: int = 13, dpr: float = 2.0):
         dpi = 96 * dpr
         fig = Figure()
         fig.patch.set_alpha(0.0)
-        fig.text(0.0, 0.0, f"${latex}$", fontsize=pt, color=color)
+        # One line of the formula per line of the text (the steps t1, t2, dmg of a damage formula)
+        fig.text(0.0, 0.0, "\n".join(f"${line}$" for line in latex.split("\n")), fontsize=pt, color=color,
+                 linespacing=2.0)
         buf = BytesIO()
         fig.savefig(buf, format="png", dpi=dpi, transparent=True,
                     bbox_inches="tight", pad_inches=0.04)

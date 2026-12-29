@@ -156,8 +156,8 @@ def test_cronos_physical_uses_285_for_every_weapon(cronos):
     try:
         gunblade = _Entry(attack_type=formula_specs.ATTACK_TYPE_GUNBLADE, attack_power=20, str_bonus=0)
         other = _Entry(attack_type=1, attack_power=20, str_bonus=0)
-        # (285-50) * (100 + 625) / 256 = 665, * 20 / 16 = 831
-        assert _average(formula_specs.compute("physical_damage", 20, gunblade)) == 831
+        # (285-50) * (100 + 625) / 256 = 665, * 20 / 16 = 831; the gunblade: 665 * 4 * 20 / 128 = 415, x2 = 830
+        assert _average(formula_specs.compute("physical_damage", 20, gunblade)) == 830
         assert _average(formula_specs.compute("physical_damage", 20, other)) == 831
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         # (265-50) * 725 / 256 = 608, * 20 / 16 = 760
@@ -468,3 +468,48 @@ def test_blue_magic_offers_the_battle_setup_and_the_cronos_formula(blue_magic_sp
     finally:
         formula_specs.PARAM_VALUES["cronos_formula"] = 0
         formula_specs.PARAM_VALUES.update(saved)
+
+
+# --- the game rounds down after each step, not once at the end -----------------------------------------------
+def _game_physical(power, k, strength, vit, roll):
+    """Damage_ComputePhysicalCore @0x492c40, division by division."""
+    return roll * (power * ((k - vit) * (strength + strength * strength // 16) // 256) // 16) // 256
+
+
+def _game_gunblade(power, k, strength, vit, roll, factor):
+    """Damage_ComputeGunblade @0x48f480: factor = CRIT_DAMAGE / 20 + 2 (2, or 3 on a trigger)."""
+    return roll * factor * (4 * power * ((k - vit) * (strength + strength * strength // 16) // 256) // 128) // 256
+
+
+@pytest.mark.parametrize("cronos", [0, 1])
+def test_the_physical_previews_round_down_at_the_games_steps(cronos, monkeypatch):
+    k, (low, high) = (285, (246, 266)) if cronos else (265, (240, 272))
+    apart = 0
+    for power in range(1, 60, 7):
+        for strength in range(1, 256, 11):
+            for vit in (0, 3, 20, 77):
+                for param, value in (("cronos_formula", cronos), ("attacker_str", strength), ("target_vit", vit)):
+                    monkeypatch.setitem(formula_specs.PARAM_VALUES, param, value)
+                normal = formula_specs.compute("physical_damage", power, _Entry(attack_type=1, attack_power=power, str_bonus=0))
+                gunblade = formula_specs.compute("physical_damage", power, _Entry(
+                    attack_type=formula_specs.ATTACK_TYPE_GUNBLADE, attack_power=power, str_bonus=0))
+                want = [_game_physical(power, k, strength, vit, roll) for roll in (256, low, high)]
+                assert normal["result"] == (f"≈ {want[0]} damage per hit  (random {want[1]}–{want[2]}; "
+                                            f"a crit doubles it → ≈{2 * want[0]})")
+                hit = [_game_gunblade(power, k, strength, vit, roll, 2) for roll in (256, low, high)]
+                assert gunblade["result"] == (f"≈ {hit[0]} damage per hit  (random {hit[1]}–{hit[2]}; "
+                                              f"a perfect trigger → ≈{_game_gunblade(power, k, strength, vit, 256, 3)})")
+                assert 0 <= want[0] - hit[0] <= 1
+                apart += want[0] != hit[0]
+    assert apart > 100     # the point of damage between the two copies of the formula
+
+
+def test_the_shown_damage_formulas_say_where_the_game_rounds_down():
+    magic = _Entry(attack_type=2, spell_power=20, hit_count=1)
+    for key, value, entry, steps in (("magic_damage", 20, magic, 2),
+                                     ("physical_damage", 20, _Entry(attack_type=1, attack_power=20, str_bonus=0), 2)):
+        out = formula_specs.compute(key, value, entry)
+        for step in range(1, steps + 1):
+            assert f"t{step}=⌊" in out["symbolic"] and f"t{step}=⌊" in out["substituted"], (key, step)
+            assert rf"t_{step}=\left\lfloor" in out["latex"], (key, step)
+        assert out["latex"].count(r"\left\lfloor") == out["latex"].count(r"\right\rfloor") >= steps + 1

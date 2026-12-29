@@ -192,6 +192,15 @@ def _idiv(a, b):
     return -q if (a < 0) != (b < 0) else q
 
 
+def _floor_tex(inner):
+    """LaTeX of a division the game rounds down on the spot. Every step has its own: one floor at the end instead
+    gives 1 damage more now and then, which shows at a low level."""
+    return r"\left\lfloor " + inner + r"\right\rfloor"
+
+
+STEPS_NOTE = " Each ⌊ ⌋ is rounded down before the next step, as the game does. "
+
+
 # --- Cronos's DamageFormulaUpdate hext -------------------------------------
 # Checked against the exe (Cronos CronosFiles/DifficultyBalance/DamageFormulaUpdate): every
 # "mov edx, 109h" (265) it patches gets 11Dh = 285 (the hext's old comment said 320; the bytes
@@ -254,6 +263,23 @@ def _magic_core(P, power, mag):
     if _cronos(P):
         return CRONOS_DEFENCE, 2 * mag, "(2×MAG)", f"(2×{mag})", r"(2\,MAG)", rf"(2\cdot{mag})"
     return 265, power + mag, "(P+MAG)", f"({power}+{mag})", r"(P+MAG)", rf"({power}+{mag})"
+
+
+def _magic_steps_tex(k, base_tex, halved):
+    """LaTeX of an offensive spell's damage, step by step. ``halved``: the monster-caster halving, "" or r"/2"."""
+    return (r"t_1=" + _floor_tex(rf"\frac{{({k}-SPR){base_tex}}}{{4}}") + "\nt_2=" + _floor_tex(r"\frac{P\,t_1}{256}")
+            + "\ndmg=" + _floor_tex(_rolled_tex("rand", "t_2", halved) + r"\cdot\frac{element\%}{100}"))
+
+
+def _magic_steps_sub(k, spr, base_tex_sub, t1, p, t2, P, element, halved):
+    return (r"t_1=" + _floor_tex(rf"\frac{{({k}-{spr}){base_tex_sub}}}{{4}}") + f"={t1}\nt_2="
+            + _floor_tex(rf"\frac{{{p}\cdot{t1}}}{{256}}") + f"={t2}\n"
+            + _floor_tex(_rolled_tex(_rand_txt(P), t2, halved) + rf"\cdot\frac{{{element}}}{{100}}"))
+
+
+def _rolled_tex(roll, damage, halved):
+    rolled = _floor_tex(rf"\frac{{{roll}\cdot {damage}}}{{256}}")
+    return _floor_tex(rf"\frac{{{rolled}}}{{2}}") if halved else rolled
 
 
 def _cronos_magic_note(P):
@@ -527,19 +553,21 @@ def _gf_damage(value, P, entry):
     avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
     return {
         "params": ("gf_level",) + (() if ignore else ("target_spr",)) + ("gf_boost", "gf_summon_mag"),
-        "symbolic": "dmg = P × (265−SPR) × (levelMod×GFLvl/10 + P + powerMod)/8 /256 × Boost/100 × "
-                    f"(SumMag+100)/100 × rand[{_rand_txt(P)}]/256" + ("   [SPR forced 0]" if ignore else ""),
+        "symbolic": "t1=⌊(265−SPR)×(⌊levelMod×GFLvl/10⌋+P+powerMod)/8⌋   t2=⌊P×t1/256⌋   t3=⌊Boost×t2/100⌋   "
+                    f"t4=⌊(SumMag+100)×t3/100⌋   dmg=⌊rand[{_rand_txt(P)}]×t4/256⌋" + ("   [SPR forced 0]" if ignore else ""),
         "substituted": f"P={p}, levelMod={lmod}, powerMod={pmod}, GFLvl={lvl}, SPR={spr}, "
                        f"Boost={boost}, SumMag={smag}",
         "result": f"≈ {avg} damage  (random {lo}–{hi})",
         "note": f"Attack type '{ATTACK_TYPE_NAMES[att]}'. "
                 "ComputeMagicAndGFDamage @0x491ad0 (GF damage case). P = GF power, levelMod & "
-                "powerMod are the GF-damage tail bytes. Then Shell/Defend halve, and the elemental "
+                "powerMod are the GF-damage tail bytes." + STEPS_NOTE + "Then Shell/Defend halve, and the elemental "
                 "term applies (not shown).",
-        "latex": (r"dmg = \frac{SumMag{+}100}{100}\cdot\frac{Boost}{100}\cdot\left\lfloor\frac{P\,"
-                  r"\lfloor(265{-}SPR)\lfloor levelMod\cdot GFLvl/10 + P + powerMod\rfloor/8\rfloor}"
-                  r"{256}\right\rfloor\cdot\frac{rand}{256}"),
-        "latex_sub": rf"\approx {avg}\ \text{{damage}}",
+        "latex": (r"t_1=" + _floor_tex(r"\frac{(265{-}SPR)(\lfloor levelMod\cdot GFLvl/10\rfloor + P + powerMod)}{8}")
+                  + "\nt_2=" + _floor_tex(r"\frac{P\,t_1}{256}")
+                  + "\nt_3=" + _floor_tex(r"\frac{Boost\cdot t_2}{100}")
+                  + "\nt_4=" + _floor_tex(r"\frac{(SumMag{+}100)\,t_3}{100}")
+                  + "\ndmg=" + _floor_tex(r"\frac{rand\cdot t_4}{256}")),
+        "latex_sub": rf"t_1={inner}\quad t_2={a}\quad t_3={b}\quad t_4={c}\quad dmg\approx {avg}",
     }
 
 
@@ -652,23 +680,20 @@ def _magic_damage(value, P, entry):
 
         avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return _msg(
-            f"t1=({k}−SPR)×{base_sym}/4   t2=P×t1/256   dmg=(rand[{_rand_txt(P)}]/256)×t2×element%/100"
+            f"t1=⌊({k}−SPR)×{base_sym}/4⌋   t2=⌊P×t1/256⌋   dmg=⌊⌊rand[{_rand_txt(P)}]×t2/256⌋×element%/100⌋"
             + (" [SPR forced 0]" if ignore else ""),
-            f"t1=({k}−{spr_eff})×{base_sub}/4={t1}   t2={p}×{t1}/256={t2}   "
+            f"t1=⌊({k}−{spr_eff})×{base_sub}/4⌋={t1}   t2=⌊{p}×{t1}/256⌋={t2}   "
             f"×{elem}/100{hits_txt}",
             f"≈ {avg} damage   (random spread {lo}–{hi})",
             f"Attack type '{name}'. " + _cronos_magic_note(P)
-            + "Real formula (Damage_ComputeMagicAndGF), incl. the random roll and " + _element_note()
+            + "Real formula (Damage_ComputeMagicAndGF), incl. the random roll and " + _element_note() + STEPS_NOTE
             + " Not modelled: " + ("" if _cronos(P) else "monster casters halve, ") + "Shell halves (and shows the Shell shimmer, "
             "effect 40), Defend halves (magic only — Defend fully nullifies PHYSICAL); a spell cast straight from Draw is "
             + ("multiplied by 138 / 150 (DamageFormulaUpdate)." if _cronos(P) else "multiplied by (10 to 265) / 150, at random.")
             + (" LV? Attack also only hits on matching level." if att == 26 else ""),
             ("caster_mag", "target_spr", "elem_defense"),
-            latex=(rf"dmg=\left\lfloor\frac{{rand}}{{256}}\cdot\frac{{P\,({k}-SPR){base_tex}}}{{4\cdot256}}"
-                   r"\right\rfloor\cdot\frac{element\%}{100}"),
-            latex_sub=(rf"\frac{{{_rand_txt(P)}}}{{256}}\cdot"
-                       rf"\frac{{{p}\,({k}-{spr_eff}){base_tex_sub}}}{{1024}}\cdot"
-                       rf"\frac{{{elem}}}{{100}}" + (rf"\cdot{hit}" if hit > 1 else "")),
+            latex=_magic_steps_tex(k, base_tex, ""),
+            latex_sub=_magic_steps_sub(k, spr_eff, base_tex_sub, t1, p, t2, P, elem, "") + (rf"\cdot{hit}" if hit > 1 else ""),
             value=avg)
 
     # --- curative magic ---
@@ -681,17 +706,17 @@ def _magic_damage(value, P, entry):
 
         avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return _msg(
-            f"heal = (P × (0.55×SPR + 0.48×MAG) × 0.67 + 15) × rand[{_rand_txt(P)}]/256",
+            f"heal = ⌊(⌊P × (0.55×SPR + 0.48×MAG) × 0.67⌋ + 15) × rand[{_rand_txt(P)}]/256⌋",
             f"{p} × (0.55×{spr} + 0.48×{mag}) × 0.67 + 15 = {base}{hits_txt}",
             f"≈ {avg} HP healed   (random spread {lo}–{hi})",
             "Cronos: healing magic uses the caster's SPR more than its MAG (GameplayCustomizer's Healing stat = Mainly "
             "Spirit, HealWithSpirit.dll, which Cronos turns on). A monster uses its own stats. The Magic menu heals the "
             "same without the random roll. Shell halves the heal in battle; a Zombie target takes it as damage.",
             ("caster_spr", "caster_mag"),
-            latex=(r"heal=\left(\left\lfloor P\,(0.55\,SPR+0.48\,MAG)\cdot0.67\right\rfloor+15\right)"
-                   r"\cdot\frac{rand}{256}"),
-            latex_sub=(rf"\left({p}\,(0.55\cdot{spr}+0.48\cdot{mag})\cdot0.67+15\right)"
-                       rf"\cdot\frac{{{_rand_txt(P)}}}{{256}}" + (rf"\cdot{hit}" if hit > 1 else "")),
+            latex=(r"t_1=" + _floor_tex(r"P\,(0.55\,SPR+0.48\,MAG)\cdot0.67") + "+15\nheal="
+                   + _floor_tex(r"\frac{rand\cdot t_1}{256}")),
+            latex_sub=(r"t_1=" + _floor_tex(rf"{p}\,(0.55\cdot{spr}+0.48\cdot{mag})\cdot0.67") + f"+15={base}\n"
+                       + _floor_tex(rf"\frac{{{_rand_txt(P)}\cdot{base}}}{{256}}") + (rf"\cdot{hit}" if hit > 1 else "")),
             value=avg)
     if att == 3:
         half = _idiv(p + P["caster_mag"], 2)
@@ -701,13 +726,14 @@ def _magic_damage(value, P, entry):
 
         avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return _msg(
-            f"heal = P × (rand[{_rand_txt(P)}]/256) × ((P+MAG)/2)",
-            f"(P+MAG)/2=({p}+{P['caster_mag']})/2={half}   heal={p}×(≈1)×{half}{hits_txt}",
+            f"t1=⌊(P+MAG)/2⌋   heal=⌊P×rand[{_rand_txt(P)}]×t1/256⌋",
+            f"t1=⌊({p}+{P['caster_mag']})/2⌋={half}   heal={p}×(≈1)×{half}{hits_txt}",
             f"≈ {avg} HP healed   (random spread {lo}–{hi})",
             "Real formula (computeCurativeMagic). Shell halves healing in-game; Zombie targets take "
             "it as damage.", ("caster_mag",),
-            latex=r"heal=P\cdot\frac{rand}{256}\cdot\frac{P+MAG}{2}",
-            latex_sub=(rf"{p}\cdot\frac{{{_rand_txt(P)}}}{{256}}\cdot\frac{{{p}+{P['caster_mag']}}}{{2}}"
+            latex=r"t_1=" + _floor_tex(r"\frac{P+MAG}{2}") + "\nheal=" + _floor_tex(r"\frac{P\cdot rand\cdot t_1}{256}"),
+            latex_sub=(r"t_1=" + _floor_tex(rf"\frac{{{p}+{P['caster_mag']}}}{{2}}") + f"={half}\n"
+                       + _floor_tex(rf"\frac{{{p}\cdot{_rand_txt(P)}\cdot{half}}}{{256}}")
                        + (rf"\cdot{hit}" if hit > 1 else "")),
             value=avg)
 
@@ -716,12 +742,12 @@ def _magic_damage(value, P, entry):
         hp = P["target_hp"]
         dmg = _idiv(p * hp, 16) * hit
         return _msg(
-            "damage = P × currentHP / 16",
+            "damage = ⌊P × currentHP / 16⌋",
             f"{p} × {hp} / 16{hits_txt}",
             f"≈ {dmg} damage   ({p}/16 = {p / 16 * 100:.1f}% of current HP)",
             "% current-HP attack (Demi). Misses Float / gravity-immune targets.", ("target_hp",),
-            latex=r"dmg=\frac{P\cdot currentHP}{16}",
-            latex_sub=rf"\frac{{{p}\cdot{hp}}}{{16}}" + (rf"\cdot{hit}" if hit > 1 else ""), value=dmg)
+            latex="dmg=" + _floor_tex(r"\frac{P\cdot currentHP}{16}"),
+            latex_sub=_floor_tex(rf"\frac{{{p}\cdot{hp}}}{{16}}") + (rf"\cdot{hit}" if hit > 1 else ""), value=dmg)
 
     # --- revive ---
     if att == 5:
@@ -736,15 +762,16 @@ def _magic_damage(value, P, entry):
                 f"≈ {revived} HP on revive  ({percent}% of max)",
                 "Cronos RevivePercent.dll: the \"Revive HP %\" field (0 = vanilla, 1/8 of max HP). From the Item command "
                 "Med Data doubles it, never above max HP." + _zombie_revive_note(), ("target_maxhp",),
-                latex=r"revive=\frac{maxHP\cdot revive\%}{100}", latex_sub=rf"\frac{{{mhp}\cdot{percent}}}{{100}}")
+                latex="revive=" + _floor_tex(r"\frac{maxHP\cdot revive\%}{100}"),
+                latex_sub=_floor_tex(rf"\frac{{{mhp}\cdot{percent}}}{{100}}"))
         return _msg(
-            "revive HP = maxHP / 8",
+            "revive HP = ⌊maxHP / 8⌋",
             f"{mhp} / 8",
             f"≈ {_idiv(mhp, 8)} HP on revive  (1/8 of max)",
             "Life-type revive (Damage_ComputeReviveHP). From the Item command with Med Data it's "
             "maxHP/4 instead." + _zombie_revive_note(),
             ("target_maxhp",),
-            latex=r"revive=\frac{maxHP}{8}", latex_sub=rf"\frac{{{mhp}}}{{8}}")
+            latex="revive=" + _floor_tex(r"\frac{maxHP}{8}"), latex_sub=_floor_tex(rf"\frac{{{mhp}}}{{8}}"))
     if att == 6:
         mhp = P["target_maxhp"]
         return _msg("revive HP = maxHP (full)", f"maxHP = {mhp}", f"{mhp} HP  (revive to full)",
@@ -756,13 +783,13 @@ def _magic_damage(value, P, entry):
         mhp = P["target_maxhp"]
         heal = _idiv(p * mhp, 16) * hit
         return _msg(
-            "heal = P × maxHP / 16",
+            "heal = ⌊P × maxHP / 16⌋",
             f"{p} × {mhp} / 16{hits_txt}",
             f"≈ {heal} HP healed   ({p}/16 = {p / 16 * 100:.1f}% of max HP)",
             "Percent-of-maxHP heal (Damage_ComputeCurativeItemSpecial). Full-cure uses P=16 → full "
             "heal.", ("target_maxhp",),
-            latex=r"heal=\frac{P\cdot maxHP}{16}",
-            latex_sub=rf"\frac{{{p}\cdot{mhp}}}{{16}}" + (rf"\cdot{hit}" if hit > 1 else ""))
+            latex="heal=" + _floor_tex(r"\frac{P\cdot maxHP}{16}"),
+            latex_sub=_floor_tex(rf"\frac{{{p}\cdot{mhp}}}{{16}}") + (rf"\cdot{hit}" if hit > 1 else ""))
 
     # --- curative item (50 × power) ---
     if att == 4:
@@ -828,43 +855,43 @@ def _monster_damage(value, P, entry):
         s = P["monster_str"]
         vit = 0 if att == 36 else P["target_vit"]
         k = CRONOS_DEFENCE if _cronos(P) else 265
-        mid = _idiv(p * _idiv((k - vit) * (s + _idiv(s * s, 16)), 256), 16)
-        avg, lo, hi = (_idiv(r * mid, 256) for r in (256, *_roll_range(P)))
+        t1, t2, roll = _physical_steps(p, k, s, vit)
+        avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
         return out(
             ("monster_str",) + (() if att == 36 else ("target_vit",)),
-            f"dmg = P × ({k}−VIT) × (STR + STR²/16) / 256 / 16 × rand[{_rand_txt(P)}]/256   (×2 on crit)"
+            _physical_symbolic("P", k, "STR", P) + "   (×2 on crit)"
             + ("   [VIT forced 0]" if att == 36 else ""),
-            f"{p} × ({k}−{vit}) × ({s} + {s}²/16)/256 / 16 × ~1",
+            _physical_substituted(p, k, s, vit, t1, t2),
             f"≈ {avg} damage per hit  (random {lo}–{hi}; a crit doubles it → ≈{2 * avg})",
             (f"Cronos damage formula: {CRONOS_DEFENCE} instead of 265. " if _cronos(P) else "")
             + f"Attack type '{name}'. Damage_ComputePhysicalCore @0x492c40 with the MONSTER's STR "
             "(its .dat STR curve × the AI stat multiplier) - no weapon STR bonus. VIT is the "
             "target character's (0 under Vit0/Meltdown). Crit ×2, Back Attack ×2, Protect ÷2, "
             "Zombie target ÷2 (Damage_ApplyPhysicalModifiers @0x48f600); Defend / Invincible / "
-            "Petrify nullify it. Hit roll: see the Hit rate f(x). Elemental not shown.",
-            rf"dmg = \left\lfloor\frac{{P\,({k}{{-}}VIT)\,(STR + \lfloor STR^2/16\rfloor)}}{{256\cdot 16}}"
-            r"\right\rfloor\cdot\frac{rand}{256}",
-            rf"\frac{{{p}\,({k}{{-}}{vit})\,({s}+\lfloor {s}^2/16\rfloor)}}{{4096}}\approx {avg}")
+            "Petrify nullify it. Hit roll: see the Hit rate f(x). Elemental not shown." + STEPS_NOTE,
+            _physical_tex("P", k, "STR"), _physical_tex_sub(p, k, s, vit, t1, t2, avg))
 
     # --- offensive magic: same core as a spell, then halved for a monster caster ---
     if att in (2, 22, 26):
         spr = 0 if att == 22 else P["target_spr"]
         elem = P["elem_defense"]   # damage taken %, as Ifrit shows it (= 900 - engine elemDef)
         k, base, base_sym, base_sub, base_tex, base_tex_sub = _magic_core(P, p, P["monster_mag"])
-        t2 = _idiv(p * _idiv((k - spr) * base, 4), 256)
+        t1 = _idiv((k - spr) * base, 4)
+        t2 = _idiv(p * t1, 256)
         halve = 1 if _cronos(P) else 2       # Cronos never halves a monster caster
 
         def roll(r):
             return _idiv(_idiv(_idiv(r * t2, 256), halve) * elem, 100)
 
         avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
-        halving_sym = "" if halve == 1 else " ÷ 2 (monster)"
+        halved = "" if halve == 1 else "/2"
+        rolled = f"⌊rand[{_rand_txt(P)}]×t2/256⌋" if halve == 1 else f"⌊⌊rand[{_rand_txt(P)}]×t2/256⌋/2⌋ (monster)"
         return out(
             ("monster_mag",) + (() if att == 22 else ("target_spr",)) + ("elem_defense",),
-            f"dmg = P × ({k}−SPR) × {base_sym}/4 / 256 × rand[{_rand_txt(P)}]/256{halving_sym} "
-            "× element%/100" + ("   [SPR forced 0]" if att == 22 else ""),
-            f"{p} × ({k}−{spr}) × {base_sub}/4 / 256 → {t2};" + ("  ÷2;" if halve == 2 else "")
-            + f"  ×{elem}/100",
+            f"t1=⌊({k}−SPR)×{base_sym}/4⌋   t2=⌊P×t1/256⌋   dmg=⌊{rolled}×element%/100⌋"
+            + ("   [SPR forced 0]" if att == 22 else ""),
+            f"t1=⌊({k}−{spr})×{base_sub}/4⌋={t1}   t2=⌊{p}×{t1}/256⌋={t2}   " + ("÷2   " if halve == 2 else "")
+            + f"×{elem}/100",
             f"≈ {avg} damage   (random {lo}–{hi})",
             f"Attack type '{name}'. " + _cronos_magic_note(P)
             + ("Damage_ComputeMagicAndGF @0x491ad0: a MONSTER caster's magic damage is halved "
@@ -872,12 +899,9 @@ def _monster_damage(value, P, entry):
                "a monster as from a character. " if halve == 2 else "Damage_ComputeMagicAndGF @0x491ad0. ")
             + "Then Shell ÷2, Defend ÷2, then the " + _element_note()
             + (" LV? Attack only hits targets whose level is a multiple of the hit rate byte."
-               if att == 26 else ""),
-            rf"dmg = \left\lfloor\frac{{rand}}{{256}}\cdot\frac{{P\,({k}-SPR){base_tex}}}{{4\cdot256}}"
-            r"\right\rfloor" + (r"\cdot\frac{1}{2}" if halve == 2 else "") + r"\cdot\frac{element\%}{100}",
-            rf"\frac{{{p}\,({k}-{spr}){base_tex_sub}}}{{1024}}"
-            + (r"\cdot\frac{1}{2}" if halve == 2 else "")
-            + rf"\cdot\frac{{{elem}}}{{100}}\approx {avg}",
+               if att == 26 else "") + STEPS_NOTE,
+            _magic_steps_tex(k, base_tex, halved),
+            _magic_steps_sub(k, spr, base_tex_sub, t1, p, t2, P, elem, halved) + rf"\approx {avg}",
             avg)
 
     # --- % current HP (7 = physical path mode 1, 8 = magic path): P × curHP / 16 ---
@@ -885,12 +909,12 @@ def _monster_damage(value, P, entry):
         hp = P["target_hp"]
         dmg = _idiv(p * hp, 16)
         return out(
-            ("target_hp",), "damage = P × currentHP / 16", f"{p} × {hp} / 16",
+            ("target_hp",), "damage = ⌊P × currentHP / 16⌋", f"{p} × {hp} / 16",
             f"≈ {dmg} damage   ({p}/16 = {p / 16 * 100:.1f}% of current HP)",
             f"Attack type '{name}'. Gravity-immune targets are missed"
             + (" (physical path: also needs the hit roll; Protect halves)." if att == 7 else
                " (magic path: Shell / Defend halve). Not halved for a monster caster."),
-            r"dmg=\frac{P\cdot currentHP}{16}", rf"\frac{{{p}\cdot{hp}}}{{16}}={dmg}")
+            "dmg=" + _floor_tex(r"\frac{P\cdot currentHP}{16}"), _floor_tex(rf"\frac{{{p}\cdot{hp}}}{{16}}") + f"={dmg}")
 
     # --- Kamikaze: Damage_ComputePhysicalCore mode 3 ---
     if att == 18:
@@ -1000,8 +1024,8 @@ def _make_char_stat(stat):
             note = ("Character base HP (Stat_ComputeCharaMaxHP @0x496310), before HP-J and "
                     "bonuses. c4 is unused for HP. Final battle maxHP = junctionMult% x this, "
                     "capped at 9999.")
-            latex = r"HP = level\cdot c_1 - \frac{10\,level^2}{c_2} + c_3"
-            latex_sub = rf"{L}\cdot{c1} - \frac{{10\cdot{L}^2}}{{{c2}}} + {c3} = {base}"
+            latex = r"HP = level\cdot c_1 - " + _floor_tex(r"\frac{10\,level^2}{c_2}") + " + c_3"
+            latex_sub = rf"{L}\cdot{c1} - " + _floor_tex(rf"\frac{{10\cdot{L}^2}}{{{c2}}}") + f" + {c3} = {base}"
         elif kind == "std":
             base = _idiv(_idiv(L * c1, 10) + _idiv(L, c2) - _idiv(L * L, c4 * 2) + c3, 4)
             capped = max(0, min(255, base))
@@ -1010,10 +1034,10 @@ def _make_char_stat(stat):
             res = f"Base {ST} at level {L}: {capped}" + ("  (capped at 255)" if base > 255 else "")
             note = ("Character base stat (Stat_ComputeCharaStat @0x496440), before junctions/"
                     "bonuses. All divisions truncate; result capped at 255.")
-            latex = (rf"{ST} = \frac{{\dfrac{{level\cdot c_1}}{{10}} + \dfrac{{level}}{{c_2}} "
-                     rf"- \dfrac{{level^2}}{{2c_4}} + c_3}}{{4}}")
-            latex_sub = (rf"\frac{{\frac{{{L}\cdot{c1}}}{{10}} + \frac{{{L}}}{{{c2}}} "
-                         rf"- \frac{{{L}^2}}{{2\cdot{c4}}} + {c3}}}{{4}} = {base}")
+            latex = f"{ST} = " + _floor_tex(rf"\frac{{\lfloor level\cdot c_1/10\rfloor + \lfloor level/c_2\rfloor "
+                                            rf"- \lfloor level^2/2c_4\rfloor + c_3}}{{4}}")
+            latex_sub = _floor_tex(rf"\frac{{{_idiv(L * c1, 10)} + {_idiv(L, c2)} - {_idiv(L * L, c4 * 2)} + {c3}}}{{4}}") \
+                + f" = {base}"
         else:  # lin (SPD, LUCK)
             base = L * c1 + _idiv(L, c2) - _idiv(L, c4) + c3
             capped = max(0, min(255, base))
@@ -1024,8 +1048,10 @@ def _make_char_stat(stat):
                     "A plain LINEAR curve — no quadratic term and no /4, unlike STR/VIT/MAG/SPR. "
                     "Divisions truncate; result capped at 255. (doomtrain charts this stat with "
                     "the STR-family formula, which is incorrect.)")
-            latex = rf"{ST} = level\cdot c_1 + \frac{{level}}{{c_2}} - \frac{{level}}{{c_4}} + c_3"
-            latex_sub = rf"{L}\cdot{c1} + \frac{{{L}}}{{{c2}}} - \frac{{{L}}}{{{c4}}} + {c3} = {base}"
+            latex = (rf"{ST} = level\cdot c_1 + " + _floor_tex(r"\frac{level}{c_2}") + " - "
+                     + _floor_tex(r"\frac{level}{c_4}") + " + c_3")
+            latex_sub = (rf"{L}\cdot{c1} + " + _floor_tex(rf"\frac{{{L}}}{{{c2}}}") + " - "
+                         + _floor_tex(rf"\frac{{{L}}}{{{c4}}}") + f" + {c3} = {base}")
         return {
             "params": ("char_level",),
             "symbolic": sym,
@@ -1102,6 +1128,43 @@ def _weapon_damage(value, P, entry):
     return out
 
 
+def _physical_steps(power, k, strength, vit, gunblade=False):
+    """(t1, t2, roll) of the physical formula: ``roll(r, factor)`` is the damage at the random roll r (256 = average).
+
+    Damage_ComputePhysicalCore @0x492c40 / Damage_ComputePhysicalWithHitCritRoll @0x492e10 divide by 16 and a crit
+    doubles the result afterwards. Damage_ComputeGunblade @0x48f480 divides by 128 a value x4 (= / 32) and multiplies
+    by 2, or 3 on a trigger (CRIT_DAMAGE / 20 + 2), before the roll is divided: up to 1 damage apart."""
+    t1 = _idiv((k - vit) * (strength + _idiv(strength * strength, 16)), 256)
+    if gunblade:
+        t2 = _idiv(4 * power * t1, 128)
+        return t1, t2, lambda r, factor=2: _idiv(r * factor * t2, 256)
+    t2 = _idiv(power * t1, 16)
+    return t1, t2, lambda r, factor=1: _idiv(r * t2, 256) * factor
+
+
+def _physical_symbolic(power, k, strength, P, gunblade=False):
+    last = (f"t2=⌊{power}×t1/32⌋   dmg=⌊rand[{_rand_txt(P)}]×2×t2/256⌋   (×3 instead of ×2 on a trigger)" if gunblade else
+            f"t2=⌊{power}×t1/16⌋   dmg=⌊rand[{_rand_txt(P)}]×t2/256⌋")
+    return f"t1=⌊({k}−VIT)×({strength}+⌊{strength}²/16⌋)/256⌋   " + last
+
+
+def _physical_substituted(p, k, s, vit, t1, t2, gunblade=False):
+    return (f"t1=⌊({k}−{vit})×({s}+⌊{s}²/16⌋)/256⌋={t1}   t2=⌊{p}×{t1}/{32 if gunblade else 16}⌋={t2}   "
+            f"dmg=(≈1)×{'2×' if gunblade else ''}{t2}")
+
+
+def _physical_tex(power, k, strength, gunblade=False):
+    divisor, factor = (32, r"2\cdot ") if gunblade else (16, "")
+    return (r"t_1=" + _floor_tex(rf"\frac{{({k}{{-}}VIT)({strength} + \lfloor {strength}^2/16\rfloor)}}{{256}}")
+            + "\nt_2=" + _floor_tex(rf"\frac{{{power}\cdot t_1}}{{{divisor}}}")
+            + "\ndmg=" + _floor_tex(rf"\frac{{rand\cdot {factor}t_2}}{{256}}"))
+
+
+def _physical_tex_sub(p, k, s, vit, t1, t2, average, gunblade=False):
+    return (r"t_1=" + _floor_tex(rf"\frac{{({k}{{-}}{vit})({s}+\lfloor {s}^2/16\rfloor)}}{{256}}") + f"={t1}\nt_2="
+            + _floor_tex(rf"\frac{{{p}\cdot{t1}}}{{{32 if gunblade else 16}}}") + f"={t2}\n" + rf"dmg\approx {average}")
+
+
 def _physical_damage(value, P, entry):
     # Physical damage core, verified in ComputeWithDamageSTRFormula @0x492c40 /
     # computeAttackPhysical @0x492e10: dmg = P*(265-VIT)*(STR + STR^2/16)/256/16 * rand/256.
@@ -1117,22 +1180,17 @@ def _physical_damage(value, P, entry):
     # Cronos patches the constant of every physical copy (gunblade included): 285 - VIT.
     gunblade = bool(entry) and entry.get("attack_type") == ATTACK_TYPE_GUNBLADE
     k = CRONOS_DEFENCE if _cronos(P) else 265
-    inner = _idiv((k - vit) * (eff_str + _idiv(eff_str * eff_str, 16)), 256)
-    mid = _idiv(p * inner, 16)
-
-    def roll(r):
-        return _idiv(r * mid, 256)
-
+    t1, t2, roll = _physical_steps(p, k, eff_str, vit, gunblade)
     avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
     strp = f"STR₊ = {base_str} + {sbonus} = {eff_str}" if sbonus else f"STR₊ = {eff_str}"
     return {
         "params": ("attacker_str",) + (() if ignore_vit else ("target_vit",)),
         "symbolic": "STR₊ = STR + weaponStrBonus;  "
-                    f"dmg = power × ({k}−VIT) × (STR₊ + STR₊²/16) / 256 / 16 × rand[{_rand_txt(P)}]/256"
+                    + _physical_symbolic("power", k, "STR₊", P, gunblade)
                     + ("   [VIT forced 0]" if ignore_vit else "") + ("" if gunblade else "   (×2 on crit)"),
-        "substituted": f"{strp};   {p} × ({k}−{vit}) × ({eff_str} + {eff_str}²/16)/256 / 16 × ~1",
+        "substituted": f"{strp};   " + _physical_substituted(p, k, eff_str, vit, t1, t2, gunblade),
         "result": f"≈ {avg} damage per hit  (random {lo}–{hi}; "
-                  + (f"a perfect trigger → ≈{avg * 3 // 2})" if gunblade else f"a crit doubles it → ≈{2 * avg})"),
+                  + (f"a perfect trigger → ≈{roll(256, 3)})" if gunblade else f"a crit doubles it → ≈{2 * avg})"),
         "note": (f"Cronos damage formula: {CRONOS_DEFENCE} instead of 265 for every physical attack. "
                  if _cronos(P) else "")
                 + ("A gunblade (Damage_ComputeGunblade): a trigger hit is ×1.5, and it never rolls a crit. "
@@ -1146,12 +1204,10 @@ def _physical_damage(value, P, entry):
                 "(Damage_ApplyPhysicalModifiers @0x48f600). Defend/Invincible/Petrify fully NULLIFY "
                 "physical (unlike magic, which Defend only halves). Elemental and drain modifiers "
                 "not shown; a negative final result (elemental absorb) displays as a GREEN heal "
-                "number (HIT_TYPE_RESTORATIVE).",
-        "latex": (rf"dmg = \left\lfloor\frac{{power\,({k}{{-}}VIT)\,(STR_{{+}} + \lfloor STR_{{+}}^2/16\rfloor)}}"
-                  r"{256\cdot 16}\right\rfloor\cdot\frac{rand}{256},\quad STR_{+}=STR+bonus"),
+                "number (HIT_TYPE_RESTORATIVE)." + STEPS_NOTE,
+        "latex": "STR_{+}=STR+bonus\n" + _physical_tex("power", k, "STR_{+}", gunblade),
         "value": avg,
-        "latex_sub": (rf"STR_{{+}}={eff_str};\ \frac{{{p}\,({k}{{-}}{vit})\,({eff_str}+\lfloor {eff_str}^2/16\rfloor)}}"
-                      rf"{{4096}}\approx {avg}"),
+        "latex_sub": f"STR_{{+}}={eff_str}\n" + _physical_tex_sub(p, k, eff_str, vit, t1, t2, avg, gunblade),
     }
 
 
@@ -1390,7 +1446,7 @@ def _status_accuracy(value, P, entry):
             "substituted": f"{value} + {atk_stat}/4 − {tgt_stat}/4 − ({res_pct} + 100) = {chance}  →  {how}",
             "result": f"≈ {pct:.1f}% chance to inflict  (before target-already-has-it / "
                       "immunity checks)",
-            "latex": r"score = accuracy + \frac{atkStat}{4} - \frac{tgtStat}{4} - (resistance\% + 100)",
+            "latex": r"score = accuracy + \lfloor atkStat/4\rfloor - \lfloor tgtStat/4\rfloor - (resistance\% + 100)",
             "latex_sub": rf"{value} + \frac{{{atk_stat}}}{{4}} - \frac{{{tgt_stat}}}{{4}} "
                          rf"- ({res_pct} + 100) = {chance}",
         }
@@ -1658,7 +1714,7 @@ def _physical_hit_roll(hr, aluck, eva, tluck, params, who_note, att=None):
                        "255 is no longer a sure hit (GameplayCustomizer's Selphie can miss, which Cronos turns on). ")
                     + ("The gunblade rolls to hit like any weapon (Squall can miss, SquallComputeHit.dll); in vanilla it "
                        "never misses. " if att == ATTACK_TYPE_GUNBLADE else "") + who_note,
-            "latex": r"hit = hit\% + \frac{LUCK_{atk}}{2} - EVA_{tgt}",
+            "latex": r"hit = hit\% + \lfloor LUCK_{atk}/2\rfloor - EVA_{tgt}",
             "latex_sub": rf"{hr} + \frac{{{aluck}}}{{2}} - {eva} = {hit}",
         }
     hit = max(0, hr + aluck // 2 - eva - tluck)
@@ -1671,7 +1727,7 @@ def _physical_hit_roll(hr, aluck, eva, tluck, params, who_note, att=None):
         "result": f"≈ {pct:.1f}% chance to land",
         "note": "Damage_RollPhysicalHit @0x492ba0. Darkness on the attacker quarters hit% first "
                 "(hit% >> 2); a Sleeping/Stopped target is always hit. " + who_note,
-        "latex": r"hit = hit\% + \frac{LUCK_{atk}}{2} - EVA_{tgt} - LUCK_{tgt}",
+        "latex": r"hit = hit\% + \lfloor LUCK_{atk}/2\rfloor - EVA_{tgt} - LUCK_{tgt}",
         "latex_sub": rf"{hr} + \frac{{{aluck}}}{{2}} - {eva} - {tluck} = {hit}",
     }
 
@@ -1774,9 +1830,9 @@ def _with_missing_hp_power(formula, power_field):
                        "elements, Drain and statuses as for a Magic Attack. " + (out.get("note") or ""))
         if out.get("latex"):
             out["latex"] = (rf"P=power+{MISSING_HP_BONUS_MAX}\cdot\min\left(1,\frac{{1-HP/maxHP}}{{0.9}}\right)"
-                            r"\quad " + out["latex"])
+                            "\n" + out["latex"])
         if out.get("latex_sub"):
-            out["latex_sub"] = rf"P={power}+{bonus}={power + bonus}\quad " + out["latex_sub"]
+            out["latex_sub"] = f"P={power}+{bonus}={power + bonus}\n" + out["latex_sub"]
         out["plot"] = {"param": "target_hp_percent", "x_label": "Target HP %", "y_label": "Damage"}
         return out
     return compute_one
@@ -2207,7 +2263,7 @@ def _junction_elem_attack(value, P, entry):
     out["params"] = ("junction_stock", "elem_defense")
     out["symbolic"] = "attack% = value × stock / 100 ;  " + out["symbolic"]
     out["substituted"] = f"attack% = {value} × {stock} / 100 = {percent} ;  " + out["substituted"]
-    out["latex"] = r"attack\% = \frac{value\cdot stock}{100}\quad " + out["latex"]
+    out["latex"] = r"attack\% = " + _floor_tex(r"\frac{value\cdot stock}{100}") + r"\quad " + out["latex"]
     out["result"] = f"{percent}% element attack: weapon " + out["result"]
     return out
 
@@ -2240,7 +2296,7 @@ def _junction_status_attack(value, P, entry):
     out["params"] = ("junction_stock",) + tuple(out["params"])
     out["symbolic"] = "accuracy = 100 + value × stock / 100 ;  " + out["symbolic"]
     out["substituted"] = f"100 + {value} × {stock} / 100 = {accuracy} ;  " + out["substituted"]
-    out["latex"] = r"accuracy = 100 + \frac{value\cdot stock}{100}\quad " + out["latex"]
+    out["latex"] = r"accuracy = 100 + " + _floor_tex(r"\frac{value\cdot stock}{100}") + r"\quad " + out["latex"]
     out["note"] = ("computeStatusAttackValue @0x496b50 gives the status accuracy of the character's weapon attack, then the "
                    "roll of any physical attack. " + out["note"])
     return out
@@ -2359,9 +2415,9 @@ def _cronos_eva(value, P, entry):
         "plot": {"param": "char_level", "x_label": "Level", "y_label": "Eva"},
         "note": "Cronos EvaFormula.dll (vanilla: SPD / 4 + Eva-J). The Eva+% abilities then multiply it. Each point lowers the "
                 "enemy's hit chance by 1%; the target's LUCK no longer does by itself.",
-        "latex": r"Eva = base + \left\lfloor\sqrt{\frac{level}{scaling}}\right\rfloor + \frac{1.2\,SPD + 0.8\,LUCK}{20} + EvaJ",
+        "latex": r"Eva = base + \left\lfloor\sqrt{\frac{level}{scaling}}\right\rfloor + \left\lfloor\frac{1.2\,SPD + 0.8\,LUCK}{20} + 0.5\right\rfloor + EvaJ",
         "latex_sub": (rf"{base} + \left\lfloor\sqrt{{\frac{{{level}}}{{{max(1, scaling)}}}}}\right\rfloor + "
-                      rf"\frac{{1.2\cdot{spd} + 0.8\cdot{luck}}}{{20}} + {junction} = {eva}"),
+                      + _floor_tex(rf"\frac{{1.2\cdot{spd} + 0.8\cdot{luck}}}{{20}} + 0.5") + f" + {junction} = {eva}"),
     }
 
 
@@ -2382,8 +2438,8 @@ def _stat_percent(value, P, entry):
         "value": total,
         "note": "GetCharaStatPercentBonus @0x4962c0 adds up the abilities of the same stat (20% + 40% = 60%), then "
                 "Stat_RefreshCharaBattleStats @0x495960 multiplies the stat, junctions included.",
-        "latex": rf"{stat}\cdot\frac{{100 + value}}{{100}}" if stat in _STAT_INDEX else r"stat\cdot\frac{100 + value}{100}",
-        "latex_sub": rf"{base}\cdot\frac{{100 + {value}}}{{100}} = {total}",
+        "latex": _floor_tex(rf"\frac{{{stat if stat in _STAT_INDEX else 'stat'}\cdot(100 + value)}}{{100}}"),
+        "latex_sub": _floor_tex(rf"\frac{{{base}\cdot{100 + value}}}{{100}}") + f" = {total}",
     }
 
 
@@ -2397,8 +2453,8 @@ def _gf_percent(value, P, entry):
             "params": ("base_stat",),
             "symbolic": "GF max HP = curve HP × (100 + sum of the learned GFHP+%) / 100   (max 9999)",
             "substituted": f"{base} × (100 + {value}) / 100 = {total}", "result": f"GF HP {base} → {total}   (+{value}%)",
-            "value": total, "note": note, "latex": r"HP\cdot\frac{100 + value}{100}",
-            "latex_sub": rf"{base}\cdot\frac{{100 + {value}}}{{100}} = {total}",
+            "value": total, "note": note, "latex": _floor_tex(r"\frac{HP\cdot(100 + value)}{100}"),
+            "latex_sub": _floor_tex(rf"\frac{{{base}\cdot{100 + value}}}{{100}}") + f" = {total}",
         }
     if stat == 0:
         return {
