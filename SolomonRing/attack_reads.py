@@ -7,7 +7,8 @@ from those routines in FF8_EN.exe (2013), and the kernel bytes have no other rea
 rate, which the Status menu and the Junk Shop also show: it is never "unused".
 
 ``cronos`` = SolomonRing's Cronos box: the attack types the Cronos mod adds (kernellookups.CRONOS_ATTACK_TYPES) read what
-their DLL reads, and MoogleCharm.dll makes Moogle Dance read its power.
+their DLL reads, MoogleCharm.dll makes Moogle Dance read its power, and the GameplayCustomizer options Cronos turns on
+make the gunblade roll its hit rate.
 """
 from SolomonRing.kernellookups import MISSING_HP_POWER_TYPE, PERCENT_MAX_HP_TYPE, PHYSICAL_ITEM_TYPE
 
@@ -99,6 +100,8 @@ def reads(role, attack_type, cronos=False):
         return False                                                    # AttackTypes.dll puts both mods at 0
     if role == POWER and cronos and attack_type == ATTACK_TYPE_MOOGLE_DANCE:
         return True                                                     # MoogleCharm.dll: % of max HP healed
+    if role in (HIT_RATE, LEVEL_MOD_AND_HIT) and cronos and attack_type == ATTACK_TYPE_GUNBLADE:
+        return True                                                     # GameplayCustomizer's Squall can miss
     played = game_type(attack_type, cronos)
     if role == LEVEL_MOD_AND_HIT:
         return played in GF_MOD_TYPES or played in HIT_RATE_TYPES

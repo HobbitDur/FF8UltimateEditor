@@ -122,9 +122,9 @@ PARAM_DEFS = {
     "caster_hp_percent": ("Quistis HP % (cur/max)", 25, 0, 100,
                        "Quistis's current HP as a percent of her max HP when she casts White Wind. "
                        "Her limit comes at low HP, so low values are the usual case."),
-    "caster_spr":     ("Quistis SPR", 60, 0, 255,
-                       "Quistis's SPR stat in battle (BATTLE_SLOT_DATA charaStat[3], junctions "
-                       "included). Only Cronos's WhiteWindFormula.dll reads it: +SPR/1020 to the heal."),
+    "caster_spr":     ("Caster SPR", 60, 0, 255,
+                       "The caster's SPR stat in battle (BATTLE_SLOT_DATA charaStat[3], junctions included). Only "
+                       "Cronos's heals read it: the Cure spells (more than MAG), and White Wind (+SPR/1020, Quistis's)."),
     "junction_stock": ("Stock of the spell", 100, 0, 100,
                        "How many of this spell the character holds: a junction gives value × stock / 100."),
     "monster_level":  ("Monster level", 30, 1, 100, "Level of the monster the spell is drawn from."),
@@ -222,6 +222,30 @@ def _rand_txt(P):
     """The roll's range as the formulas print it, e.g. '240..272'."""
     lo, hi = _roll_range(P)
     return f"{lo}..{hi}"
+
+
+def _damage_cap():
+    """The highest damage one hit can do, as the notes print it (Battle_applyDamage 0x49112C)."""
+    if CRONOS_ATTACK_TYPES:
+        return "65535 (GameplayCustomizer's Damage cap increased, which Cronos turns on)"
+    return "9999 (60000 when the damage limit is broken)"
+
+
+# --- Cronos's healing magic: GameplayCustomizer's "Healing stat" = Mainly Spirit, which Cronos turns on --------
+# HealWithSpirit.dll replaces the formula of Damage_ComputeCurativeMagic (0x493280) and of the Magic menu (0x4F66B0,
+# the same without the random roll); Damage_ComputeReviveHP / Damage_PrepareFullRevive's hit on a Zombie takes the
+# same mix of SPR and MAG instead of MAG.
+def mainly_spirit_heal(power, mag, spr):
+    """HealWithSpirit_MainlyHeal: the heal before the random roll."""
+    return power * (48 * mag + 55 * spr) * 67 // 10000 + 15
+
+
+def _zombie_revive_note():
+    note = " The power only counts against a Zombie target, which takes a Magic Attack instead"
+    if CRONOS_ATTACK_TYPES:
+        note += (", computed from (55 × SPR + 48 × MAG) / 103 in place of the caster's MAG (GameplayCustomizer's "
+                 "HealWithSpirit.dll)")
+    return note + "."
 
 
 def _magic_core(P, power, mag):
@@ -551,7 +575,7 @@ def _cactuar_damage(value, P, entry):
         "result": f"{dmg} damage  (no random spread)",
         "note": "Cactuar's damage (attack type 29, Damage_ComputeFixedSpecial @0x4931c0): whole thousands that grow with "
                 "the power and the GF's level. SPR, Boost, SumMag, the element and the two mods do not count. Capped at "
-                "9999 (60000 when the damage limit is broken).",
+                + _damage_cap() + ".",
         "latex": r"dmg = 1000\left(\left\lfloor\frac{P\cdot GFLvl}{1000}\right\rfloor + 1\right)",
         "latex_sub": rf"1000\left(\left\lfloor\frac{{{p}\cdot{lvl}}}{{1000}}\right\rfloor + 1\right) = {dmg}",
         "value": dmg,
@@ -645,6 +669,27 @@ def _magic_damage(value, P, entry):
             value=avg)
 
     # --- curative magic ---
+    if att == 3 and CRONOS_ATTACK_TYPES:
+        mag, spr = P["caster_mag"], P["caster_spr"]
+        base = mainly_spirit_heal(p, mag, spr)
+
+        def roll(r):
+            return _idiv(base * r, 256) * hit
+
+        avg, lo, hi = roll(256), *(roll(r) for r in _roll_range(P))
+        return _msg(
+            f"heal = (P × (0.55×SPR + 0.48×MAG) × 0.67 + 15) × rand[{_rand_txt(P)}]/256",
+            f"{p} × (0.55×{spr} + 0.48×{mag}) × 0.67 + 15 = {base}{hits_txt}",
+            f"≈ {avg} HP healed   (random spread {lo}–{hi})",
+            "Cronos: healing magic uses the caster's SPR more than its MAG (GameplayCustomizer's Healing stat = Mainly "
+            "Spirit, HealWithSpirit.dll, which Cronos turns on). A monster uses its own stats. The Magic menu heals the "
+            "same without the random roll. Shell halves the heal in battle; a Zombie target takes it as damage.",
+            ("caster_spr", "caster_mag"),
+            latex=(r"heal=\left(\left\lfloor P\,(0.55\,SPR+0.48\,MAG)\cdot0.67\right\rfloor+15\right)"
+                   r"\cdot\frac{rand}{256}"),
+            latex_sub=(rf"\left({p}\,(0.55\cdot{spr}+0.48\cdot{mag})\cdot0.67+15\right)"
+                       rf"\cdot\frac{{{_rand_txt(P)}}}{{256}}" + (rf"\cdot{hit}" if hit > 1 else "")),
+            value=avg)
     if att == 3:
         half = _idiv(p + P["caster_mag"], 2)
 
@@ -687,22 +732,20 @@ def _magic_damage(value, P, entry):
                 "revive HP = maxHP × Revive HP % / 100", f"{mhp} × {percent} / 100",
                 f"≈ {revived} HP on revive  ({percent}% of max)",
                 "Cronos RevivePercent.dll: the \"Revive HP %\" field (0 = vanilla, 1/8 of max HP). From the Item command "
-                "Med Data doubles it, never above max HP. The power only counts against a Zombie target, which takes a "
-                "Magic Attack instead.", ("target_maxhp",),
+                "Med Data doubles it, never above max HP." + _zombie_revive_note(), ("target_maxhp",),
                 latex=r"revive=\frac{maxHP\cdot revive\%}{100}", latex_sub=rf"\frac{{{mhp}\cdot{percent}}}{{100}}")
         return _msg(
             "revive HP = maxHP / 8",
             f"{mhp} / 8",
             f"≈ {_idiv(mhp, 8)} HP on revive  (1/8 of max)",
             "Life-type revive (Damage_ComputeReviveHP). From the Item command with Med Data it's "
-            "maxHP/4 instead. The power only counts against a Zombie target, which takes a Magic Attack instead.",
+            "maxHP/4 instead." + _zombie_revive_note(),
             ("target_maxhp",),
             latex=r"revive=\frac{maxHP}{8}", latex_sub=rf"\frac{{{mhp}}}{{8}}")
     if att == 6:
         mhp = P["target_maxhp"]
         return _msg("revive HP = maxHP (full)", f"maxHP = {mhp}", f"{mhp} HP  (revive to full)",
-                    "Full-Life-type: revives the target to full HP. The power only counts against a Zombie target, "
-                    "which takes a Magic Attack instead.", ("target_maxhp",),
+                    "Full-Life-type: revives the target to full HP." + _zombie_revive_note(), ("target_maxhp",),
                     latex=r"revive=maxHP", latex_sub=rf"maxHP={mhp}")
 
     # --- %-of-maxHP heals (Full-cure / Angelo Recover; Unknown-1 also maxHP/16) ---
@@ -851,7 +894,7 @@ def _monster_damage(value, P, entry):
         mhp = P["attacker_maxhp"]
         return out(
             ("attacker_maxhp",), "damage = 5 × attacker max HP   (power: only 0 = Miss)",
-            f"5 × {mhp}", f"≈ {5 * mhp} damage  (before the 9999 cap)",
+            f"5 × {mhp}", f"≈ {5 * mhp} damage  (before the {_damage_cap().split()[0]} cap)",
             "Kamikaze (Damage_ComputePhysicalCore @0x492c40 mode 3): 5 × the monster's own max "
             "HP; the power byte only counts as 0 (shows Miss) or not 0. Rolls the physical hit and the crit; "
             "Protect halves.",
@@ -862,7 +905,7 @@ def _monster_damage(value, P, entry):
         kills = P["target_kills"]
         return out(
             ("target_kills",), "damage = P × target's kill count", f"{p} × {kills}",
-            f"≈ {p * kills} damage  (before the 9999 cap)",
+            f"≈ {p * kills} damage  (before the {_damage_cap().split()[0]} cap)",
             "Everyone's Grudge (Damage_ComputePhysicalWithHitCritRoll @0x492e10 mode 16): power × "
             "the TARGET character's NumKills from the savemap; 0 against a monster target.",
             r"dmg = P\cdot kills_{tgt}", rf"{p}\cdot{kills}={p * kills}")
@@ -1497,6 +1540,17 @@ ATTACK_TYPE_LV_ATTACK = attack_reads.ATTACK_TYPE_LV_ATTACK
 ATTACK_TYPE_FIXED_DAMAGE = attack_reads.ATTACK_TYPE_FIXED_DAMAGE
 
 
+def _rolls_physical_hit(att):
+    """Whether that attack type rolls to hit: with Cronos the gunblade does too (GameplayCustomizer's Squall can miss,
+    SquallComputeHit.dll at 0x4922E7, which Cronos turns on)."""
+    return att in _PHYS_HIT_ROLL_TYPES or (CRONOS_ATTACK_TYPES and att == ATTACK_TYPE_GUNBLADE)
+
+
+# Damage_ComputePhysicalWithHitCritRoll tests the hit rate of 255 itself, so the Customizer's 255HitCanFail hext (on
+# with Cronos), which only removes the test of Damage_IsAutoHit (0x492B16), leaves these two always hitting at 255.
+_INLINE_HIT_ROLL_TYPES = (34, 36)
+
+
 def _hit_rate_not_rolled(att, hr):
     """Render dict for an attack type that never runs the physical hit roll."""
     name = ATTACK_TYPE_NAMES.get(att, f"type {att}")
@@ -1566,11 +1620,11 @@ def _hit_rate_not_rolled(att, hr):
     }
 
 
-def _physical_hit_roll(hr, aluck, eva, tluck, params, who_note):
+def _physical_hit_roll(hr, aluck, eva, tluck, params, who_note, att=None):
     # Damage_IsAutoHit @0x492b00 + Damage_RollPhysicalHit @0x492ba0: auto-hit if hit% == 255 (or
     # target Sleep/Stop); else (Darkness: hit% >>= 2) hit = hit% + atkLUCK/2 - tgtEVA - tgtLUCK,
     # clamped >= 0; lands if 255*hit/100 >= rand byte (and != 0).
-    if hr >= 255:
+    if hr >= 255 and (not CRONOS_ATTACK_TYPES or att in _INLINE_HIT_ROLL_TYPES):
         return {
             "params": params,
             "symbolic": "hit% = 255 → always hits (accuracy roll skipped)",
@@ -1594,7 +1648,11 @@ def _physical_hit_roll(hr, aluck, eva, tluck, params, who_note):
             "result": f"≈ {pct:.1f}% chance to land",
             "note": "Cronos EvaFormula.dll: the target's LUCK no longer lowers the hit chance by itself (a character's "
                     "LUCK counts in the Eva stat instead). Damage_RollPhysicalHit @0x492ba0. Darkness on the attacker "
-                    "quarters hit% first (hit% >> 2); a Sleeping/Stopped target is always hit. " + who_note,
+                    "quarters hit% first (hit% >> 2); a Sleeping/Stopped target is always hit. "
+                    + ("" if att in _INLINE_HIT_ROLL_TYPES else
+                       "255 is no longer a sure hit (GameplayCustomizer's Selphie can miss, which Cronos turns on). ")
+                    + ("The gunblade rolls to hit like any weapon (Squall can miss, SquallComputeHit.dll); in vanilla it "
+                       "never misses. " if att == ATTACK_TYPE_GUNBLADE else "") + who_note,
             "latex": r"hit = hit\% + \frac{LUCK_{atk}}{2} - EVA_{tgt}",
             "latex_sub": rf"{hr} + \frac{{{aluck}}}{{2}} - {eva} = {hit}",
         }
@@ -1622,7 +1680,7 @@ def _weapon_hit(value, P, entry):
     if hr is None:
         hr = value
     att = _weapon_attack_type(entry)
-    if att is not None and att not in _PHYS_HIT_ROLL_TYPES:
+    if att is not None and not _rolls_physical_hit(att):
         return _hit_rate_not_rolled(att, hr)
     bonus = P["hit_junction_bonus"]
     stat = min(255, hr + bonus)
@@ -1631,8 +1689,8 @@ def _weapon_hit(value, P, entry):
         ("attacker_luck", "hit_junction_bonus", "target_eva"),
         "Target is a monster: monsters have no LUCK stat (always 0), so the target-LUCK term "
         f"drops out. hit% is the character's Hit% stat = weapon hit rate {hr} + junctioned HIT "
-        f"bonus {bonus}, capped at 255 (Stat_ComputeCharaHit @0x4967c0) - reaching 255 through "
-        "junctions also makes the character never miss.")
+        f"bonus {bonus}, capped at 255 (Stat_ComputeCharaHit @0x4967c0)"
+        + ("." if CRONOS_ATTACK_TYPES else " - reaching 255 through junctions also makes the character never miss."), att)
     if bonus:
         out["substituted"] = f"hit% = min(255, {hr} + {bonus}) = {stat};   " + out["substituted"]
     return out
@@ -1645,13 +1703,13 @@ def _monster_hit(value, P, entry):
     if hr is None:
         hr = value
     att = entry.get("attack_type") if entry else None
-    if att is not None and att not in _PHYS_HIT_ROLL_TYPES:
+    if att is not None and not _rolls_physical_hit(att):
         return _hit_rate_not_rolled(att, hr)
     return _physical_hit_roll(
         hr, 0, P["target_eva"], P["target_luck"], ("target_eva", "target_luck"),
         "Attacker is a monster: monsters have no LUCK stat (always 0, "
         "setMonsterInfoFromDatInfoSection @0x48bbd0), so the attacker LUCK/2 bonus is 0. "
-        "Target EVA and LUCK are the character's.")
+        "Target EVA and LUCK are the character's.", att)
 
 
 # --- Cronos's attack type 30 (MissingHpPower.dll) -------------------------------
@@ -1762,7 +1820,7 @@ def _physical_item(power, P, str_param, who):
                  "Vit0 / Meltdown), the random roll 246-266 / 256, one floor at the end. Then the physical "
                  "modifiers (Damage_ApplyPhysicalModifiers @0x48f600): Defend / Invincible / Petrify nullify it, "
                  "Protect ÷2, back attack ×2, crit ×2, Zombie target ÷2, elements and Drain; the status chance "
-                 "is STR against VIT, as a Physical Attack's. Capped at 9999 (60000 when the damage limit is broken)."),
+                 "is STR against VIT, as a Physical Attack's. Capped at " + _damage_cap() + "."),
         "latex": (rf"dmg=\left\lfloor\left\lfloor power\cdot{m}+(STR-2)\cdot1.8\right\rfloor"
                   rf"\cdot\frac{{{k}-VIT}}{{256}}\cdot\frac{{rand_{{0..20}}+246}}{{256}}\right\rfloor"),
         "latex_sub": (rf"\left\lfloor {power}\cdot{m}+({s}-2)\cdot1.8\right\rfloor={base};\ "
@@ -1818,7 +1876,7 @@ def _percent_max_hp(power, P, hits=1):
                  "percentage instead of the GF's level: MAG, SPR and levels do not count, and a monster caster is not "
                  "halved. Misses a target immune to gravity (most bosses), to magic, Petrified or Invincible. Shell ÷2 "
                  "(magical category), Defend ÷2, then the element if the attack has one. Power 0: no damage, only the "
-                 "statuses. Capped at 9999 (60000 when the damage limit is broken)."),
+                 "statuses. Capped at " + _damage_cap() + "."),
         "latex": r"dmg=\left\lfloor\frac{maxHP\cdot power}{100}\right\rfloor",
         "latex_sub": (rf"\left\lfloor\frac{{{mhp}\cdot{power}}}{{100}}\right\rfloor={dmg}"
                       + (rf"\quad\times{hits}={total}" if hits > 1 else "")),
@@ -1999,10 +2057,10 @@ def _nonj_gf_damage(value, P, entry):
 
 def _character_hit(hr, P, att, note):
     """The hit rate byte of a character's attack that is not its weapon's (no HIT stat: the byte itself is rolled)."""
-    if att is not None and att not in _PHYS_HIT_ROLL_TYPES:
+    if att is not None and not _rolls_physical_hit(att):
         return _hit_rate_not_rolled(att, hr)
     return _physical_hit_roll(hr, P["attacker_luck"], P["target_eva"], 0, ("attacker_luck", "target_eva"),
-                              note + " The target is a monster: its LUCK is always 0.")
+                              note + " The target is a monster: its LUCK is always 0.", att)
 
 
 def _item_hit(value, P, entry):
@@ -2071,18 +2129,34 @@ _JUNCTION_STATS = {"str": "STR", "vit": "VIT", "mag": "MAG", "spr": "SPR", "spd"
                    "luck": "LUCK"}
 
 
+# GameplayCustomizer's Junction value rework = Based on level and stock, which Cronos turns on
+# (JunctionDependOfMinLevelQuantity.dll, 0x4963CB / 0x4966E5 / 0x496788): these stats count min(level, stock) spells.
+# Hit, Eva, elements and statuses keep the stock.
+_LEVEL_LIMITED_JUNCTIONS = ("hp", "str", "vit", "mag", "spr", "spd", "luck")
+
+
+def _junction_count(stat, P):
+    """(spells counted, params, how the formula writes it, LaTeX, note) for a junction to that stat."""
+    stock, level = P["junction_stock"], P["char_level"]
+    if CRONOS_ATTACK_TYPES and stat in _LEVEL_LIMITED_JUNCTIONS:
+        return (min(stock, level), ("junction_stock", "char_level"), "min(stock, level)", r"\min(stock, level)",
+                " Cronos counts the lower of the stock and the character's level (GameplayCustomizer's Junction value "
+                "rework, which Cronos turns on; vanilla: the stock).")
+    return stock, ("junction_stock",), "stock", "stock", ""
+
+
 def _junction_hp(value, P, entry):
-    stock = P["junction_stock"]
+    stock, params, counted, counted_tex, extra = _junction_count("hp", P)
     return {
-        "params": ("junction_stock",),
-        "symbolic": "max HP += value × stock   (not divided by 100, unlike the other stats)",
+        "params": params,
+        "symbolic": f"max HP += value × {counted}   (not divided by 100, unlike the other stats)",
         "substituted": f"{value} × {stock} = {value * stock}",
         "result": f"+{value * stock} max HP",
         "value": value * stock,
         "plot": {"param": "junction_stock", "x_label": "Stock", "y_label": "Max HP added"},
         "note": "Stat_ComputeCharaMaxHP @0x496310: added to the level curve, then the HP+% abilities multiply the whole "
-                "(Stat_RefreshCharaBattleStats @0x495960), at most 9999.",
-        "latex": r"HP += value\cdot stock",
+                "(Stat_RefreshCharaBattleStats @0x495960), at most 9999." + extra,
+        "latex": rf"HP += value\cdot {counted_tex}",
         "latex_sub": rf"{value}\cdot{stock} = {value * stock}",
     }
 
@@ -2091,7 +2165,7 @@ def _make_junction_stat(stat):
     label = _JUNCTION_STATS[stat]
 
     def fn(value, P, entry):
-        stock = P["junction_stock"]
+        stock, params, counted, counted_tex, level_note = _junction_count(stat, P)
         gain = value * stock // 100
         extra = ""
         if CRONOS_ATTACK_TYPES and stat in ("spd", "luck"):
@@ -2103,17 +2177,18 @@ def _make_junction_stat(stat):
             extra = (" Added to Cronos's Eva: base + √(level / scaling) + (SPD × 1.2 + LUCK × 0.8) / 20 (EvaFormula.dll)."
                      if CRONOS_ATTACK_TYPES else " Added to SPD / 4 (Stat_ComputeCharaEva @0x4968a0).")
         elif stat == "hit":
-            extra = " Added to the weapon's hit rate (Stat_ComputeCharaHit @0x4967c0); 255 never misses."
+            extra = " Added to the weapon's hit rate (Stat_ComputeCharaHit @0x4967c0)" + (
+                "." if CRONOS_ATTACK_TYPES else "; 255 never misses.")
         return {
-            "params": ("junction_stock",),
-            "symbolic": f"{label} += value × stock / 100",
+            "params": params,
+            "symbolic": f"{label} += value × {counted} / 100",
             "substituted": f"{value} × {stock} / 100 = {gain}",
             "result": f"+{gain} {label}",
             "value": gain,
             "plot": {"param": "junction_stock", "x_label": "Stock", "y_label": f"{label} added"},
             "note": f"Rounded down, added to the character's own {label}, at most 255 in all; then the {label}+% abilities "
-                    "multiply the total (Stat_RefreshCharaBattleStats @0x495960), again at most 255." + extra,
-            "latex": rf"{label} += \left\lfloor\frac{{value\cdot stock}}{{100}}\right\rfloor",
+                    "multiply the total (Stat_RefreshCharaBattleStats @0x495960), again at most 255." + extra + level_note,
+            "latex": rf"{label} += \left\lfloor\frac{{value\cdot {counted_tex}}}{{100}}\right\rfloor",
             "latex_sub": rf"\left\lfloor\frac{{{value}\cdot{stock}}}{{100}}\right\rfloor = {gain}",
         }
     return fn
@@ -2184,12 +2259,18 @@ def _junction_status_defense(value, P, entry):
     }
 
 
+def draw_cap(cronos):
+    """Most spells one draw gives: 9, or 100 with GameplayCustomizer's Draw - Battle = DrawNotLimited (0x48FDFE), which
+    Cronos turns on."""
+    return 100 if cronos else 9
+
+
 def draw_amount(resist, level, monster_level, mag, quantity, roll, cronos):
     """Battle_ComputeDrawQuantity @0x48fd20: spells drawn for a roll of 1..32 (0 = the draw fails). ``quantity`` = the
     monster's own quantity for that spell; Cronos's DrawResistQuantity hext adds it to the resist, before the / 5."""
     base = ((level - monster_level + 10) >> 1) - resist + roll + mag
     drawn = _idiv(base - quantity, 5) if cronos else _idiv(base, 5) - quantity
-    return max(0, min(9, drawn))
+    return max(0, min(draw_cap(cronos), drawn))
 
 
 def _draw_resist(value, P, entry):
@@ -2197,7 +2278,7 @@ def _draw_resist(value, P, entry):
     drawn = [draw_amount(value, level, monster, mag, quantity, roll, CRONOS_ATTACK_TYPES) for roll in range(1, 33)]
     average, failed = sum(drawn) / 32, drawn.count(0) / 32 * 100
     if CRONOS_ATTACK_TYPES:
-        symbolic = "drawn = ((Lv − monsterLv + 10)/2 − (resist + quantity) + rand[1..32] + MAG) / 5   [0..9]"
+        symbolic = "drawn = ((Lv − monsterLv + 10)/2 − (resist + quantity) + rand[1..32] + MAG) / 5   [0..100]"
         latex = r"\left\lfloor\frac{\frac{Lv - Lv_{mon} + 10}{2} - (resist + quantity) + rand + MAG}{5}\right\rfloor"
         rule = ("Cronos DrawResistQuantity.hext: the monster's quantity for this spell (its c0m file) adds to the resist, "
                 "before the / 5. ")
@@ -2213,7 +2294,9 @@ def _draw_resist(value, P, entry):
         "value": average,
         "plot": {"param": "caster_mag", "x_label": "MAG", "y_label": "Spells drawn"},
         "note": "Battle_ComputeDrawQuantity @0x48fd20, Draw in battle (Stock). " + rule + "A spell that is not in the monster's "
-                "list counts a quantity of 1. 0 = the draw fails; at most 9.",
+                "list counts a quantity of 1. 0 = the draw fails; at most "
+                + (f"{draw_cap(True)} (GameplayCustomizer's Draw - Battle, which Cronos turns on; vanilla: 9)."
+                   if CRONOS_ATTACK_TYPES else "9."),
         "latex": latex, "latex_sub": rf"\approx {average:.1f}",
     }
 

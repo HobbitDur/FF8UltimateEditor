@@ -429,3 +429,76 @@ def test_reaper_follows_missing_hp_power():
         out = formula_specs.compute("magic_damage", 22, reaper)
         assert out["value"] == power * ((285 - 50) * 2 * 100 // 4) // 256, hp
     assert "monster casters halve" not in out["note"]          # DamageFormulaUpdate removes that halving
+
+
+# --- GameplayCustomizer's options that Cronos turns on (Cronos's mod.xml, <Setting>) ---------------------------
+def test_cronos_cure_heals_with_spirit():
+    """HealWithSpirit.dll, Mainly Spirit: power x (48 MAG + 55 SPR) x 67 / 10000 + 15, then the roll / 256."""
+    formula_specs.PARAM_VALUES.update(caster_mag=100, caster_spr=60)
+    cure = _Entry(attack_type=3, spell_power=25, hit_count=1)
+    vanilla = formula_specs.compute("magic_damage", 25, cure)
+    assert vanilla["value"] == 25 * ((25 + 100) // 2) and "caster_spr" not in vanilla["params"]
+    formula_specs.set_cronos(True)
+    cronos = formula_specs.compute("magic_damage", 25, cure)
+    heal = 25 * (48 * 100 + 55 * 60) * 67 // 10000 + 15
+    assert cronos["value"] == heal == 1371 and set(cronos["params"]) == {"caster_mag", "caster_spr"}
+    assert f"{heal * 246 // 256}–{heal * 266 // 256}" in cronos["result"]
+    formula_specs.PARAM_VALUES["cronos_formula"] = 0           # the popup's switch: DamageFormulaUpdate's roll alone
+    alone = formula_specs.compute("magic_damage", 25, cure)
+    assert alone["value"] == heal and f"{heal * 240 // 256}–{heal * 272 // 256}" in alone["result"]
+    # every place a Curative Magic can be: enemy attack, battle item, Blue Magic
+    enemy = _Entry(attack_type=3, attack_power=25, hit_count=1)
+    for formula in ("monster_damage", "item_damage", "ability_damage"):
+        assert formula_specs.compute(formula, 25, enemy)["value"] == heal, formula
+    assert "55 × SPR" in formula_specs.compute("magic_damage", 1, _Entry(attack_type=5, spell_power=1, hit_count=1))["note"]
+
+
+def test_cronos_junctions_count_the_level():
+    formula_specs.PARAM_VALUES.update(junction_stock=100, char_level=20)
+    for cronos, count in ((False, 100), (True, 20)):
+        formula_specs.set_cronos(cronos)
+        assert formula_specs.compute("junction_hp", 20, None)["value"] == 20 * count
+        for stat in ("str", "vit", "mag", "spr", "spd", "luck"):
+            out = formula_specs.compute(f"junction_{stat}", 55, None)
+            assert out["value"] == 55 * count // 100 and ("char_level" in out["params"]) == cronos, stat
+        for stat in ("hit", "eva"):                            # not limited by the level
+            assert formula_specs.compute(f"junction_{stat}", 55, None)["value"] == 55
+    formula_specs.PARAM_VALUES.update(junction_stock=10)       # the stock when it is the lower one
+    assert formula_specs.compute("junction_hp", 20, None)["value"] == 200
+
+
+def test_cronos_gunblades_and_a_hit_of_255_can_miss():
+    formula_specs.PARAM_VALUES.update(attacker_luck=0, hit_junction_bonus=0, target_eva=200, target_luck=0)
+    squall = _Entry(attack_type=1, hit_rate=93, character_id=0, weapon_tier=0)
+    zell = _Entry(attack_type=1, hit_rate=255, character_id=2, weapon_tier=0)
+    assert formula_specs._weapon_attack_type(squall) == 10
+    for weapon in (squall, zell):
+        assert "Always hits" in formula_specs.compute("weapon_hit", weapon["hit_rate"], weapon)["result"]
+    grudge = _Entry(attack_type=34, hit_rate=255)
+    formula_specs.set_cronos(True)
+    for weapon in (squall, zell):
+        assert "chance to land" in formula_specs.compute("weapon_hit", weapon["hit_rate"], weapon)["result"]
+    assert "chance to land" in formula_specs.compute("monster_hit", 255, _Entry(attack_type=1, hit_rate=255))["result"]
+    # Damage_ComputePhysicalWithHitCritRoll keeps its own test of 255
+    assert "Always hits" in formula_specs.compute("monster_hit", 255, grudge)["result"]
+    assert attack_reads.reads(attack_reads.HIT_RATE, 10, True) and not attack_reads.reads(attack_reads.HIT_RATE, 10)
+    assert not attack_reads.reads(attack_reads.CRIT, 10, True)
+
+
+def test_cronos_draws_more_than_nine_and_raises_the_damage_cap():
+    assert formula_specs.draw_amount(0, 100, 1, 255, 0, 32, False) == 9
+    assert formula_specs.draw_amount(0, 100, 1, 255, 0, 32, True) == (54 + 32 + 255) // 5 == 68
+    kamikaze = _Entry(attack_type=18, attack_power=1)
+    assert "9999 cap" in formula_specs.compute("monster_damage", 1, kamikaze)["result"]
+    formula_specs.set_cronos(True)
+    assert "65535 cap" in formula_specs.compute("monster_damage", 1, kamikaze)["result"]
+
+
+def test_the_battle_setup_gives_the_healer_its_spr(monkeypatch):
+    from SolomonRing.battle_setup import BattleSetup
+    stats = dict.fromkeys(("hp", "str", "vit", "mag", "spr", "spd", "eva", "luck"), 1)
+    setup = BattleSetup()
+    monkeypatch.setattr(setup, "character_stats", lambda: {**stats, "spr": 77, "name": "Selphie", "level": 1})
+    monkeypatch.setattr(setup, "monster_stats", lambda: {**stats, "spr": 33, "name": "Bomb", "level": 1})
+    assert setup.overrides("magic_damage")[0]["caster_spr"] == 77
+    assert setup.overrides("monster_damage")[0]["caster_spr"] == 33

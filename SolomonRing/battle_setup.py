@@ -129,6 +129,7 @@ class BattleSetup:
         if formula_key in CHARACTER_ATTACKS:
             put("attacker_str", char, "str")
             put("caster_mag", char, "mag")
+            put("caster_spr", char, "spr")
             put("attacker_luck", char, "luck")
             put("target_vit", mon, "vit")
             put("target_spr", mon, "spr")
@@ -139,6 +140,7 @@ class BattleSetup:
             put("monster_str", mon, "str")
             put("monster_mag", mon, "mag")
             put("caster_mag", mon, "mag")
+            put("caster_spr", mon, "spr")
             put("attacker_maxhp", mon, "hp")
             put("target_vit", char, "vit")
             put("target_spr", char, "spr")
