@@ -31,7 +31,7 @@ What the timeline is EXACT about, from the file alone:
   - timing: how many frames the sequence takes, and which frame each command runs on;
   - sequence chaining: A7 (goto), A2 (end -> queued/idle), A3 (set base), 9A (background);
   - transforms the sequence writes itself: position (95, E5 0D/0E/0F), Y rotation (E5 17),
-    scale (E5 24-27), hidden model parts (E5 20, 81), animation speed factor (E5 2A).
+    scale (E5 24-27), hidden model parts (E5 20, 81, A6), model radius (E5 2A).
 
 What it CANNOT know from the file, because it lives in the running battle: the C3 reads
 of the battle context (who the target is, how far, the random value, whether the attack
@@ -122,7 +122,7 @@ class BattleContext:
                  target_distance=None, own_radius=0, target_radius=0,
                  angle_to_target=0, target_was_hit=True, back_attack=0, is_monster=True,
                  anim_status=0, battle_state_flags=0, camera_flag=0, gf_loaded=0,
-                 nb_target_hit=1, another_entity_free=1, encounter_id=0, invisible=0,
+                 nb_target_hit=1, another_entity_busy=1, encounter_id=0, invisible=0,
                  target_effect_y_offset_f0=0, target_effect_y_offset_f1=0,
                  weapon_word_28=0, weapon_word_30=0, weapon_word_32=0,
                  original_scene_out_x=0, neutral_scale=_PSX_ONE, idle_sequence_id=1,
@@ -146,7 +146,7 @@ class BattleContext:
         self.camera_flag = camera_flag                # C3 0x23
         self.gf_loaded = gf_loaded                    # C3 0x28
         self.nb_target_hit = nb_target_hit            # C3 0x29
-        self.another_entity_free = another_entity_free  # C3 0x2E
+        self.another_entity_busy = another_entity_busy  # C3 0x2E
         self.encounter_id = encounter_id              # C3 0x33
         self.invisible = invisible                    # C3 0x37
         self.target_effect_y_offset_f0 = target_effect_y_offset_f0  # C3 0x36
@@ -201,11 +201,11 @@ SPECIAL_VAR_NAME = {
     0x0C: "random", 0x0D: "pos_lateral", 0x0E: "pos_vertical", 0x0F: "pos_forward",
     0x10: "speed_to_target", 0x11: "adj_speed_to_target", 0x12: "sine", 0x13: "cosine",
     0x14: "weapon_w28", 0x15: "weapon_w30", 0x16: "weapon_w32", 0x17: "rotation_y",
-    0x18: "target_slot", 0x19: "target_hit", 0x1A: "angle_to_target", 0x1B: "own_slot",
-    0x1C: "facing", 0x1F: "anim_status", 0x20: "hide_part", 0x22: "back_attack",
-    0x23: "camera_flag", 0x24: "scale_model", 0x25: "scale_z", 0x26: "scale_y",
-    0x27: "scale_x", 0x28: "gf_loaded", 0x29: "nb_hit", 0x2A: "anim_speed",
-    0x2C: "sceneout_x", 0x2E: "other_entity_free", 0x33: "encounter",
+    0x18: "target_slot", 0x19: "target_critical", 0x1A: "angle_to_target", 0x1B: "own_slot",
+    0x1C: "facing", 0x1F: "anim_status", 0x20: "shown_part", 0x22: "back_attack",
+    0x23: "camera_flag", 0x24: "scale_model", 0x25: "scale_x", 0x26: "scale_y",
+    0x27: "scale_z", 0x28: "gf_loaded", 0x29: "nb_target", 0x2A: "model_radius",
+    0x2C: "sceneout_z", 0x2E: "other_entity_busy", 0x33: "encounter",
     0x35: "target_fx_y_f1", 0x36: "target_fx_y_f0", 0x37: "invisible",
 }
 
@@ -523,7 +523,7 @@ class _Interpreter:
         # last E5 write: reading the slot back splices the stored formula in, so
         # "stack[FD]" becomes the "(0 - e5[2]) * anim_frame / anim_total" it stands for.
         self.slot_expression = {}
-        self.anim_speed_factor = 0
+        self.model_radius_raw = 0
         self.hidden_part_mask = 0
         # C3/E5 0x08: the entity's animation-state control flags. Seeded from the battle
         # context, then owned by the sequence once it writes them (seq 14 of c0m001 does
@@ -605,7 +605,7 @@ class _Interpreter:
                 tuple(self.local_value), tuple(self.saved_value),
                 tuple(sorted(self.stack.items())), self.sine,
                 self.cosine, tuple(self.position), self.rotation_y, tuple(self.scale),
-                self.anim_speed_factor, self.hidden_part_mask, self.state_flags,
+                self.model_radius_raw, self.hidden_part_mask, self.state_flags,
                 tuple(self.move_anchor), tuple(self.move_position), self.move_task,
                 self.anim_id, self.anim_frame, self.anim_total, self.anim_loops,
                 self.is_waiting_animation, self.wait_frame)
@@ -782,6 +782,10 @@ class _Interpreter:
                 self._assume(None, f"position of the slot {slot} entity (9E move)",
                              f"({target_x}, {target_z})")
             self.move_task = (0, duration, target_x, target_z)
+        elif op_code in (0x81, 0xA6) and parameters:
+            # 81 fades the part out in 15 frames, A6 throws it away: both clear its bit in the entity's
+            # shown-parts mask (visible_model_parts, +0x7C) and nothing but E5 20 sets it again.
+            self.hidden_part_mask |= 1 << parameters[0]
         elif op_code == 0x9A and parameters:      # background sequence id (0 clears it)
             self.background_seq_id = parameters[0]
         elif op_code == 0xA0 and parameters:      # play animation without pausing
@@ -802,7 +806,6 @@ class _Interpreter:
             return next_address, True
         elif op_code == _PAUSE_RESTORE and parameters:  # AC: restore model, queue, end
             self.rotation_y = 0
-            self.hidden_part_mask = 0   # "restore base model": hidden parts come back
             queued = parameters[0]
             if self.follow_chain and self._sequence(queued) is not None:
                 # The queued sequence IS what the entity plays next: continue into it
@@ -1064,7 +1067,7 @@ class _Interpreter:
         if parameter == 0x18:
             return self._assume(parameter, "target slot", context.target_slot)
         if parameter == 0x19:
-            return self._assume(parameter, "target hit flag", 2 if context.target_was_hit else 0)
+            return self._assume(parameter, "target critical hit flag", 2 if context.target_was_hit else 0)
         if parameter == 0x1A:
             return self._assume(parameter, "angle to the target",
                                 context.angle_to_target & 0xFFF)
@@ -1086,14 +1089,14 @@ class _Interpreter:
         if parameter == 0x28:
             return self._assume(parameter, "GF summon data loaded", context.gf_loaded)
         if parameter == 0x29:
-            return self._assume(parameter, "number of targets hit", context.nb_target_hit)
+            return self._assume(parameter, "number of targets", context.nb_target_hit)
         if parameter == 0x2A:
-            return self.anim_speed_factor
+            return self.model_radius_raw
         if parameter == 0x2C:
-            return self._assume(parameter, "original sceneout X", context.original_scene_out_x)
+            return self._assume(parameter, "original sceneout Z", context.original_scene_out_x)
         if parameter == 0x2E:
-            return self._assume(parameter, "another entity alive and free",
-                                context.another_entity_free)
+            return self._assume(parameter, "another entity busy",
+                                context.another_entity_busy)
         if parameter == 0x33:
             return self._assume(parameter, "encounter id", context.encounter_id)
         if parameter == 0x35:
@@ -1149,15 +1152,16 @@ class _Interpreter:
         elif parameter == 0x17:
             self.rotation_y = value
         elif parameter == 0x20:
-            # value > 0 hides part (value - 1), value < 0 shows part (-1 - value)
+            # value > 0 shows part (value - 1), value < 0 hides part (-1 - value): the engine's mask holds
+            # the SHOWN parts (0x504A06; checked in the game 2026-12-29), ours the hidden ones.
             if value > 0:
-                self.hidden_part_mask |= 1 << (value - 1)
+                self.hidden_part_mask &= ~(1 << (value - 1))
             elif value < 0:
-                self.hidden_part_mask &= ~(1 << (-1 - value))
+                self.hidden_part_mask |= 1 << (-1 - value)
         elif 0x24 <= parameter <= 0x27:
             self.scale[parameter - 0x24] = value
         elif parameter == 0x2A:
-            self.anim_speed_factor = value
+            self.model_radius_raw = value
         elif parameter == 0x2C:
             self.position[0] = value
 

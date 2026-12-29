@@ -332,17 +332,25 @@ class TestMoveTaskAndChaining:
         assert any("9E move" in what for _f, _p, what, _v in result.assumption_list)
 
     def test_ac_continues_into_the_sequence_it_queues(self, game_data):
-        # C1 01 / E5 20 hides part 0, then AC 02: restore the model and queue sequence
+        # C1 FF / E5 20 hides part 0, then AC 02: restore the model and queue sequence
         # 2 - the preview follows it, the queued sequence starting on the NEXT frame
-        # (the driver resolves it then) with the hidden part back ("restore base model").
-        result = _bake(game_data, [[0xC1, 0x01, 0xE5, 0x20, 0xA1, 0xAC, 0x02],
+        # (the driver resolves it then). AC leaves the shown-parts mask alone.
+        result = _bake(game_data, [[0xC1, 0xFF, 0xE5, 0x20, 0xA1, 0xAC, 0x02],
                                    [0x00, 0xA9]], {0: 3})
         assert result.stop_reason == STOP_END
         assert result.frame_list[0].hidden_part_mask == 1   # hidden while seq 1 runs
         assert result.frame_list[1].seq_id == 1             # the frame AC ran on
-        assert result.frame_list[1].hidden_part_mask == 0   # model restored by AC
+        assert result.frame_list[1].hidden_part_mask == 1   # AC does not show it again
         assert result.frame_list[2].seq_id == 2             # the queued one, next frame
         assert result.frame_list[2].anim_id == 0
+
+    def test_e5_20_shows_with_a_positive_value_and_hides_with_a_negative_one(self, game_data):
+        # Played in the game (AutoTest tmp_seq_opcodes_hit, 2026-12-29): 01 leaves part 0 shown, FF
+        # hides it, 01 shows it again, 81 00 hides it for good, 01 brings it back.
+        result = _bake(game_data, [[0xC1, 0x01, 0xE5, 0x20, 0xA1, 0xC1, 0xFF, 0xE5, 0x20, 0xA1,
+                                    0xC1, 0x01, 0xE5, 0x20, 0xA1, 0x81, 0x00, 0xA1, 0xA1,
+                                    0xC1, 0x01, 0xE5, 0x20, 0xA9]])
+        assert [frame.hidden_part_mask for frame in result.frame_list] == [0, 1, 0, 1, 1, 0]
 
     def test_ac_still_stops_when_not_following_the_chain(self, game_data):
         result = _bake(game_data, [[0xAC, 0x02], [0x00, 0xA9]], {0: 3},

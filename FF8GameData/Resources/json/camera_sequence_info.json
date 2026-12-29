@@ -20,14 +20,14 @@
   {
    "op_code": "0x01",
    "size": 0,
-   "text": "End the camera script (the camera keeps its last position)",
+   "text": "Yield: stop for this frame, resume at the next opcode next frame",
    "param_index": [],
    "complexity": "simple",
    "param_type": [],
    "param_list": [],
    "short_text": "End",
    "func_name": "end",
-   "comment": "Returns -1: the VM stops; CURRENT_CAMERA_SETTING_ADDR keeps pointing here"
+   "comment": "Returns -1: the VM stops for this frame; CURRENT_CAMERA_SETTING_ADDR points to the next opcode"
   },
   {
    "op_code": "0x02",
@@ -969,7 +969,7 @@
   },
   {
    "param_id": "0x13",
-   "text": "number of party members in animation state bit 2"
+   "text": "number of party members present and not dead"
   },
   {
    "param_id": "0x15",
@@ -981,7 +981,7 @@
   },
   {
    "param_id": "0x17",
-   "text": "battle task value 2"
+   "text": "number of actions of the current attack, minus 1"
   },
   {
    "param_id": "0x18",
@@ -1029,7 +1029,7 @@
   },
   {
    "param_id": "0x23",
-   "text": "sub_50E4E0 result"
+   "text": "stage number of the witch fight (stage % 8 + 16 * (stage / 8))"
   },
   {
    "param_id": "0x78",

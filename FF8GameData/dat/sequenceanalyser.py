@@ -138,8 +138,8 @@ def _describe_sound(vm, info, parameters) -> str:
     else:
         channel_mask = 0
 
-    if info['op_code'] == 0xB8:
-        sound_category = sound_id / 10000
+    if info['op_code'] in (0xB8, 0x98):   # general audio list; 98 = B8 with the miss check
+        sound_category = sound_id // 10000
         sound_index_reminder = sound_id % 10000
         if sound_category != 0x45:
             sound_shift = [x['value'] for x in vm.data_json["sound_channel_flag"]
@@ -155,14 +155,12 @@ def _describe_sound(vm, info, parameters) -> str:
             else:
                 final_sound_id = sound_id - 688040
         return info['text'].format(sound_category, final_sound_id, channel_mask, volume_text)
-    if info['op_code'] in (0xB5, 0xB6):
-        if sound_id >= 7:
-            final_sound_id = "sound id >= 7 is unexpected"
-        else:
-            final_sound_id = sound_id
-        return info['text'].format(final_sound_id, channel_mask, volume_text)
-    # 0x97 / 0x98
-    return info['text'].format(channel_mask, volume_text)
+    # 0xB5 / 0xB6 / 0x97 (B5 with the miss check): sound of the entity's own list
+    if sound_id >= 7:
+        final_sound_id = "sound id >= 7 is unexpected"
+    else:
+        final_sound_id = sound_id
+    return info['text'].format(final_sound_id, channel_mask, volume_text)
 
 
 def _describe_walk_effect(op_code, parameters) -> str:
@@ -224,7 +222,7 @@ def _describe_hit_effect(parameters) -> str:
           WARNING: the game only consumes this byte when the attack HITS (B4 on a
           miss leaves it in the stream) - vanilla data avoids that situation.
         - bit4 (0x10): spawn effect at a random bone (no extra byte)
-        - bit5 (0x20): flip effect direction (used with bit3/bit4)
+        - bit5 (0x20): effect on the ground, Y = 0 (used with bit3/bit4)
         - bit6 (0x40): custom position vector -> three extra int16 LE (x, y, z)
         - none of bit3/bit4/bit6: spawn default effect at the entity
     """
@@ -241,11 +239,11 @@ def _describe_hit_effect(parameters) -> str:
         index += 1
         branch_desc = f"spawn at bone {bone_id}"
         if extra_flags & 0x20:
-            branch_desc += " (flipped direction)"
+            branch_desc += " (on the ground)"
     elif extra_flags & 0x10:
         branch_desc = "spawn at a random bone"
         if extra_flags & 0x20:
-            branch_desc += " (flipped direction)"
+            branch_desc += " (on the ground)"
     elif extra_flags & 0x40:
         vec_x = int.from_bytes(parameters[index:index + 2], 'little', signed=True)
         vec_y = int.from_bytes(parameters[index + 2:index + 4], 'little', signed=True)
