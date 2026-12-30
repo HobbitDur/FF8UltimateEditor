@@ -6,7 +6,7 @@ Verified in FF8_EN.exe: BS_Camera_ResolveCoordinateMode (0x503AE0) -> BS_Camera_
 AnimSeq92_SetupTargetingContext (0x50D300) and ComputeTransformBetweenPoints (0x50D6B0).
 
     0xFB         world coordinates, copied as they are
-    0xF1         world coordinates (no matrix), mirrored with the battle side
+    0xF1         world coordinates (no matrix), Z reversed when a monster casts Magic or Draw
     0xF2         attacker/target midpoint on the ground, axis attacker -> target, not scaled
     0xF3 / 0xF4  the current camera position / look-at (the three numbers are ignored)
     0xF5-0xF8    midpoint of an attacker anchor and a target anchor (0xF0/0xF1 bones),
@@ -37,11 +37,12 @@ _SPECIAL = {
            "to face the target's side. Coordinates are world units: the same numbers for a small or "
            "a huge monster. Every value from 0xB0 to 0xFF not listed here does the same."),
     0xF1: ("World, mirrored",
-           "World (stage) coordinates without any matrix; one axis is mirrored when the battle is "
-           "mirrored."),
+           "World (stage) coordinates. Z is reversed when a monster casts Magic or Draw, for the "
+           "shots of the spell."),
     0xF2: ("Attacker-target midpoint, not scaled",
            "Midpoint of the attacker and the target ground positions, X axis from the attacker to "
-           "the target. World units, not scaled by size or distance."),
+           "the target. World units, not scaled by size or distance. Worked out once, when the "
+           "action is prepared, like 0xF5 to 0xF8."),
     0xF3: ("Current camera position",
            "Where the camera is now. X, Y and Z are ignored."),
     0xF4: ("Current look-at",
