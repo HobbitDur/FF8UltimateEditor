@@ -122,45 +122,20 @@ def _simple_param_list(vm, info, parameters) -> list:
 
 
 def _describe_sound(vm, info, parameters) -> str:
+    """B5/B6/97 (sound of the entity) and B8/98 (general audio list): sound id, flags, then the
+    channel byte with flag 0x02. Checked in the game 2026-12-30: each bit of that byte is a channel,
+    from 9 to 16, and the lowest one is used. A new sound on a channel cuts the one it was playing."""
     sound_id = parameters[0]
     sound_flag = parameters[1] if len(parameters) > 1 else 0
-    if sound_flag & 0x04:
-        volume_text = [x['text'] for x in vm.data_json["sound_channel_flag"]
-                       if x["param_id"] == 0x04][0]
-    elif sound_flag & 0x01:
-        volume_text = [x['text'] for x in vm.data_json["sound_channel_flag"]
-                       if x["param_id"] == 0x01][0]
-    else:
-        volume_text = [x['text'] for x in vm.data_json["sound_channel_flag"]
-                       if x["param_id"] == 0xFFFF][0]
-    if sound_flag & 0x02:
-        channel_mask = parameters[2]
-    else:
-        channel_mask = 0
-
-    if info['op_code'] in (0xB8, 0x98):   # general audio list; 98 = B8 with the miss check
-        sound_category = sound_id // 10000
-        sound_index_reminder = sound_id % 10000
-        if sound_category != 0x45:
-            sound_shift = [x['value'] for x in vm.data_json["sound_channel_flag"]
-                           if x["param_id"] == sound_category]
-            if sound_shift:
-                sound_shift = sound_shift[0]
-            else:  # default value, expected
-                sound_shift = 0
-            final_sound_id = sound_index_reminder + sound_shift
-        else:
-            if sound_id == 690000:
-                final_sound_id = 2060
-            else:
-                final_sound_id = sound_id - 688040
-        return info['text'].format(sound_category, final_sound_id, channel_mask, volume_text)
-    # 0xB5 / 0xB6 / 0x97 (B5 with the miss check): sound of the entity's own list
-    if sound_id >= 7:
-        final_sound_id = "sound id >= 7 is unexpected"
-    else:
-        final_sound_id = sound_id
-    return info['text'].format(final_sound_id, channel_mask, volume_text)
+    pan_id = 0x04 if sound_flag & 0x04 else 0x01 if sound_flag & 0x01 else 0xFFFF
+    details = [x['text'] for x in vm.data_json["sound_channel_flag"] if x["param_id"] == pan_id][0]
+    channel_bits = parameters[2] if sound_flag & 0x02 and len(parameters) > 2 else 0
+    if channel_bits:
+        channel = 9 + (channel_bits & -channel_bits).bit_length() - 1
+        details += f", on channel {channel} (cuts the sound playing there)"
+    if info['op_code'] not in (0xB8, 0x98) and sound_id >= 7:
+        details += " - WARNING: an entity only has the sounds 0 to 6"
+    return info['text'].format(sound_id, details)
 
 
 def _describe_walk_effect(op_code, parameters) -> str:
@@ -215,9 +190,9 @@ def _describe_hit_effect(parameters) -> str:
     Byte layout (from FF8_EN.exe ProcessAttackerPostHitSequence @ 0x505900):
     - byte 0: effect id (stored in the effect workspace)
     - byte 1: flag byte:
-        - bit0 (0x01): one extra byte (effect param 1)
-        - bit1 (0x02): one extra byte (effect param 2, bit7 forced by camera angle)
-        - bit2 (0x04): one extra byte (effect param 3)
+        - bit0 (0x01): one extra byte, the angle (256 = a full turn)
+        - bit1 (0x02): one extra byte, the size (0x10 = normal, bit7 forced by camera angle)
+        - bit2 (0x04): one extra byte, the palette, only read with its bit7 set
         - bit3 (0x08): spawn effect at a specific bone -> one extra byte (bone id).
           WARNING: the game only consumes this byte when the attack HITS (B4 on a
           miss leaves it in the stream) - vanilla data avoids that situation.
@@ -229,30 +204,40 @@ def _describe_hit_effect(parameters) -> str:
     effect_id = parameters[0]
     extra_flags = parameters[1] if len(parameters) > 1 else 0
     index = 2
-    extra_params = []
-    for bit in (0x01, 0x02, 0x04):
-        if extra_flags & bit:
-            extra_params.append(parameters[index])
-            index += 1
+    look = []
+    if extra_flags & 0x01:
+        look.append(f"turned by {parameters[index] * 360 // 256} degrees")
+        index += 1
+    if extra_flags & 0x02:
+        look.append(f"size x{(parameters[index] & 0x7F) / 16:g}")
+        index += 1
+    if extra_flags & 0x04:
+        look.append(f"palette {parameters[index] & 0x7F}" if parameters[index] & 0x80
+                    else f"palette {parameters[index]} ignored (0x80 missing)")
+        index += 1
     if extra_flags & 0x08:
         bone_id = parameters[index]
         index += 1
-        branch_desc = f"spawn at bone {bone_id}"
+        branch_desc = f"on bone {bone_id}"
         if extra_flags & 0x20:
             branch_desc += " (on the ground)"
     elif extra_flags & 0x10:
-        branch_desc = "spawn at a random bone"
+        branch_desc = "on a random bone"
         if extra_flags & 0x20:
             branch_desc += " (on the ground)"
     elif extra_flags & 0x40:
         vec_x = int.from_bytes(parameters[index:index + 2], 'little', signed=True)
         vec_y = int.from_bytes(parameters[index + 2:index + 4], 'little', signed=True)
         vec_z = int.from_bytes(parameters[index + 4:index + 6], 'little', signed=True)
-        branch_desc = f"spawn at custom position ({vec_x}, {vec_y}, {vec_z})"
+        branch_desc = f"at ({vec_x}, {vec_y}, {vec_z}) from the entity"
     else:
-        branch_desc = "spawn default effect"
+        branch_desc = "on the hit bone"
 
-    text = f"Spawn hit particle effect - effectId={effect_id}, flags=0x{extra_flags:02X}, {branch_desc}"
-    if extra_params:
-        text += f", extraParams={extra_params}"
+    text = f"Hit effect {effect_id:02X} {branch_desc}"
+    if look:
+        text += ", " + ", ".join(look)
+    if effect_id > 0x29:
+        text += " - WARNING: there are only 42 effects, 00 to 29"
+    elif 0x22 <= effect_id <= 0x25:
+        text += " (Irvine's gunshot: crashes the game on anyone else)"
     return text
