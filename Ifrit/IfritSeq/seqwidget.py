@@ -122,7 +122,7 @@ class SeqWidget(QWidget):
 
     # Character sequences live in the weapon file, or in a weapon-less character body.
     # Their whole list is action-specific (SEQ_DESCRIPTION_CHARA), because the engine
-    # drives a precise sequence per action/status (FF8_EN.exe analyse_animation_status
+    # drives a precise sequence per action/status (FF8_EN.exe BattleEntity_GetStatusSequence
     # @0x509C10, only reached for com_id < 0x10).
     _CHARACTER_ENTITY_TYPE = (EntityType.WEAPON, EntityType.WEAPON_NO_ANIM,
                               EntityType.CHARACTER_NO_WEAPON)
@@ -132,7 +132,7 @@ class SeqWidget(QWidget):
     #  - seq 8 is queued as every entity's entrance at battle start
     #    (initAnimationSequenceAtStartBattle @0x5027D0);
     #  - seq 1 is the idle base sequence the engine falls back to when nothing is queued
-    #    (same function sets basedAnimSeq = 1; analyse_animation_status returns it for
+    #    (same function sets basedAnimSeq = 1; BattleEntity_GetStatusSequence returns it for
     #    monsters). Unlike characters, monsters do NOT get the status-driven map.
     SEQ_DESCRIPTION_MONSTER = {
         1: ("Idle", "Idle stance. The engine uses sequence 1 as the base sequence a "

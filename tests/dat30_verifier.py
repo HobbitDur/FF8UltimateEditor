@@ -15,7 +15,7 @@ The interpreter is subclassed, not patched, to follow the exe where the preview'
 deliberately or not differs (the subclass is local to this helper, IfritSeq's preview is
 untouched):
 - B9 N resumes the VM exactly N ticks later (0x504C5D sets delay = N-1, 0x5044A7);
-- C3 09 is the number of frames read, pose index + 1 (pre_Battle_ReadAnimation 0x509440
+- C3 09 is the number of frames read, pose index + 1 (Battle_StartAnimation 0x509440
   reads frame 0 at queue time);
 - C3 2C reads back what E5 2C wrote (both are original_sceneout_position_x, 0x504A83);
 - AB consumes its animation list up to the A1 that ends it (0x504E5B), it does not run it;

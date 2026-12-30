@@ -110,7 +110,7 @@ def test_eye_blink_tab_opens_on_the_texture_it_animates(qapp):
 
 def test_squall_eye_blink_entry(qapp):
     """Section 4 entry = a destination the polygons sample + the sprites copied onto it
-    (QueueTextureAnimation 0x50C780): Squall's right painted eye, open eye 0, closed eye 1."""
+    (BattleModel_CopyTextureSprite 0x50C780): Squall's right painted eye, open eye 0, closed eye 1."""
     manager = _manager("d0c000")
     entry = manager.enemy.dynamic_texture_data.dynamic_texture_data[0]
     assert entry.table_index == 0 and entry.texture_num == 1

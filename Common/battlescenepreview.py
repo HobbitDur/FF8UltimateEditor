@@ -4,7 +4,7 @@ filmed by the encounter's intro camera.
 
 The pieces are the battle previews' own: the stage is read as Alexander reads it, the models as the
 camera previews read them (BattlePreviewSetup._load_model), the actors are placed and turned as
-there (actor_from_model, resetBasedRotation: enemies face the party), the intro camera is played by
+there (actor_from_model, BattleEntity_ResetRotation: enemies face the party), the intro camera is played by
 the battle camera player (play_camera_animation) from the stage's camera section (stagecamera), and
 everything is drawn by Ifrit3D's GL canvas as one preview mesh.
 
@@ -47,7 +47,7 @@ UNIT = VERTEX_SCALE            # viewer units per battle unit (the stage's own v
 MARKER_HEIGHT = 1500.          # battle units: about a party member's height
 GRID_STEP = 1000.
 GRID_HALF_SIZE = 8000.
-ENEMY_YAW = math.pi            # resetBasedRotation (EN 502070): monsters 2048, the party 0
+ENEMY_YAW = math.pi            # BattleEntity_ResetRotation (EN 502070): monsters 2048, the party 0
 PARTY_SIZE = 3
 FPS = 15
 CAMERA_NAMES = ("Main", "Secondary")

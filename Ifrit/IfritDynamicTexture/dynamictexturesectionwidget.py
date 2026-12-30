@@ -11,7 +11,7 @@ from Ifrit.IfritDynamicTexture.texturepreviewwidget import TexturePreviewWidget
 class DynamicTextureSectionWidget(QWidget):
     """Widget for managing DynamicTextureSection (section 4: the eye blink and other repainted
     texture spots). Each entry is a destination rectangle the model's polygons sample, and sprites
-    the game copies onto it one at a time (VRAM-to-VRAM, QueueTextureAnimation 0x50C780)."""
+    the game copies onto it one at a time (VRAM-to-VRAM, BattleModel_CopyTextureSprite 0x50C780)."""
 
     # Emitted on a real data edit (entry field changed / entry added / removed). All three already
     # mutate enemy.dynamic_texture_data in place, so the model is live; this just lets the host pane

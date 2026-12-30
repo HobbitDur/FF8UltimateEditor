@@ -169,7 +169,7 @@ class TestWhatMustBeWarnedAbout:
         assert "E4" in result.stop_detail
 
     def test_unknown_high_op_code_is_reported_as_a_hang(self, game_data):
-        # F4-FF are not in the json and computeAnimationSequence @0x50DB40 hits
+        # F4-FF are not in the json and AnimSeq_RunOpcodes @0x50DB40 hits
         # 'default: continue' without advancing: same hang.
         result = _bake(game_data, [[0xFE, 0xA9]])
         assert result.stop_reason == STOP_HANG

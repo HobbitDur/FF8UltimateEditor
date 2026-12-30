@@ -1831,7 +1831,7 @@ Potion's description is the same with its own sequences and sound.
        after the stage in task, their arguments numbers, `@caster` (the caster's entity) or `@name` (a
        memory word's address: here `bind_block`, the module's 0x20-byte bind block) - here
        BS_BindEntityModelFromComData 0x5022C0 (the module's animation set onto the caster) and
-       QueueChainTransformation 0x505C00 (her chain 1: the cast animation).
+       AnimSeq_StartOnEntityOrChain 0x505C00 (her chain 1: the cast animation).
      - *Fujin:* its tab (Emitter); no + menu family.
    - **LV?Death (Quistis) (74)** (FFNx 67891849; Quistis' Blue Magic; Death's library relocated; the act
      family, Death's description with `"each": "target"`): one emitter per target - a reaper appears in

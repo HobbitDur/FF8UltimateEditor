@@ -5,7 +5,7 @@ The battle engine runs the SAME byte-code VM for two different things:
 - camera sequences (monster section 6 / character section 5).
 
 The arithmetic op codes (C0-E5) and the jumps (E6-F3) are byte-for-byte identical between
-the two - `computeAnimationSequence` @0x50DB40 is literally the same function reused. What
+the two - `AnimSeq_RunOpcodes` @0x50DB40 is literally the same function reused. What
 differs is only:
   - the set of action op codes below 0xC0 (entity: ~0x00-0xBF; camera: 00-09);
   - whether a bare op code < 0x80 means "play animation <op code>" (entity yes, camera no);

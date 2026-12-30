@@ -9,7 +9,7 @@ The animation index picks set (index >> 4) & 15, slot index & 7 of the track's c
 
 This module reproduces that run from inputs a preview lets the user set (CameraScriptInputs), so
 a preview films what the game would. The arithmetic and jumps are the shared VM's
-(computeAnimationSequence), like FF8GameData.dat.sequencebake for the entity VM. Effect tracks
+(AnimSeq_RunOpcodes), like FF8GameData.dat.sequencebake for the entity VM. Effect tracks
 never loop across frames: they run to 01/02 in their first frame, so one run is the whole script.
 
 A battle stage's script does wait across frames (run_camera_script_frames): 01 ends the frame and

@@ -1,7 +1,7 @@
 """Ifrit3D's battle view: the loaded model inside a scene.out encounter, under the free camera.
 
 The scene is the Camera tab's battle preview (BattlePreviewSetup, model_view): the model stands
-on its encounter slot, turned the way the game turns it (resetBasedRotation, EN 502070), with the
+on its encounter slot, turned the way the game turns it (BattleEntity_ResetRotation, EN 502070), with the
 engine's root offset (model_root, raw/128), and the encounter's other enemies and the party stand
 where scene.out and the battle formation put them. Only the models the user opened are drawn (no
 file is looked up in a folder); a slot without one is a post on the ground. The encounter's battle

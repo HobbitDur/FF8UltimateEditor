@@ -1054,7 +1054,7 @@
    ],
    "high_bits": "unused",
    "flow": "none",
-   "semantics": "Allocates (bump arena, 0x80 bytes) an embedded battle-model instance from mag resource w0 (skeleton/anim/geometry, BattleAnimHeader+Cmd, pre_Battle_ReadAnimation), stores it at bone+0xBC and selects draw handler 3 (the creature).",
+   "semantics": "Allocates (bump arena, 0x80 bytes) an embedded battle-model instance from mag resource w0 (skeleton/anim/geometry, BattleAnimHeader+Cmd, Battle_StartAnimation), stores it at bone+0xBC and selects draw handler 3 (the creature).",
    "confidence": "high",
    "notes": "Sub-function 0xB26860 renamed GF_201Ifrit_CreateEmbeddedModelInstance.",
    "refs": [],
@@ -1109,7 +1109,7 @@
    ],
    "high_bits": "op>>9 = sub-op: 0 = start anim seq; 2 = test anim finished. Any other value returns without advancing the cursor (would hang; unused).",
    "flow": "none",
-   "semantics": "Entity = SceneHeader entity ptr [bone+0x1B] (bone's battle-entity slot, SceneHeader+0x60+4*slot). Sub 0: QueueChainTransformation(entity, p0) = start that entity's section-5 AnimSeq p0 (multi-part chain aware; bit 0x1000 forces). Sub 2: if entity.anim_cmd.current_frame (+0x72) == total_frames (+0x73) jump rel p0.",
+   "semantics": "Entity = SceneHeader entity ptr [bone+0x1B] (bone's battle-entity slot, SceneHeader+0x60+4*slot). Sub 0: AnimSeq_StartOnEntityOrChain(entity, p0) = start that entity's section-5 AnimSeq p0 (multi-part chain aware; bit 0x1000 forces). Sub 2: if entity.anim_cmd.current_frame (+0x72) == total_frames (+0x73) jump rel p0.",
    "confidence": "high",
    "notes": "Handlers identical. Validated: Bahamut '0042 0004 5005', '0042 0004 0002'; Brothers '0042 0004 5005 0020'; Bahamut sub 2 '0442 0074 0001'.",
    "refs": [

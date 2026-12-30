@@ -867,7 +867,7 @@ class _Interpreter:
     # ------------------------------------------------- arithmetic and jumps (C0-F3)
     def _execute_vm_op_code(self, op_code, parameters, address, next_address):
         """C0-E5 (arithmetic on current_value) and E6-F3 (jumps): the VM itself
-        (FF8_EN.exe computeAnimationSequence @0x50DB40), identical for every sequence
+        (FF8_EN.exe AnimSeq_RunOpcodes @0x50DB40), identical for every sequence
         flavour. This is the part a preview reproduces exactly."""
         if op_code == _BUGGED_SET_ZERO:
             self._stop(STOP_HANG, "E4 never advances the instruction pointer (use C1 00)")

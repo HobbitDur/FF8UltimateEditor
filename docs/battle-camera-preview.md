@@ -66,7 +66,7 @@ using the table at `0xB81030` (world XYZ, Y down):
 | 2 | `(-1000,0,1800)`, `(1000,0,1800)` |
 | 3 | `(-1200,0,2100)`, `(0,0,1500)`, `(1200,0,2100)` |
 
-`resetBasedRotation` (`0x502070`) gives party actors Y rotation 0 and monsters
+`BattleEntity_ResetRotation` (`0x502070`) gives party actors Y rotation 0 and monsters
 2048 (half a turn). These replace the previous origin placeholder and reversed facing.
 
 This fixes the former origin-camera problem: valid F3/F4 keyframes with zero offsets

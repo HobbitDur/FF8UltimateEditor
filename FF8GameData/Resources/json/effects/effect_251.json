@@ -828,7 +828,7 @@
    "key": "hits.chain",
    "part": "hits",
    "label": "Hit chain",
-   "doc": "The target's hit chain (QueueChainTransformation) with each hit and the fall",
+   "doc": "The target's hit chain (AnimSeq_StartOnEntityOrChain) with each hit and the fall",
    "type": "i16",
    "min": 0,
    "max": 64,

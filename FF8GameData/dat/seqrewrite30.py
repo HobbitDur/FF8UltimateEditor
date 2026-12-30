@@ -119,7 +119,7 @@ _OR_CONST = (0xD8, 0xD9, 0xDA)
 _STATE_FLAGS = 0x08
 _WAIT_ANIM_END = 0x08        # BATTLE_STATE_CONTROLER_WAIT_ANIM_END in C3/E5 08
 
-# Op code families of the arithmetic VM (computeAnimationSequence @0x50DB40): the high bits
+# Op code families of the arithmetic VM (AnimSeq_RunOpcodes @0x50DB40): the high bits
 # are the operation, the two low bits the operand (0 = i16, 1 = i8, 2 = u8, 3 = variable).
 _OPERATION_LOAD = 0xC0
 _OPERATION_ADD = 0xC4

@@ -6,7 +6,7 @@ c0m087) placed in the same encounter slot position, not targetable. The parts ar
 AnimSeq link opcode 0x90 (see the wiki's Animation sequences page): XX < 3 unlinks, 3 <= XX < 16
 links self to battle slot XX (encounter slot XX - 3), XX >= 16 links self to the loaded
 monster with that com_id. A sequence queued on one part starts with the same index on every
-part (QueueChainTransformation 0x505C00 -> task 0x505C70 -> someResetBattleStateEntity for each
+part (AnimSeq_StartOnEntityOrChain 0x505C00 -> task 0x505C70 -> someResetBattleStateEntity for each
 chain member), and every part copies the chain head's (lowest slot) 0x20-byte transform each
 tick (end of 0x502AB0), so they move as one body. Each part still poses its own skeleton with
 its own animation, skeleton scale and root track (BattleModel_BuildBoneMatricesFromPose 0x508C90).

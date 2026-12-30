@@ -124,7 +124,7 @@ def iter_command(vm, sequence: bytes):
                     # next byte as the next op code. Do the same.
                     yield address, op_code, b""
                     continue
-                # 0xC0+ op code the VM does not know (F4-FF): computeAnimationSequence
+                # 0xC0+ op code the VM does not know (F4-FF): AnimSeq_RunOpcodes
                 # @0x50db40 hits 'default: continue' WITHOUT advancing, i.e. the engine
                 # hangs on it. There is no defined size, stop rather than guess.
                 yield address, op_code, None

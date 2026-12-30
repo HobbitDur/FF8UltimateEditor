@@ -1,7 +1,7 @@
 """Edit a byte-code sequence structurally: insert, remove or resize commands, then write it
 back with every relative jump pointing at the same command as before.
 
-A jump stores an offset relative to its own op code (FF8_EN.exe computeAnimationSequence
+A jump stores an offset relative to its own op code (FF8_EN.exe AnimSeq_RunOpcodes
 @0x50DB40), so inserting one byte anywhere moves every command after it and silently breaks
 every jump across the insertion. Every tool that changes the length of a sequence (the
 animation splitter, the 30 fps rewriter) has to recompute those offsets; this module is the

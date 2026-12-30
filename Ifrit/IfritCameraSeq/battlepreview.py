@@ -429,7 +429,7 @@ class BattlePreviewSetup(QWidget):
         player_slot = self.party_slot.value()
         player_position = PARTY_FORMATIONS[self.party_size.value()][player_slot]
         self.main_position = selected.position if monster else player_position
-        # resetBasedRotation (EN 502070): party=0, monster=2048.
+        # BattleEntity_ResetRotation (EN 502070): party=0, monster=2048.
         self.main_yaw = math.pi if monster else 0.
         main = actor_from_model(self.manager, self.main_position, self.main_yaw, animation, animate)
         self._main = main

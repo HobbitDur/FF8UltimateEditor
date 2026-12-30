@@ -187,7 +187,7 @@ def _describe_special_value(vm, info, parameters) -> str:
 def _describe_hit_effect(parameters) -> str:
     """B0/B4: spawn hit particle effect on attacker (B0) / target (B4).
 
-    Byte layout (from FF8_EN.exe ProcessAttackerPostHitSequence @ 0x505900):
+    Byte layout (from FF8_EN.exe AnimSeqB0B4_SpawnHitEffect @ 0x505900):
     - byte 0: effect id (stored in the effect workspace)
     - byte 1: flag byte:
         - bit0 (0x01): one extra byte, the angle (256 = a full turn)
@@ -240,4 +240,6 @@ def _describe_hit_effect(parameters) -> str:
         text += " - WARNING: there are only 42 effects, 00 to 29"
     elif 0x22 <= effect_id <= 0x25:
         text += " (Rinoa's Blaster Edge: crashes the game on a monster)"
+    elif 0x26 <= effect_id <= 0x28:
+        text += " (a small 3D model)"
     return text

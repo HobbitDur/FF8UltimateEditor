@@ -19,7 +19,7 @@ Rewriting the sequence is the delicate half:
   (E6/ED and the conditional ones) has to be recomputed, otherwise the loops of the
   sequence land in the middle of a parameter.
 
-(FF8_EN.exe: AnimSeq_DispatchActionOpcode @0x504BB0, pre_Battle_ReadAnimation @0x509440
+(FF8_EN.exe: AnimSeq_DispatchActionOpcode @0x504BB0, Battle_StartAnimation @0x509440
 reads the frame count as a byte.)
 """
 import copy
@@ -30,7 +30,7 @@ from .sequencerelink import insert_and_fix_jump, SequenceRelinkError
 
 MAX_ANIMATION_FRAME = 255       # frame count is one byte
 # Under Slow status the engine plays every frame twice and computes the frame count as
-# 2 * nb_frame - 1 in an 8 bit register (FF8_EN.exe pre_Battle_ReadAnimation @0x509482:
+# 2 * nb_frame - 1 in an 8 bit register (FF8_EN.exe Battle_StartAnimation @0x509482:
 # "shl cl, 1 / dec cl"). Over 128 frames that count wraps: a 137 frame animation gets
 # 2*137-1 = 273 & 0xFF = 17 and stops almost immediately. Slow (and Haste) are only
 # applied to the animation of the base sequence, ie. the looping idle stance

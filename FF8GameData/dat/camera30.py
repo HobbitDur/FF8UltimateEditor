@@ -21,7 +21,7 @@ block total 16*sum(duration) must stay a positive int16 that the +16 step can re
 wrapping, sum(duration) <= 2047 per block (vanilla max 300 in the exe tracks, 85 in c0m).
 A block over it is refused, never clamped.
 
-CAMERA SCRIPT VM (CameraSeq_DispatchActionOpcode 0x509810 + computeAnimationSequence 0x50DB40),
+CAMERA SCRIPT VM (CameraSeq_DispatchActionOpcode 0x509810 + AnimSeq_RunOpcodes 0x50DB40),
 classification of every op code for timing (IDA, 2026-10-28):
 
     00 XX   play keyframe animation XX          - unchanged: its length is in the collection

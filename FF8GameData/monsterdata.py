@@ -2212,7 +2212,7 @@ class AnimationSection:
 class DynamicTextureData:
     """One section-4 entry: a small texture rectangle the game repaints at runtime (the eye blink).
 
-    The engine never animates UVs: QueueTextureAnimation (0x50C780) copies one SPRITE of the entry
+    The engine never animates UVs: BattleModel_CopyTextureSprite (0x50C780) copies one SPRITE of the entry
     (a rectangle stored elsewhere in the same texture) ONTO the fixed `destination` rectangle in
     VRAM, a VRAM-to-VRAM blit, so every polygon sampling the destination shows that sprite. Sprite 0
     is the resting picture (Squall: the open eye), sprites 1.. the others (the closed eye).
@@ -2283,7 +2283,7 @@ class DynamicTextureSection:
         self.dynamic_texture_data: List[DynamicTextureData] = []
         # Exact original section bytes, and a to_binary() snapshot of each
         # parsed entry, captured right after analyze(). The engine indexes the
-        # u16 offset table positionally (QueueTextureAnimation 0x50C780: entry n
+        # u16 offset table positionally (BattleModel_CopyTextureSprite 0x50C780: entry n
         # = offset[n], 0 = no entry n) and the sequences name entries by that
         # index (opcodes 80 / 9B / BD), so an edited section keeps every entry
         # at its table_index (a 0 slot stays a hole). An unedited section is

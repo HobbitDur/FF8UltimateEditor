@@ -164,7 +164,7 @@ class TestUnknownOpCode:
             assert write_sequence(command_list) == data
 
     def test_an_unknown_vm_op_code_keeps_the_rest_of_the_sequence(self, game_data):
-        """0xF4+ hits computeAnimationSequence @0x50db40's default case without advancing:
+        """0xF4+ hits AnimSeq_RunOpcodes @0x50db40's default case without advancing:
         the engine hangs on it, there is no defined size. The walk stops - but the bytes
         must survive a save."""
         unknown = 0xFF  # not in op_code_info

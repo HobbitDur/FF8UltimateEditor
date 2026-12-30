@@ -109,7 +109,7 @@
      ]
     },
     {
-     "doc": "its chain transformation 1 (QueueChainTransformation): Quistis' cast animation",
+     "doc": "its chain transformation 1 (AnimSeq_StartOnEntityOrChain): Quistis' cast animation",
      "call": "0x505C00",
      "args": [
       "@caster",
