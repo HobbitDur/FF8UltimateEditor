@@ -1405,7 +1405,7 @@ def _status_accuracy(value, P, entry):
                 "can't get Slow or Death; Angel Wing blocks Shell, Silence and Berserk; "
                 "inflicting Zombie removes Doom."
                 + (" Cronos DoubleTripleImmune.dll: Double and Triple never land on a monster, except the few that use them "
-                   "(cronos\\doubletriple.csv)." if CRONOS_ATTACK_TYPES else ""))
+                   "(cronos\\doubletriple_whitelist.csv)." if CRONOS_ATTACK_TYPES else ""))
         if value == 255:
             return {"params": params, "note": note, "latex": r"accuracy=255\Rightarrow 100\%",
                     "latex_sub": r"255 \Rightarrow \text{always}",
