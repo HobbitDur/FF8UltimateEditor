@@ -65,7 +65,8 @@ class BattleCameraContext:
                 p[2] *= -1
             return p
         if mode in (0xF3, 0xF4):
-            return p + np.asarray(previous.eye if mode == 0xF3 else previous.target)
+            # The game multiplies the point by an empty matrix: only the current view is left
+            return np.array(previous.eye if mode == 0xF3 else previous.target, dtype=float)
         if mode == 0xF2 or 0xF5 <= mode <= 0xF8:
             # F2: unscaled base-position midpoint. F5..F8: the four combinations
             # of the skeleton's F0/F1 effect attachment points, distance-normalized.
@@ -113,7 +114,7 @@ def play_camera_animation(animation, context, max_frames=4096):
 
     Layout 1 resolves ALL keyframes once when entering the block, against the same
     preceding view. Layout 0 resolves interpolated coordinates live. This distinction
-    matters for F3/F4: zero offsets hold the previous view, never the model origin.
+    matters for F3/F4: they are the previous view, whatever their three numbers.
     """
     result = []
     previous = context.initial

@@ -2,7 +2,7 @@
 
 A character (dXc) file carries its camera collection in section 5 as the SAME bare-collection
 format as a monster section 6, just with 2 sets (verified against FF8_EN.exe: the engine plays
-the acting entity's own collection via cameraWhenDoingAction / command_queue->unk09). These
+the acting entity's own collection via BattleCam_PlayOpeningShot / command_queue->unk09). These
 guards pin the Camera tab's flow for characters: the file loads as a 2-set collection, and an
 edit written into section_raw_data[5] survives a real save_file()/reload byte-for-byte.
 """

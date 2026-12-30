@@ -5,7 +5,7 @@ BS_UpdateCameraSequence (EN 0x509610) runs each frame. It computes an animation 
 battle state - the opening shot, the attacker and target slots, the target's status and camera
 category, random values... (CameraSeq_ReadSpecialVar_C3, EN 0x509640) - and plays it with 00/05.
 The animation index picks set (index >> 4) & 15, slot index & 7 of the track's collection
-(BS_GetCameraAnimationPointer).
+(BS_Camera_StartShot).
 
 This module reproduces that run from inputs a preview lets the user set (CameraScriptInputs), so
 a preview films what the game would. The arithmetic and jumps are the shared VM's
@@ -26,7 +26,7 @@ from .sequencecommand import get_jump_target, iter_command
 MAX_STEPS = 10000  # an endless loop inside one frame (jump to itself) stops here
 MAX_FRAMES = 3000  # a script still waiting after this many frames (200 s at 15 fps) is cut there
 
-# CURRENT_CAMERA_ANIMATION[0] as cameraWhenDoingAction (EN 0x506190) leaves it for the effect's
+# g_CameraSeq_Variables[0] as BattleCam_PlayOpeningShot (EN 0x506190) leaves it for the effect's
 # script: the character's opening shot (0-5), 8 for a monster's Magic, -1 when no opening shot
 # played (on-model targeting, or a command without one).
 OPENING_NONE = -1
@@ -48,7 +48,7 @@ def camera_category_value(category: int) -> int:
 
 
 def animation_index_parts(index: int):
-    """(set, slot) of an animation index, as BS_GetCameraAnimationPointer decodes it (bit 3 unused)."""
+    """(set, slot) of an animation index, as BS_Camera_StartShot decodes it (bit 3 unused)."""
     return (index >> 4) & 0xF, index & 7
 
 
@@ -135,7 +135,7 @@ class _CameraScriptRunner:
     def execute(self, vm, script: bytes, max_steps=MAX_STEPS, address=0, waits=False) -> CameraScriptRun:
         """Run from `address`. `waits`: run one frame of a script that waits across frames - 01 stops
         it at the next command (self.resume), a shot played sets its bit of the shot flag as
-        BS_GetCameraAnimationPointer does."""
+        BS_Camera_StartShot does."""
         commands = {}
         order = []
         for command_address, op_code, parameters in iter_command(vm, bytes(script)):

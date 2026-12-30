@@ -91,13 +91,14 @@ class CameraCollectionWidget(QWidget):
     preview_requested = pyqtSignal(object)      # a CameraAnimation to play in the preview
     collection_rebuilt = pyqtSignal(object)     # new collection bytes after a structural edit
 
-    # (label, attribute on CameraFrame) in display order
+    # (label, attribute on CameraFrame) in display order. The labels are the game's axes: the attributes
+    # keep their old names (pos_z is X, pos_x the height, pos_y is Z) because the exported files use them.
     _FRAME_COLUMNS = [
         ("Frames", "duration"),
         ("PosMode", "pos_interp_mode"),
-        ("PosX", "pos_x"), ("PosY", "pos_y"), ("PosZ", "pos_z"),
+        ("PosX", "pos_z"), ("PosY", "pos_x"), ("PosZ", "pos_y"),
         ("LookMode", "look_interp_mode"),
-        ("LookX", "look_x"), ("LookY", "look_y"), ("LookZ", "look_z"),
+        ("LookX", "look_z"), ("LookY", "look_x"), ("LookZ", "look_y"),
     ]
     _BLOCK_VALUE_TOOLTIPS = {
         "FOV start": "FOV at the start of the block (the only one when Fixed): projection distance, "
@@ -114,14 +115,14 @@ class CameraCollectionWidget(QWidget):
         "pos_interp_mode": "Coordinate mode of the camera position: the reference frame its X/Y/Z "
                            "are in (an entity's bone scaled by its size, the current view, the "
                            "world...).",
-        "pos_x": "Camera position X (where the camera is).",
-        "pos_y": "Camera position Y (where the camera is).",
-        "pos_z": "Camera position Z (where the camera is).",
+        "pos_z": "Camera position X: to the side.",
+        "pos_x": "Camera position Y: the height. Up is negative.",
+        "pos_y": "Camera position Z: the depth. Relative to an entity, negative is in front of it.",
         "look_interp_mode": "Coordinate mode of the look-at target: the reference frame its X/Y/Z "
                             "are in.",
-        "look_x": "Look-at target X (what the camera aims at).",
-        "look_y": "Look-at target Y (what the camera aims at).",
-        "look_z": "Look-at target Z (what the camera aims at).",
+        "look_z": "Look-at target X (what the camera aims at): to the side.",
+        "look_x": "Look-at target Y: the height. Up is negative.",
+        "look_y": "Look-at target Z: the depth.",
     }
 
     def __init__(self, collection, set_notes=None, show_preview_buttons=True, structure_edits=False,

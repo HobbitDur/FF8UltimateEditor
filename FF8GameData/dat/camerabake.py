@@ -4,7 +4,7 @@ DAT camera previews use battlecamera.play_camera_animation instead: it retains t
 coordinate modes and resolves their caster/target/previous-view references and lens.
 This module also supplies the shared easing and spline routines used by that player.
 
-Replicates `ProcessCameraAnimation` (FF8_EN.exe 0x5035E0) + `BS_Camera_ReadAnimation`
+Replicates `BS_Camera_PlayShotTask` (FF8_EN.exe 0x5035E0) + `BS_Camera_ReadAnimation`
 (0x503C70): a camera animation is a chain of blocks; each block holds keyframes and its
 own timing, and the camera plays through the whole chain. Per block the engine steps
 `CurrentAnimationTime += 16` per frame up to `TotalAnimationDuration = sum(duration)*16`,
@@ -62,7 +62,7 @@ def _ease(t: int, control_word: int) -> int:
 
 def _natural_cubic_spline(xs, ys):
     """Return f(x) for the natural cubic spline through (xs, ys) - second derivative zero
-    at both ends, matching sub_50D060 / interpolateCameraParameter."""
+    at both ends, matching sub_50D060 / BS_Camera_EvaluateSplineAxis."""
     n = len(xs)
     h = [xs[i + 1] - xs[i] for i in range(n - 1)]
     moments = [0.0] * n  # second derivatives; ends stay 0 (natural boundary)

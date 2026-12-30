@@ -991,8 +991,8 @@ class KernelSectionTab(QWidget):
             "With it, the shot is mandatory: no roll, no finger check.\n"
             "It always plays, even while the finger is up (the game then\n"
             "shows the targets as a name list).")
-        # Read only: what cameraWhenDoingAction @0x506190 leaves in camera variable 0
-        # (CURRENT_CAMERA_ANIMATION @0x1D97728) for this byte.
+        # Read only: what BattleCam_PlayOpeningShot @0x506190 leaves in camera variable 0
+        # (g_CameraSeq_Variables @0x1D97728) for this byte.
         var0 = QLabel()
         var0.setToolTip(
             "Read only: the number the game puts in camera variable 0\n"

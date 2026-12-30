@@ -1,14 +1,14 @@
 """Battle camera keyframe coordinate modes: the byte before each keyframe's position and look-at.
 
 It is not an easing mode: it names the reference frame the three coordinates are expressed in.
-Verified in FF8_EN.exe: BS_Camera_ResolveCoordinateMode (0x503AE0) -> getCameraScaleMatrix
-(0x50D9F0) -> getCameraScalingFactor (0x50D790); the attacker/target frames are built by
+Verified in FF8_EN.exe: BS_Camera_ResolveCoordinateMode (0x503AE0) -> BS_Camera_GetScaledModeFrame
+(0x50D9F0) -> BS_Camera_GetModeFrame (0x50D790); the attacker/target frames are built by
 AnimSeq92_SetupTargetingContext (0x50D300) and ComputeTransformBetweenPoints (0x50D6B0).
 
     0xFB         world coordinates, copied as they are
     0xF1         world coordinates (no matrix), mirrored with the battle side
     0xF2         attacker/target midpoint on the ground, axis attacker -> target, not scaled
-    0xF3 / 0xF4  offset from the current camera position / look-at (0,0,0 = hold the view)
+    0xF3 / 0xF4  the current camera position / look-at (the three numbers are ignored)
     0xF5-0xF8    midpoint of an attacker anchor and a target anchor (0xF0/0xF1 bones),
                  scaled by their distance / 5000
     0xF9         a frame the effect code sets itself (Angelo, Death's reaper, Moomba...)
@@ -43,9 +43,9 @@ _SPECIAL = {
            "Midpoint of the attacker and the target ground positions, X axis from the attacker to "
            "the target. World units, not scaled by size or distance."),
     0xF3: ("Current camera position",
-           "An offset from where the camera is now. 0, 0, 0 holds the current position."),
+           "Where the camera is now. X, Y and Z are ignored."),
     0xF4: ("Current look-at",
-           "An offset from where the camera looks now. 0, 0, 0 holds the current look-at."),
+           "Where the camera looks now. X, Y and Z are ignored."),
     0xF5: ("Attacker 0xF0 - target 0xF0, by distance",
            "Midpoint of the attacker's 0xF0 anchor and the target's 0xF0 anchor, axis attacker -> "
            "target, scaled by their distance / 5000."),

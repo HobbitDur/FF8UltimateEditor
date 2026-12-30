@@ -32,7 +32,7 @@ def _collection(pos_mode=0xA1, look_mode=0x6B) -> bytes:
 
 
 def test_modes_follow_the_engine_frames():
-    # getCameraScalingFactor: high digit = entity (9 attacker, A target, 0-6 slot), low digit =
+    # BS_Camera_GetModeFrame: high digit = entity (9 attacker, A target, 0-6 slot), low digit =
     # skeleton anchor 0-3 or F origin, scaled by size; 0xB0 and up = target ground, not scaled
     assert mode_name(0xA1) == "A1 Target, model centre (size-scaled)"
     assert mode_name(0x9F) == "9F Attacker, origin (size-scaled)"

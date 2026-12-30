@@ -48,9 +48,17 @@ def test_layout_one_resolves_previous_view_once_for_all_keyframes():
     start = CameraPose((100, -500, -1000), (0, 0, 0))
     animation = SimpleNamespace(blocks=[block([
         frame(2, (0, 0, 0), (0, 0, 0), 0xF3, 0xF4),
-        frame(1, (100, 0, 0), (0, 0, 0), 0xF3, 0xF4)])])
+        frame(1, (200, -500, -1000), (0, 0, 0), 0xFB, 0xFB)])])
     poses = play_camera_animation(animation, BattleCameraContext(initial=start))
     assert [p.eye[0] for p in poses] == [100, 150, 200]
+
+
+def test_numbers_given_with_the_current_view_modes_are_ignored():
+    # Filmed in the game: F3 / F4 with 0, -3500, 0 or 3000, 0, 0 do not move the camera.
+    start = CameraPose((100, -500, -1000), (0, 0, 0))
+    animation = SimpleNamespace(blocks=[block([frame(3, (0, -3500, 0), (3000, 0, 0), 0xF3, 0xF4)])])
+    poses = play_camera_animation(animation, BattleCameraContext(initial=start))
+    assert all(tuple(p.eye) == start.eye and tuple(p.target) == start.target for p in poses)
 
 
 def test_live_modes_follow_actor_but_snapshot_layout_does_not():

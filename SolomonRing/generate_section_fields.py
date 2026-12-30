@@ -862,7 +862,7 @@ HELP = {
         "0x08 (Set 0, Slot 0, Bit 0x08 checked).\n"
         "Vanilla: 0xFF on 125 attacks, 1-5 on 113, 0x81-0x87 on 144,\n"
         "0x90-0x91 on 2 (BGH251F2, the only monster with 2 sets).\n"
-        "Code: cameraWhenDoingAction @0x506190,\n"
+        "Code: BattleCam_PlayOpeningShot @0x506190,\n"
         "BattleCam_ShouldPlayOpeningShot @0x505F00,\n"
         "updateBattleCamera."
     ),
@@ -1359,7 +1359,7 @@ for sid_s, cfg in sections.items():
         if sid in (2, 3) and f["name"].startswith("compat_"):
             f["formula"] = "gf_compat"
         # Enemy attack Camera byte -> composite editor (default/none checkbox + force bit +
-        # animation index). Verified: cameraWhenDoingAction @0x506190 uses value & 0x7F as the
+        # animation index). Verified: BattleCam_PlayOpeningShot @0x506190 uses value & 0x7F as the
         # battle-stage camera-animation index, bit 0x80 = force; 0xFF = default/none.
         if sid == 4 and f["name"] == "camera_change":
             f["camera_selector"] = True

@@ -8,7 +8,7 @@ lives in the camera *setting* half of a full camera blob, which monster files do
 they ship only this collection (verified: all 133 non-empty c0m*.dat camera sections read as
 a collection, EOF word == section length, every pointer resolves).
 
-Layout (all offsets little-endian; verified against FF8_EN.exe BS_GetCameraAnimationPointer
+Layout (all offsets little-endian; verified against FF8_EN.exe BS_Camera_StartShot
 @0x503520 and BS_Camera_ReadAnimation @0x503C70, and every vanilla monster file):
 
     collection:
@@ -36,6 +36,8 @@ Layout (all offsets little-endian; verified against FF8_EN.exe BS_GetCameraAnima
                 s16 posZ ; s16 posX ; s16 posY
                 u8  lookInterpMode ; u8 pad
                 s16 lookZ ; s16 lookX ; s16 lookY
+              The attribute names are old: in the game's axes the three values are X, Y (the height,
+              up is negative) and Z, so pos_z is X, pos_x is Y and pos_y is Z.
 
 The model is a *view over the raw section bytes*: every editable field carries its absolute
 offset, and setting it patches the raw bytearray in place. Every scalar the editor exposes is
@@ -141,9 +143,9 @@ class CameraFrame:
         return [
             ("Duration", self.duration),
             ("Pos interp", self.pos_interp_mode),
-            ("Pos X", self.pos_x), ("Pos Y", self.pos_y), ("Pos Z", self.pos_z),
+            ("Pos X", self.pos_z), ("Pos Y", self.pos_x), ("Pos Z", self.pos_y),
             ("Look interp", self.look_interp_mode),
-            ("Look X", self.look_x), ("Look Y", self.look_y), ("Look Z", self.look_z),
+            ("Look X", self.look_z), ("Look Y", self.look_x), ("Look Z", self.look_y),
         ]
 
 

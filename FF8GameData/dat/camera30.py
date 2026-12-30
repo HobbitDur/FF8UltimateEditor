@@ -1,6 +1,6 @@
 """Convert battle camera data to real 30 fps, for FFNx True30FPS.
 
-With 30 fps on, FFNx runs the battle camera (the keyframe player ProcessCameraAnimation 0x5035E0
+With 30 fps on, FFNx runs the battle camera (the keyframe player BS_Camera_PlayShotTask 0x5035E0
 and the camera script VM BS_UpdateCameraSequence 0x509610) on every 30 Hz host frame and expects
 EVERY camera source to be converted - there is no marker, nothing in a converted file tells it
 apart (study D:/FFNxMenu30fps/gf_study/DAT30FPS_STUDY.md section 3, user decision "expect 30 fps
@@ -13,7 +13,7 @@ camera everywhere"). One function set here serves every tool:
 
 KEYFRAMES (FF8GameData.dat.cameracollection). Each keyframe's u16 duration counts battle ticks:
 BS_Camera_ReadAnimation 0x503C70 adds 16*duration per keyframe into a signed 16-bit time line,
-ProcessCameraAnimation adds 16 per call (0x503A7C). Bit 15 of the word ends the block, so a
+BS_Camera_PlayShotTask adds 16 per call (0x503A7C). Bit 15 of the word ends the block, so a
 duration is at most 0x7FFF. Conversion: every duration x factor (2 for 30 fps, 4 for 60 fps).
 Easing (0x503FE0), FOV/roll and the natural spline (0x50D010/0x50D060/0x50D240) only read the
 normalised time (current << 12) / total, so the curves keep their shape exactly. Limit: the
@@ -29,7 +29,7 @@ classification of every op code for timing (IDA, 2026-10-28):
     02      end and clear the script            - unchanged
     03      capture the return view             - unchanged (an event)
     04 XX   CameraSeq04_ReturnViewEaseTask 0x509930: an AnimSeq-queue task, u8 counter +1 per
-            tick, Battle_Camera_ReturnViewBlend = sin((t << 10) / XX), ends when t >= XX: XX is
+            tick, g_BattleCam_ReturnBlend = sin((t << 10) / XX), ends when t >= XX: XX is
             a duration in ticks -> XX x factor (u8: refused over 255). Never used in vanilla.
     05 XX   play the animation whose id is variable XX - unchanged
     06 07   set / clear camera flag 0x8000      - unchanged

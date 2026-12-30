@@ -12,7 +12,7 @@ A stage file has no header: FF8_EN.exe hardcodes where each stage's camera secti
     collection: camera animation sets, the format of a monster .dat section 6
                 (FF8GameData.dat.cameracollection)
 
-How the intro camera is chosen (BS_CameraInit 0x500F70, BS_GetCameraAnimationPointer
+How the intro camera is chosen (BS_CameraInit 0x500F70, BS_Camera_StartShot
 0x503520): the battle starts with the encounter's main or secondary camera byte (scene.out
 0x02 / 0x03), picked 50/50 at random; encounter 33 (Dollet, the elevator) always uses the
 main one. The byte goes to the camera VM's variable 0: its high nibble is the animation SET

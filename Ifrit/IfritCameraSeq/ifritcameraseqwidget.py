@@ -11,7 +11,7 @@ animation or changing a block's FOV/roll mode rebuilds the collection.
 
 Both monster section 6 and character section 5 are the *same* bare camera-animation collection
 format (verified against FF8_EN.exe: the game plays the acting entity's own collection via
-cameraWhenDoingAction / command_queue->unk09). The only difference is the set count: monsters
+BattleCam_PlayOpeningShot / command_queue->unk09). The only difference is the set count: monsters
 usually have 1 set (8 slots), characters have 2 sets (16 slots). The byte-code camera VM only
 exists in stage/R0WIN/spell blobs, not in these per-entity sections.
 """
