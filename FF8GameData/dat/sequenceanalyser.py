@@ -212,7 +212,7 @@ def _describe_hit_effect(parameters) -> str:
         look.append(f"size x{(parameters[index] & 0x7F) / 16:g}")
         index += 1
     if extra_flags & 0x04:
-        look.append(f"palette {parameters[index] & 0x7F}" if parameters[index] & 0x80
+        look.append(f"palette {parameters[index] & 0x7F}" + (" (only 0 to 25 exist)" if parameters[index] & 0x7F > 25 else "") if parameters[index] & 0x80
                     else f"palette {parameters[index]} ignored (0x80 missing)")
         index += 1
     if extra_flags & 0x08:

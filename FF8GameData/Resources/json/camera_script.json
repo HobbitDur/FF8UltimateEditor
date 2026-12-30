@@ -70,8 +70,8 @@
    "label": "Set the camera flag",
    "op_codes": ["0x06"],
    "params": [],
-   "text": "Set the camera flag (0x8000)",
-   "help": "Sets bit 0x8000 of the battle camera flags."
+   "text": "Keep the shot while the player chooses a target (flag 0x8000)",
+   "help": "Sets bit 0x8000 of the battle camera flags: when a player opens the target cursor during the effect, the shot stays on screen and the targets show as a list of names. Checked in the game 2026-12-30."
   },
   {
    "id": "clear_flag",
@@ -79,8 +79,8 @@
    "label": "Clear the camera flag",
    "op_codes": ["0x07"],
    "params": [],
-   "text": "Clear the camera flag (0x8000)",
-   "help": "Clears bit 0x8000 of the battle camera flags."
+   "text": "Leave the shot when the player chooses a target (clear flag 0x8000)",
+   "help": "Clears bit 0x8000 of the battle camera flags: when a player opens the target cursor during the effect, the camera goes back to the return view at once and the target is chosen on the models. Checked in the game 2026-12-30."
   },
   {
    "id": "nop",
