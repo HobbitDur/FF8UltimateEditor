@@ -227,8 +227,6 @@ class FF8UltimateEditorWidget(QWidget):
             "\"Import complementary\".")
         self.cronos_checkbox.setChecked(cronos_mode.enabled)
         self.cronos_checkbox.toggled.connect(self._on_cronos_toggled)
-        self._program_option_selector_row.addSpacing(12)
-        self._program_option_selector_row.addWidget(self.cronos_checkbox)
         self._program_option_selector_row.addStretch(1)
 
         # The FileToolbarWidget is created below (it needs tool_stack); it is inserted at the
@@ -236,6 +234,8 @@ class FF8UltimateEditorWidget(QWidget):
         self._file_buttons_row = QHBoxLayout()
         self._file_buttons_row.addWidget(self._fs_extract_button)
         self._file_buttons_row.addWidget(self._zzz_extract_button)
+        self._file_buttons_row.addSpacing(6)
+        self._file_buttons_row.addWidget(self.cronos_checkbox)
         self._file_buttons_row.addStretch(1)
 
         self._program_option_layout = QVBoxLayout()

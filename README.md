@@ -7,7 +7,7 @@ A collection of tools for modding **Final Fantasy VIII** (PC/Remaster), all bund
 launcher: `FF8UltimateEditor.exe` (or `python main.py`). Pick a tool from the "Hobbit tools" dropdown
 at the top of the window, or launch one of the external programs from the toolbar next to it.
 
-Working on the **Cronos** mod? Tick the **Cronos** box next to the tool's name: every tool then shows and edits the
+Working on the **Cronos** mod? Tick the **Cronos** box after the **Extract .zzz** button: every tool then shows and edits the
 files as that mod reads them (its tooltip lists what changes in each). It is one box for the whole editor, and it is
 remembered. It changes how the files are read, not the files.
 
