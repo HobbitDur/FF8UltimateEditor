@@ -786,17 +786,7 @@ class FF8OpenGLWidget(QOpenGLWidget):
         except Exception:
             self._eye_model = None
 
-        # Snapshot the full transform for mouse picking (joints are drawn in
-        # this same model space, so gluProject with these gives their screen
-        # position)
-        try:
-            self._pick_modelview = glGetDoublev(GL_MODELVIEW_MATRIX)
-            self._pick_projection = glGetDoublev(GL_PROJECTION_MATRIX)
-            # In logical pixels, like the mouse positions picking compares it with
-            dpr = self.devicePixelRatioF()
-            self._pick_viewport = [value / dpr for value in glGetIntegerv(GL_VIEWPORT)]
-        except Exception:
-            self._pick_modelview = None
+        self._snapshot_pick_transform()
 
         # One vectorized backface-cull pass for the whole model (per posed frame + camera),
         # instead of a per-face numpy normal inside each draw loop - the 3D-lag fix.
@@ -1436,6 +1426,18 @@ class FF8OpenGLWidget(QOpenGLWidget):
     # ------------------------------------------------------------------
     # Mouse picking of skeleton joints
     # ------------------------------------------------------------------
+    def _snapshot_pick_transform(self):
+        """Keep the full transform of this paint for mouse picking (joints are drawn in
+        this same model space, so gluProject with these gives their screen position)."""
+        try:
+            self._pick_modelview = glGetDoublev(GL_MODELVIEW_MATRIX)
+            self._pick_projection = glGetDoublev(GL_PROJECTION_MATRIX)
+            # In device pixels, as GL gives it: _project_joint and _mouse_ray convert to and from
+            # the mouse's logical pixels (they differ on a scaled screen)
+            self._pick_viewport = glGetIntegerv(GL_VIEWPORT)
+        except Exception:
+            self._pick_modelview = None
+
     def _pick_transform(self):
         """Snapshot as (modelview, projection, viewport) numpy arrays, or None.
 

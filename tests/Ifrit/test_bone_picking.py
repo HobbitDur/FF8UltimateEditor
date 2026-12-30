@@ -115,6 +115,23 @@ def test_pick_joint_without_snapshot_returns_nothing(qapp):
     assert widget._pick_joint(200, 200) == -1
 
 
+@pytest.mark.parametrize("scaling", [1.0, 1.5, 2.0])
+def test_picking_on_a_scaled_screen(qapp, monkeypatch, scaling):
+    """GL works in device pixels, the mouse in logical ones: at any Windows display scaling, a joint is
+    picked where it is drawn, and the ray of a ring drag goes through the point under the mouse."""
+    from Ifrit.Ifrit3D import ff8openwidget
+    widget = _make_widget(qapp)
+    side = 400 * scaling                       # the framebuffer of a 400x400 logical view
+    monkeypatch.setattr(widget, "devicePixelRatioF", lambda: scaling)
+    monkeypatch.setattr(ff8openwidget, "glGetDoublev", lambda _name: np.identity(4))
+    monkeypatch.setattr(ff8openwidget, "glGetIntegerv", lambda _name: np.array([0, 0, side, side], dtype=np.int32))
+    widget._snapshot_pick_transform()
+    assert widget._project_joint((0.5, 0.5, 0.0))[:2] == pytest.approx((300, 100))
+    assert widget._pick_joint(300, 100) == 1 and widget._pick_joint(100, 200) == 2
+    origin, _direction = widget._mouse_ray(300, 100)
+    assert origin[:2] == pytest.approx((0.5, 0.5))
+
+
 def test_length_drag_follows_child_line_not_own_line(qapp):
     """A bone's length places its CHILDREN along its axis, so the drag
     direction must follow the child's line (here bone 2's, pointing screen
