@@ -958,8 +958,10 @@ def _monster_damage(value, P, entry):
                    "Damage_ComputeFixedSpecial @0x4931c0 mode 18 (Excalipoor-style): always 1.",
                    r"dmg = 1", r"1")
 
-    # --- heals / revive / status-only types: same formulas as a spell, power = this byte ---
-    return _magic_damage(p, P, _PowerAs(entry, p))
+    # --- heals / revive / status-only types: same formulas as a spell, power = this byte, the monster's own MAG ---
+    result = _magic_damage(p, {**P, "caster_mag": P["monster_mag"]}, _PowerAs(entry, p))
+    result["params"] = tuple("monster_mag" if key == "caster_mag" else key for key in result["params"])
+    return result
 
 
 def _crisis(value, P, entry):

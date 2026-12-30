@@ -434,7 +434,7 @@ def test_reaper_follows_missing_hp_power():
 # --- GameplayCustomizer's options that Cronos turns on (Cronos's mod.xml, <Setting>) ---------------------------
 def test_cronos_cure_heals_with_spirit():
     """HealWithSpirit.dll, Mainly Spirit: power x (48 MAG + 55 SPR) x 67 / 10000 + 15, then the roll / 256."""
-    formula_specs.PARAM_VALUES.update(caster_mag=100, caster_spr=60)
+    formula_specs.PARAM_VALUES.update(caster_mag=100, monster_mag=100, caster_spr=60)
     cure = _Entry(attack_type=3, spell_power=25, hit_count=1)
     vanilla = formula_specs.compute("magic_damage", 25, cure)
     assert vanilla["value"] == 25 * ((25 + 100) // 2) and "caster_spr" not in vanilla["params"]

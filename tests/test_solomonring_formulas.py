@@ -513,3 +513,21 @@ def test_the_shown_damage_formulas_say_where_the_game_rounds_down():
             assert f"t{step}=⌊" in out["symbolic"] and f"t{step}=⌊" in out["substituted"], (key, step)
             assert rf"t_{step}=\left\lfloor" in out["latex"], (key, step)
         assert out["latex"].count(r"\left\lfloor") == out["latex"].count(r"\right\rfloor") >= steps + 1
+
+
+def test_a_monster_heals_with_its_own_mag():
+    """An enemy attack of type 3 reads Monster MAG like the monster's other spells, not the character's Caster MAG."""
+    attack = _Entry(attack_type=3, attack_power=20)
+    saved = dict(formula_specs.PARAM_VALUES)
+    try:
+        formula_specs.PARAM_VALUES.update(monster_mag=40, caster_mag=0, caster_spr=60)
+        formula_specs.set_cronos(False)
+        vanilla = formula_specs.compute("monster_damage", 20, attack)
+        formula_specs.set_cronos(True)
+        cronos = formula_specs.compute("monster_damage", 20, attack)
+    finally:
+        formula_specs.set_cronos(False)
+        formula_specs.PARAM_VALUES.update(saved)
+    assert vanilla["params"] == ("monster_mag",) and vanilla["value"] == 20 * 30
+    assert cronos["params"] == ("caster_spr", "monster_mag")
+    assert cronos["value"] == formula_specs.mainly_spirit_heal(20, 40, 60)
