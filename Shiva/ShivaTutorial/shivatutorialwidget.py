@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QLi
                              QMessageBox)
 
 from Shiva.ShivaTutorial.tutorialmanager import (TutorialManager, DemoScriptOp, DEMO_OPCODE_NAMES,
-                                                 DEMO_OPCODES_WITH_OPERAND, SCRIPT_SLOTS, MOCK_CHAR_SLOTS,
+                                                 DEMO_OPCODES_WITH_OPERAND, MOCK_CHAR_SLOTS,
                                                  MOCK_GF_SLOTS, NB_MAGIC_SLOTS, NB_GF_COMPATIBILITY,
                                                  NB_GF_AP_SLOTS, GF_NAMES, GF_COMPLETE_ABILITIES_SIZE)
 
@@ -14,6 +14,8 @@ MOCK_VARIANT_LABELS = {
     178: "Variant B (raw 178) - elemental/status/switch demos",
     177: "Variant A (raw 177) - junction/GF/limit demos",
     179: "Variant B (raw 179) - elemental/status/switch demos",
+    244: "Cronos (raw 244) - Cronos's two demos",
+    245: "Cronos (raw 245) - Cronos's two demos",
 }
 
 
@@ -58,8 +60,14 @@ class ShivaTutorialWidget(QWidget):
         with QSignalBlocker(self.script_list):
             self.script_list.clear()
             self.script_list.addItems([f"{self.manager.scripts[slot].name} (raw {slot})"
-                                       for slot in SCRIPT_SLOTS])
+                                       for slot in self.manager.scripts])
         self.script_list.setCurrentRow(0)
+        for combo, slots in ((self.char_variant_combo, self.manager.mock_char_files),
+                             (self.gf_variant_combo, self.manager.mock_gf_files)):
+            with QSignalBlocker(combo):   # a mod's demos may have their own sample save
+                combo.clear()
+                for slot in slots:
+                    combo.addItem(MOCK_VARIANT_LABELS[slot], slot)
         self.reload_selected_script()
         self._reload_char_list()
         self._reload_gf_list()
@@ -108,8 +116,8 @@ class ShivaTutorialWidget(QWidget):
 
     def _selected_script(self):
         index = self.script_list.currentRow()
-        if self._loaded and 0 <= index < len(SCRIPT_SLOTS):
-            return self.manager.scripts[SCRIPT_SLOTS[index]]
+        if self._loaded and 0 <= index < len(self.manager.scripts):
+            return list(self.manager.scripts.values())[index]
         return None
 
     def reload_selected_script(self):

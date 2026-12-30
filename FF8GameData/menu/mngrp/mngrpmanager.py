@@ -16,6 +16,24 @@ from FF8GameData.menu.mngrp.textbox.textboxmanager import TextBoxManager
 from FF8GameData.menu.mngrp.tkmnmes.sectiontkmnmes import SectionTkmnmes
 
 
+# Texts a mod adds after the game's sections, by raw slot of mngrphd.bin (Cronos's DllCreator/MoreTutorials)
+ADDED_STRING_SLOTS = {240: "Character EXP and GF elements tutorial (Cronos)", 242: "GF levels, EXP and healing tutorial (Cronos)"}
+
+
+def is_string_section(data):
+    """Whether `data` can be a string section (count, one u16 offset per string, the strings): an added slot may
+    hold anything, another mod's picture for one."""
+    if len(data) < 4:
+        return False
+    count = int.from_bytes(data[:2], "little")
+    table_end = 2 + 2 * count
+    if not count or table_end >= len(data):
+        return False
+    offsets = [int.from_bytes(data[2 + 2 * i:4 + 2 * i], "little") for i in range(count)]
+    used = [offset for offset in offsets if offset]
+    return bool(used) and used == sorted(used) and used[0] >= table_end and used[-1] < len(data)
+
+
 class MngrpManager:
     def __init__(self, game_data: GameData):
 
@@ -91,7 +109,12 @@ class MngrpManager:
                 continue
             section_id = section_mngrp.id
             if section_id >= len(self.game_data.mngrp_data_json["sections"]):
-                continue  # A slot a mod added after the game's (a picture): kept as plain data
+                # A slot a mod added after the game's: kept as plain data (a picture...), but for the known texts
+                if index in ADDED_STRING_SLOTS and is_string_section(section_mngrp.get_data_hex()):
+                    self.mngrp.set_section_by_id(section_id, SectionString(
+                        game_data=self.game_data, data_hex=section_mngrp.get_data_hex(), id=section_id,
+                        own_offset=section_mngrp.own_offset, name=ADDED_STRING_SLOTS[index]))
+                continue
             section_data_type = self.game_data.mngrp_data_json["sections"][section_id]["data_type"]
             section_name = self.game_data.mngrp_data_json["sections"][section_id]["section_name"]
             section_offset_value = section_mngrp.own_offset

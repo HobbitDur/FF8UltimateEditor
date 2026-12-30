@@ -11,7 +11,7 @@ import struct
 
 import pytest
 
-from FF8GameData.gamedata import GameData
+from FF8GameData.gamedata import GameData, SectionType
 from FF8GameData.menu.mngrp.mngrpmanager import MngrpManager
 from Shiva.ShivaTutorial.tutorialmanager import (TutorialManager, SCRIPT_SLOTS, MOCK_CHAR_SLOTS,
                                                  MOCK_GF_SLOTS, NB_CHARACTER_RECORDS, NB_GF_RECORDS)
@@ -143,3 +143,69 @@ def _load_from(game_data, mngrphd_path, mngrp_path):
     mngrp_manager = MngrpManager(game_data)
     mngrp_manager.load_file(str(mngrphd_path), str(mngrp_path))
     return mngrp_manager, TutorialManager.from_mngrp(game_data, mngrp_manager.mngrp)
+
+
+# ---- a tutorial added by a mod (Cronos's DllCreator/MoreTutorials: texts in slot 240, script in slot 241) ----
+
+def _with_added_tutorial(game_data, folder, texts_data=None):
+    encoded = [bytes(game_data.translate_str_to_hex(text)).rstrip(b"\x00") + b"\x00" for text in ("Title", "A line")]
+    texts = struct.pack("<3H", 2, 6, 6 + len(encoded[0])) + b"".join(encoded)
+    script = struct.pack("<4H", 0x5000, 0x3000, 0x9000 | 30, 0xF000)
+    manager = MngrpManager(game_data)
+    manager.load_file(str(MNGRPHD), str(MNGRP))
+    manager.add_raw_section(240, (texts_data or texts).ljust(0x800, b"\x00"))
+    manager.add_raw_section(241, script.ljust(0x800, b"\x00"))
+    paths = folder / "mngrphd.bin", folder / "mngrp.bin"
+    manager.save_file(str(paths[1]), str(paths[0]))
+    return paths
+
+
+def test_added_tutorial_is_shown_and_edited(game_data, tmp_path):
+    mngrphd, mngrp = _with_added_tutorial(game_data, tmp_path)
+    before = _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes())
+    manager, tutorial = _load_from(game_data, mngrphd, mngrp)
+    assert list(tutorial.scripts) == list(SCRIPT_SLOTS) + [241]
+    assert tutorial.get_captions(241) == ["Title", "A line"]
+    assert "Character EXP and GF elements demo" in tutorial.scripts[241].to_text(tutorial.get_captions(241))
+    _save(manager, tutorial, mngrp, mngrphd)
+    assert _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes()) == before   # nothing edited
+
+    # The text as ShumiTranslator edits it, the script as Shiva does
+    manager, tutorial = _load_from(game_data, mngrphd, mngrp)
+    section = manager.mngrp.get_section_list()[240]
+    assert section.type == SectionType.MNGRP_STRING
+    section.get_text_section().get_text_list()[1].set_str("A much longer line")
+    tutorial.scripts[241].ops[2].operand = 90
+    _save(manager, tutorial, mngrp, mngrphd)
+    after = _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes())
+    assert sorted(slot for slot in after if after[slot] != before[slot]) == [240, 241]
+    _, reloaded = _load_from(game_data, mngrphd, mngrp)
+    assert reloaded.get_captions(241) == ["Title", "A much longer line"]
+    assert reloaded.scripts[241].ops[2].operand == 90
+
+
+def test_added_tutorials_own_sample_save(game_data, tmp_path):
+    mngrphd, mngrp = _with_added_tutorial(game_data, tmp_path)
+    _, tutorial = _load_from(game_data, mngrphd, mngrp)
+    assert list(tutorial.mock_char_files) == [176, 178] and list(tutorial.mock_gf_files) == [177, 179]   # none
+    manager = MngrpManager(game_data)
+    manager.load_file(str(mngrphd), str(mngrp))
+    sections = _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes())
+    manager.add_raw_section(244, bytes(sections[176]))
+    manager.add_raw_section(245, bytes(sections[177]))
+    manager.save_file(str(mngrp), str(mngrphd))
+    before = _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes())
+    manager, tutorial = _load_from(game_data, mngrphd, mngrp)
+    tutorial.mock_char_files[244].records[0].exp += 1
+    tutorial.mock_gf_files[245].records[1].exp += 1
+    _save(manager, tutorial, mngrp, mngrphd)
+    after = _read_raw_sections(mngrphd.read_bytes(), mngrp.read_bytes())
+    assert sorted(slot for slot in after if after[slot] != before[slot]) == [244, 245]
+
+
+def test_another_mods_picture_in_that_slot_stays_data(game_data, tmp_path):
+    picture = bytes((0x10, 0, 0, 0, 9, 0, 0, 0)) + bytes(range(256))   # a TIM's first bytes
+    mngrphd, mngrp = _with_added_tutorial(game_data, tmp_path, picture)
+    manager, tutorial = _load_from(game_data, mngrphd, mngrp)
+    assert list(tutorial.scripts) == list(SCRIPT_SLOTS)
+    assert manager.mngrp.get_section_list()[240].type != SectionType.MNGRP_STRING

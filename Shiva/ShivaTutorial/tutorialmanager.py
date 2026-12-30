@@ -25,6 +25,7 @@ import struct
 
 from FF8GameData.gamedata import GameData
 from FF8GameData.GenericSection.section import Section
+from FF8GameData.menu.mngrp.mngrpmanager import is_string_section
 
 SECTOR_SIZE = 0x800  # mngrp.bin sections are stored 0x800-aligned
 
@@ -84,6 +85,12 @@ DEMO_INFO = {
     205: ("Character switch demo", 204, 178, 179),
 }
 SCRIPT_SLOTS = tuple(DEMO_INFO)
+# Demos a mod adds after the game's sections, shown when the file has them: same fields (Cronos's
+# DllCreator/MoreTutorials, whose DLL adds their line to the game's table).
+ADDED_DEMO_INFO = {
+    241: ("Character EXP and GF elements demo (Cronos)", 240, 244, 245),
+    243: ("GF levels, EXP and healing demo (Cronos)", 242, 244, 245),
+}
 MOCK_CHAR_SLOTS = (176, 178)
 MOCK_GF_SLOTS = (177, 179)
 CAPTION_SLOTS = tuple(info[1] for info in DEMO_INFO.values())
@@ -162,7 +169,7 @@ class DemoScript:
 
     @property
     def name(self):
-        return DEMO_INFO[self.raw_slot][0]
+        return {**DEMO_INFO, **ADDED_DEMO_INFO}[self.raw_slot][0]
 
     def to_bytes(self):
         data = bytearray()
@@ -548,6 +555,18 @@ class TutorialManager:
         self.mock_char_files = {slot: self._parse_char_file(slot) for slot in MOCK_CHAR_SLOTS}
         self.mock_gf_files = {slot: self._parse_gf_file(slot) for slot in MOCK_GF_SLOTS}
         self._captions = {}
+        for slot, (_, caption_slot, char_slot, gf_slot) in ADDED_DEMO_INFO.items():
+            if (slot < len(self._section_list) and self._section_list[slot].id != -1
+                    and self._section_list[caption_slot].id != -1):
+                script = DemoScript(slot, self._raw_section(slot))
+                if script.ops[-1].opcode == 0xF and is_string_section(self._raw_section(caption_slot)):
+                    self.scripts[slot] = script
+                    self._captions[caption_slot] = self._parse_caption_section(caption_slot)
+                    # Its own sample save, when it has one
+                    if self._holds(char_slot, NB_CHARACTER_RECORDS * CHARACTER_RECORD_SIZE):
+                        self.mock_char_files.setdefault(char_slot, self._parse_char_file(char_slot))
+                    if self._holds(gf_slot, NB_GF_RECORDS * GF_RECORD_SIZE):
+                        self.mock_gf_files.setdefault(gf_slot, self._parse_gf_file(gf_slot))
         for caption_slot in CAPTION_SLOTS:
             if caption_slot < len(self._section_list) and self._section_list[caption_slot].id != -1:
                 self._captions[caption_slot] = self._parse_caption_section(caption_slot)
@@ -563,6 +582,10 @@ class TutorialManager:
         section_list = mngrp.get_section_list()
         for slot, data in self._new_section_bytes().items():
             mngrp.set_section_by_id_and_bytearray(section_list[slot].id, bytearray(data))
+
+    def _holds(self, raw_slot: int, size: int) -> bool:
+        return (raw_slot < len(self._section_list) and self._section_list[raw_slot].id != -1
+                and len(self._raw_section(raw_slot)) >= size)
 
     def _raw_section(self, raw_slot: int) -> bytes:
         return bytes(self._section_list[raw_slot].get_data_hex())
@@ -607,7 +630,7 @@ class TutorialManager:
 
     def get_captions(self, script_slot: int):
         """Caption strings of the text section paired with a demo script."""
-        return self._captions.get(DEMO_INFO[script_slot][1], [])
+        return self._captions.get({**DEMO_INFO, **ADDED_DEMO_INFO}[script_slot][1], [])
 
     # ------------------------------------------------------------------ save
 
