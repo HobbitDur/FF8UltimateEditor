@@ -239,5 +239,5 @@ def _describe_hit_effect(parameters) -> str:
     if effect_id > 0x29:
         text += " - WARNING: there are only 42 effects, 00 to 29"
     elif 0x22 <= effect_id <= 0x25:
-        text += " (Irvine's gunshot: crashes the game on anyone else)"
+        text += " (Rinoa's Blaster Edge: crashes the game on a monster)"
     return text
