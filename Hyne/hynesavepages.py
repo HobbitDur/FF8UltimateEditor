@@ -825,16 +825,12 @@ class BattlePage(SavePage):
         special_group.setToolTip("Summons that can appear, Angelo and Renzokuken")
         special_group.setLayout(special)
 
-        self.cronos_check = QCheckBox("Cronos")
-        self.cronos_check.setToolTip("Shows what the Cronos mod keeps in the save (Zell's Duel buttons). It means nothing "
-                                     "in another save. The same box as the Variables tab's.")
-        self.cronos_check.setProperty("read_only_preview", True)   # choosing what to show edits nothing
         self.duel_group = self._duel_buttons_group()
-        self.cronos_check.toggled.connect(self.duel_group.setVisible)
-        self.duel_group.setVisible(False)
+        cronos_mode = tool.file_registry.cronos_mode   # what the Cronos mod keeps in the save
+        cronos_mode.changed.connect(self.duel_group.setVisible)
+        self.duel_group.setVisible(cronos_mode.enabled)
 
         left = QVBoxLayout()
-        left.addWidget(self.cronos_check)
         left.addWidget(counts_group)
         left.addWidget(first_group)
         left.addWidget(special_group)
@@ -1549,7 +1545,6 @@ class LoadScreenPage(SavePage):
 class FieldVariablesPage(SavePage):
     """The field variables the scripts and the engine use, named from the research on them. One another tab
     holds is only shown here: that tab keeps its copies in step."""
-    CRONOS_SETTING = "hyne/cronos_variables"
     COLUMN_VALUE = 2
     COLUMN_TEXT = 4
     CERTAINTY_NAMES = {"sure": "Sure", "likely": "Likely", "unknown": "Unclear"}
@@ -1570,11 +1565,8 @@ class FieldVariablesPage(SavePage):
         self.search_edit.setPlaceholderText("Search a number, a word or a field name")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._apply_filter)
-        self.cronos_check = QCheckBox("Cronos")
-        self.cronos_check.setToolTip("Also lists the variables the Cronos mod adds. They mean nothing in another save")
-        if tool.settings is not None:
-            self.cronos_check.setChecked(tool.settings.value(self.CRONOS_SETTING, False, type=bool))
-        self.cronos_check.toggled.connect(self._on_cronos)
+        self.cronos_mode = tool.file_registry.cronos_mode   # also lists the variables the Cronos mod adds
+        self.cronos_mode.changed.connect(self._apply_filter)
         self.only_set_check = QCheckBox("Only values not zero")
         self.only_set_check.toggled.connect(self._apply_filter)
         filters = QWidget()
@@ -1582,7 +1574,6 @@ class FieldVariablesPage(SavePage):
         filter_row = QHBoxLayout(filters)
         filter_row.setContentsMargins(0, 0, 0, 0)
         filter_row.addWidget(self.search_edit, 1)
-        filter_row.addWidget(self.cronos_check)
         filter_row.addWidget(self.only_set_check)
 
         self.table = QTableWidget(len(self.entries), 5)
@@ -1671,16 +1662,11 @@ class FieldVariablesPage(SavePage):
         else:
             self._show_current()
 
-    def _on_cronos(self, checked):
-        if self.tool.settings is not None:
-            self.tool.settings.setValue(self.CRONOS_SETTING, checked)
-        self._apply_filter()
-
     def _apply_filter(self, *_):
         if self.section("field_variables") is None:
             return
         words = self.search_edit.text().lower().split()
-        cronos = self.cronos_check.isChecked()
+        cronos = self.cronos_mode.enabled
         only_set = self.only_set_check.isChecked()
         for row, entry in enumerate(self.entries):
             shown = cronos or "mod" not in entry

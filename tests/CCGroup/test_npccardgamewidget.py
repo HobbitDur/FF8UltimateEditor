@@ -137,8 +137,7 @@ def test_cronos_options_show_the_turn_clock_and_save_it(npc_tab, tmp_path):
     assert npc_tab.table_widget.table.isColumnHidden(CLOCK_COLUMN)
     assert npc_tab.table_widget.parameter_combobox.findText(CLOCK_PARAMETER) < 0
 
-    npc_tab.cronos_options_checkbox.setChecked(True)
-    assert npc_tab.settings.value("ccgroup/cronos_options", type=bool)
+    npc_tab.cronos_mode.set_enabled(True)
     assert not npc_tab.table_widget.table.isColumnHidden(CLOCK_COLUMN)
     assert npc_tab.table_widget.parameter_combobox.findText(CLOCK_PARAMETER) >= 0
     clock_group = current_editor(npc_tab).clock_group
@@ -155,7 +154,7 @@ def test_cronos_options_show_the_turn_clock_and_save_it(npc_tab, tmp_path):
 
 def test_table_bulk_sets_the_clock(npc_tab):
     from CCGroup.npccardtablewidget import CLOCK_PARAMETER
-    npc_tab.cronos_options_checkbox.setChecked(True)
+    npc_tab.cronos_mode.set_enabled(True)
     table = npc_tab.table_widget
     table.set_manager(npc_tab.manager)
     table.parameter_combobox.setCurrentText(CLOCK_PARAMETER)

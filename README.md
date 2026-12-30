@@ -7,6 +7,10 @@ A collection of tools for modding **Final Fantasy VIII** (PC/Remaster), all bund
 launcher: `FF8UltimateEditor.exe` (or `python main.py`). Pick a tool from the "Hobbit tools" dropdown
 at the top of the window, or launch one of the external programs from the toolbar next to it.
 
+Working on the **Cronos** mod? Tick the **Cronos** box next to the tool's name: every tool then shows and edits the
+files as that mod reads them (its tooltip lists what changes in each). It is one box for the whole editor, and it is
+remembered. It changes how the files are read, not the files.
+
 A command-line interface (`cli.py`) is also available for scripting text import/export without
 opening the GUI (see [CLI](#cli) below).
 
@@ -25,7 +29,7 @@ All-in-one editor for monster and summon battle files, organized as tabs sharing
 - **3D** — views the monster's 3D model and animations (mesh/wireframe, playback speed, bone list), with glTF export.
 - **Texture** / **Dynamic Texture** — edits the monster's textures and palette-animation (VRAM) effects.
 - **Xlsx** — exports/imports monster stats to/from an Excel spreadsheet for easy bulk editing.
-- **Cronos** — shows that mod's configuration instead of the game's: its AI definitions, and the spells and items
+- **Cronos** (the editor's one box, in the header) — shows that mod's configuration instead of the game's: its AI definitions, and the spells and items
   its `kernel.bin` renames (`FF8GameData/kernelnames.py` reads those out of a kernel.bin; unticked, every name is
   the one the game ships).
 - **Extract sections… / Apply sections…** — writes every section of the open file as its own editable file
@@ -127,7 +131,7 @@ Edits each item's buy price and sell price multiplier (the sell price the shop p
 
 With the **Cronos** box ticked, prices are read as Cronos's `ShopPriceStep5.hext` has the game do: buy prices in steps
 of 5 G instead of 10, sell price `(buy price / 5) * sell multiplier / 40` (each point is 0.5 % of the buy price instead
-of 5 %). The box changes how the file is read, not the file: tick it for Cronos's `price.bin` only.
+of 5 %): a vanilla `price.bin` shows half its buy prices there.
 
 ### Adding items (FFNx AddMoreItems)
 FFNx's AddMoreItems lets a mod add items 199-255 and gives the player 255 inventory slots

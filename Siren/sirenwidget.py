@@ -1,9 +1,9 @@
 import os
 
-from PyQt6.QtCore import QSignalBlocker, QSettings
+from PyQt6.QtCore import QSignalBlocker
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                             QListWidget, QSpinBox, QGroupBox, QFormLayout, QCheckBox)
+                             QListWidget, QSpinBox, QGroupBox, QFormLayout)
 
 from Common.filebinding import FileBinding
 from Common.fileregistry import FileRegistry
@@ -21,7 +21,7 @@ class SirenWidget(QWidget):
     sell price multiplier. The sell price shown in shops is (buy / 10) * mult / 2, rounded down,
     1 G at least.
 
-    The Cronos checkbox reads and writes the prices as Cronos's ShopPriceStep5.hext has the game
+    The editor's Cronos box reads and writes the prices as Cronos's ShopPriceStep5.hext has the game
     do: buy prices are multiples of 5 and the sell price is (buy / 5) * mult / 40."""
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
@@ -33,18 +33,10 @@ class SirenWidget(QWidget):
         self.game_data = GameData(game_data_folder)
         self.game_data.load_item_data()
         self.manager = SirenManager(self.game_data)
-        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
-
-        self.cronos_checkbox = QCheckBox("Cronos")
-        self.cronos_checkbox.setToolTip(
-            "Prices in finer steps, as Cronos's ShopPriceStep5.hext has the game read them:\n"
-            "buy price in steps of 5 G, each point of sell multiplier is 0.5 % of the buy price.\n"
-            "Unticked: the vanilla game, steps of 10 G and 5 %.\n"
-            "It changes how the file is read, not the file: tick it for Cronos's price.bin only\n"
-            "(a vanilla file shows half its buy prices here).")
-        self.cronos_checkbox.setChecked(self.settings.value("siren/cronos_checkbox", defaultValue=False, type=bool))
-        self.manager.set_cronos(self.cronos_checkbox.isChecked())
-        self.cronos_checkbox.toggled.connect(self._on_cronos_toggled)
+        # The editor's Cronos box: Cronos's ShopPriceStep5.hext has the game read finer price steps
+        cronos_mode = file_registry.cronos_mode
+        self.manager.set_cronos(cronos_mode.enabled)
+        cronos_mode.changed.connect(self._on_cronos_changed)
 
         self.setWindowTitle("Siren")
         self.setWindowIcon(QIcon(os.path.join(icon_path, 'siren.ico')))
@@ -107,12 +99,7 @@ class SirenWidget(QWidget):
         main_editor_layout.addWidget(self.editor_container)
         main_editor_layout.addStretch(1)  # the editor keeps its natural width, the room is left after it
 
-        top_layout = QHBoxLayout()
-        top_layout.addWidget(self.cronos_checkbox)
-        top_layout.addStretch(1)
-
         main_layout = QVBoxLayout()
-        main_layout.addLayout(top_layout)
         main_layout.addLayout(main_editor_layout)
         self.setLayout(main_layout)
 
@@ -172,9 +159,8 @@ class SirenWidget(QWidget):
         if self.manager.file_path:
             self.manager.save_file()
 
-    def _on_cronos_toggled(self, checked):
+    def _on_cronos_changed(self, checked):
         """Cronos's price steps on or off: the ranges and the shown prices follow; no byte changes until an edit."""
-        self.settings.setValue("siren/cronos_checkbox", checked)
         self.manager.set_cronos(checked)
         self._show_price_steps()
         self.reload_selected_item()

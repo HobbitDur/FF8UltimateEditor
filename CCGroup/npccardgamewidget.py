@@ -37,6 +37,7 @@ from CCGroup.npccardtablewidget import NpcCardTableWidget
 from CCGroup.npcfieldview import NpcFieldView
 from CCGroup.textflow import TextFlow, FlowBranch, FlowMessage, FlowCardGame, FlowExit
 from Common.fieldfolder import MAPDATA, VANILLA_MIN_MAPS, check_field_folder
+from Common.cronosmode import CronosMode
 from Common.fileregistry import busy_cursor
 from CCGroup.jsmcardgame import (CardGameFolderManager, OPCODE_PSHN_L, CardGamePlayer, CardGameParam,
                                  GAME_RULE_BITS, TRADE_RULE_NAMES, AI_STRATEGY_NAMES,
@@ -134,12 +135,6 @@ TOOLTIP_SCRIPT_LEVELS = (
     "<i>These variables (1024 and up) are scratch variables of the map: another map does not set<br/>"
     "them, which is why only NPCs that already use one offer this option.</i>")
 
-
-TOOLTIP_CRONOS_OPTIONS = (
-    "<b>Cronos options</b><br/>"
-    "Shows the settings that only work with the Cronos mod's DLLs (e.g. the Triple Triad turn clock,<br/>"
-    "TripleTriadClock.dll). A value set here is saved into the field script like any other, but the<br/>"
-    "vanilla game ignores it.")
 
 TOOLTIP_CLOCK = (
     "<b>Turn clock</b> (Cronos, TripleTriadClock.dll) - a chess clock for the human player.<br/>"
@@ -1287,8 +1282,12 @@ class NpcCardGameWidget(QWidget):
         "Only the vanilla folder open: Save asks where to create the mod's field folder.<br/>"
         "Only the edited folder open: Save writes the edited maps in place.")
 
-    def __init__(self, icon_path='Resources', settings: QSettings = None, game_data=None):
+    def __init__(self, icon_path='Resources', settings: QSettings = None, game_data=None,
+                 cronos_mode=None):
+        """cronos_mode: the editor's Cronos switch (file_registry.cronos_mode). On, the settings that only work
+        with the Cronos mod's DLLs show too (e.g. the Triple Triad turn clock, TripleTriadClock.dll)."""
         QWidget.__init__(self)
+        self.cronos_mode = cronos_mode if cronos_mode is not None else CronosMode()
         if game_data is None:  # Used alone: load the card names and images itself
             from FF8GameData.gamedata import GameData
             game_data = GameData()
@@ -1312,11 +1311,7 @@ class NpcCardGameWidget(QWidget):
         # toolbar (see CCGroupWidget.import_entries / save_folder); this tab keeps only its list.
         self.__info_label = QLabel(self.NO_FOLDER_TEXT)
         self.__info_label.setWordWrap(True)
-        self.cronos_options_checkbox = QCheckBox("Cronos options")
-        self.cronos_options_checkbox.setToolTip(TOOLTIP_CRONOS_OPTIONS)
-        if settings is not None:
-            self.cronos_options_checkbox.setChecked(settings.value("ccgroup/cronos_options", False, type=bool))
-        self.cronos_options_checkbox.toggled.connect(self.__cronos_options_toggled)
+        self.cronos_mode.changed.connect(self.__cronos_changed)
         self.__apply_cronos()
 
         # Where the card players come from and where Save writes, at a glance
@@ -1342,7 +1337,6 @@ class NpcCardGameWidget(QWidget):
 
         self.__layout_top = QHBoxLayout()
         self.__layout_top.addLayout(file_layout)
-        self.__layout_top.addWidget(self.cronos_options_checkbox, 0, Qt.AlignmentFlag.AlignTop)
         self.__layout_top.addLayout(sources_layout, 1)
         self.__main_layout.addLayout(self.__layout_top)
 
@@ -1395,7 +1389,7 @@ class NpcCardGameWidget(QWidget):
 
         # Two views of the same players: one at a time (Editor) or all in a table (bulk edits)
         self.table_widget = NpcCardTableWidget(self.card_images.names)
-        self.table_widget.set_cronos_options(self.cronos_options_checkbox.isChecked())
+        self.table_widget.set_cronos_options(self.cronos_mode.enabled)
         self.table_widget.players_changed.connect(self.__players_bulk_changed)
         self.table_widget.open_player.connect(self.__open_from_table)
         self.view_tabs = QTabWidget()
@@ -1444,7 +1438,7 @@ class NpcCardGameWidget(QWidget):
         self.__refresh_shown_player()
 
     def __apply_cronos(self):
-        cronos = self.cronos_options_checkbox.isChecked()
+        cronos = self.cronos_mode.enabled
         table = self.card_table if cronos else None
         cardlocation.set_cronos(table, cronos)
         self.card_images.set_cronos(table, self.card_pictures if table is not None else None)
@@ -1455,9 +1449,7 @@ class NpcCardGameWidget(QWidget):
         if player is not None:
             self.__show_editor(player)
 
-    def __cronos_options_toggled(self, checked: bool):
-        if self.settings is not None:
-            self.settings.setValue("ccgroup/cronos_options", checked)
+    def __cronos_changed(self, checked: bool):
         self.__apply_cronos()
         self.table_widget.set_cronos_options(checked)
         for player, item in ((item.data(0, Qt.ItemDataRole.UserRole), item) for item in self.__player_items.values()):
@@ -1644,7 +1636,7 @@ class NpcCardGameWidget(QWidget):
             text += f"  [variant {variant.index + 1}/{len(variant.siblings)}"
             chance = variant.random_chance()
             text += f", {chance:.0f}%]" if chance is not None else "]"
-        if self.cronos_options_checkbox.isChecked() and player.clock_seconds:
+        if self.cronos_mode.enabled and player.clock_seconds:
             text += f"  - clock {clock_text(*player.clock())}"
         return text
 
@@ -1843,7 +1835,7 @@ class NpcCardGameWidget(QWidget):
             editor_layout.addWidget(CardPlayerWidget(player, self.card_images, self.manager,
                                                      changed_callback=self.__player_changed,
                                                      select_player_callback=self.select_player,
-                                                     cronos_options=self.cronos_options_checkbox.isChecked()))
+                                                     cronos_options=self.cronos_mode.enabled))
             editor_layout.addStretch(1)
             editor_widget.setLayout(editor_layout)
             self.__editor_scroll.setWidget(editor_widget)

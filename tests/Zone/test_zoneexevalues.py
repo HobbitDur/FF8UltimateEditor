@@ -124,11 +124,9 @@ def test_the_values_are_read_from_the_exe_and_another_exe_is_refused():
 
 @pytest.mark.ff8data(*MENU_FILES, "extracted_files/FF8_EN.exe")
 def test_the_form_edits_the_values_and_cronos_keeps_the_line_height(qapp, tmp_path):
-    from PyQt6.QtCore import QSettings
     from Zone.zonewidget import ZoneWidget
     zone = ZoneWidget()
-    zone.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
-    zone.cronos_check.setChecked(False)
+    zone.cronos_mode.set_enabled(False)
     assert not zone.exe_fields.isEnabledTo(zone.editor_container)  # nothing to edit without the exe
     zone.companion_bindings["FF8 exe"].open_path(str(PROJECT_ROOT / "extracted_files" / "FF8_EN.exe"))
     assert zone.exe_fields.isEnabledTo(zone.editor_container)
@@ -139,11 +137,11 @@ def test_the_form_edits_the_values_and_cronos_keeps_the_line_height(qapp, tmp_pa
     assert zone.manager.exe_values["book_line_height"] == 12
 
     # Cronos's BookLineSpacing.dll replaces that instruction: its value goes back to the game's
-    zone.cronos_check.setChecked(True)
+    zone.cronos_mode.set_enabled(True)
     assert not zone.exe_spins["book_line_height"].isEnabledTo(zone.editor_container)
     assert zone.manager.exe_values["book_line_height"] == 16
     assert "4A14E5" not in zone.manager.exe_values.hext_text()
-    zone.cronos_check.setChecked(False)
+    zone.cronos_mode.set_enabled(False)
     assert zone.exe_spins["book_line_height"].isEnabledTo(zone.editor_container)
 
     # Reading the exe again drops the edits: its values are the base

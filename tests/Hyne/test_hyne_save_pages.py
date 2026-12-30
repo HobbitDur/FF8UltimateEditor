@@ -439,18 +439,17 @@ class TestPages:
 
     def test_duel_buttons_group(self, widget):
         page = widget.battle_page
-        page.cronos_check.setChecked(False)
+        widget.file_registry.cronos_mode.set_enabled(False)
         assert page.duel_group.isHidden()
-        page.cronos_check.setChecked(True)
+        widget.file_registry.cronos_mode.set_enabled(True)
         assert not page.duel_group.isHidden()
-        assert widget.field_variables_page.cronos_check.isChecked()   # one box on both tabs
         combos = {index: combo for index, _icon, combo in page.duel_combos}
         combos[5].setCurrentIndex(7)
         combos[5].activated.emit(7)                                  # Circle on the pad's Square
         assert combos[7].currentData() == 5                          # Square took Circle's
         assert widget.manager.world_map.duel_buttons[5] == 7
         page.duel_warning.isHidden() or pytest.fail("a valid table shows no warning")
-        widget.field_variables_page.cronos_check.setChecked(False)
+        widget.file_registry.cronos_mode.set_enabled(False)
         assert page.duel_group.isHidden()
 
     @pytest.mark.ff8data("extracted_files/menu/icon.sp1")

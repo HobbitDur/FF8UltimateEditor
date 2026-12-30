@@ -1,6 +1,6 @@
 import os
 
-from PyQt6.QtCore import QSettings, QSignalBlocker, Qt
+from PyQt6.QtCore import QSignalBlocker, Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
                              QComboBox, QCheckBox, QGroupBox, QSpinBox, QGridLayout)
@@ -141,7 +141,6 @@ class ParamWidget(QGroupBox):
 class KadowakiWidget(QWidget):
     """Item menu editor (mitem.bin editor)."""
 
-    CRONOS_KEY = "kadowaki/cronos_checkbox"
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
         QWidget.__init__(self)
@@ -234,22 +233,14 @@ class KadowakiWidget(QWidget):
             "On: every field becomes editable, for a mod that gave those bytes a purpose. "
             "This only changes what the UI lets you edit; loading and saving are identical either way.")
         self.unlock_check.toggled.connect(self._on_unlock_toggled)
-        # Cronos switch, this tool's own (each tool remembers its box): the item types the Cronos
-        # mod reads differently, from their "cronos" entry of mitem.json.
-        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
-        self.cronos_check = QCheckBox("Cronos")
-        self.cronos_check.setToolTip(
-            "Item types as the Cronos mod reads them (RevivePercent.dll): param1 of \"Revive character\" and\n"
-            "\"Revive GF\" (G-Returner) is the HP the revive gives back, in % of max HP (0 = vanilla 1/8, at most 100).\n"
-            "Phoenix Down and Mega Phoenix take it from their kernel battle record instead (SolomonRing, Cronos box).\n"
-            "Only names and fields change: the values loaded and saved are the same either way.")
-        self.cronos_check.setChecked(self.settings.value(self.CRONOS_KEY, defaultValue=False, type=bool))
-        self.manager.cronos = self.cronos_check.isChecked()
+        # The editor's Cronos box: the item types the Cronos mod reads differently (RevivePercent.dll:
+        # param1 of "Revive character" / "Revive GF" is a % of max HP), from their "cronos" entry of mitem.json.
+        cronos_mode = file_registry.cronos_mode
+        self.manager.cronos = cronos_mode.enabled
         self._refresh_type_tooltips()
-        self.cronos_check.toggled.connect(self._on_cronos_toggled)
+        cronos_mode.changed.connect(self._on_cronos_changed)
         unlock_row = QHBoxLayout()
         unlock_row.addWidget(self.unlock_check)
-        unlock_row.addWidget(self.cronos_check)
         unlock_row.addStretch(1)
 
         main_layout = QVBoxLayout()
@@ -387,10 +378,9 @@ class KadowakiWidget(QWidget):
             shown = self.manager.get_item_type_info(item_type["id"]) or item_type
             self.type_combo.setItemData(index, shown["description"], Qt.ItemDataRole.ToolTipRole)
 
-    def _on_cronos_toggled(self, checked):
+    def _on_cronos_changed(self, checked):
         """The Cronos box: the params of the types Cronos reads differently get their Cronos meaning
         (the shown item's values stay as they are in the file)."""
-        self.settings.setValue(self.CRONOS_KEY, bool(checked))
         self.manager.cronos = bool(checked)
         self._refresh_type_tooltips()
         menu_item = self._selected_menu_item()

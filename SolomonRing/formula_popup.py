@@ -4,7 +4,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QGroupBox, QLabel, QSpinBox, QPushButton,
-    QHBoxLayout, QWidget, QCheckBox, QComboBox,
+    QHBoxLayout, QWidget, QComboBox,
 )
 
 from . import formula_specs as fs
@@ -124,17 +124,12 @@ class FormulaPopup(QDialog):
 
     # -------------------------------------------------- battle setup
     def _build_setup_group(self):
-        """Cronos formula switch, and a real character / monster whose stats replace the typed
+        """A real character / monster whose stats replace the typed
         assumptions they cover (battle_setup.py). Shown for the damage, hit and crit formulas."""
         group = QGroupBox("Battle setup — a real character and monster instead of typed stats")
         form = QFormLayout(group)
         form.setContentsMargins(8, 8, 8, 8)
         form.setSpacing(6)
-
-        self._cronos_check = QCheckBox("Cronos damage formula (DamageFormulaUpdate)")
-        self._cronos_check.setToolTip(fs.PARAM_DEFS["cronos_formula"][4])
-        self._cronos_check.toggled.connect(self._on_cronos)
-        form.addRow(self._cronos_check)
 
         self._char_combo = QComboBox()
         self._char_combo.setToolTip("A character of the loaded kernel.bin: its STR/VIT/MAG/SPR/LUCK/HP "
@@ -205,10 +200,6 @@ class FormulaPopup(QDialog):
         if not SETUP.monsters():
             self._monster_combo.setItemText(0, "Typed stats (open monsters in Ifrit to pick one)")
         self._on_setup_changed()
-
-    def _on_cronos(self, checked):
-        fs.PARAM_VALUES["cronos_formula"] = int(checked)
-        self._recompute()
 
     def _on_setup_changed(self, *_):
         SETUP.character = self._char_combo.currentData()
@@ -283,9 +274,6 @@ class FormulaPopup(QDialog):
         out = fs.compute(self._formula_key, self._current_value(), self._current_entry())
         self._build_param_editors(out["params"] if out else ())
         self._setup_group.setVisible(self._formula_key in SETUP_FORMULAS)
-        self._cronos_check.blockSignals(True)
-        self._cronos_check.setChecked(bool(fs.PARAM_VALUES["cronos_formula"]))
-        self._cronos_check.blockSignals(False)
         if self._formula_key in SETUP_FORMULAS:
             self._fill_setup_combos()
         # Recompute live when ANY editor on the tab changes: a formula may read sibling fields
@@ -328,9 +316,6 @@ class FormulaPopup(QDialog):
 
     def _reset(self):
         fs.reset_params()
-        self._cronos_check.blockSignals(True)
-        self._cronos_check.setChecked(bool(fs.PARAM_VALUES["cronos_formula"]))    # as SolomonRing's Cronos box
-        self._cronos_check.blockSignals(False)
         self._apply_overrides()
         self._recompute()
 

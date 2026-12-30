@@ -1,9 +1,9 @@
 import os
 
-from PyQt6.QtCore import QSignalBlocker, QSettings
+from PyQt6.QtCore import QSignalBlocker
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                             QListWidget, QSpinBox, QComboBox, QGroupBox, QFormLayout, QCheckBox)
+                             QListWidget, QSpinBox, QComboBox, QGroupBox, QFormLayout)
 
 from Common.filebinding import FileBinding
 from Common.fileregistry import FileRegistry
@@ -21,7 +21,7 @@ class JunkshopWidget(QWidget):
     multiple of 10) and a recipe of up to four (item, quantity) pairs the game consumes when
     the upgrade is bought. An item id of 0 (Nothing) disables that recipe slot.
 
-    The Cronos checkbox reads and writes the prices on 16 bits, as Cronos's JunkShopPrice16.hext
+    The editor's Cronos box reads and writes the prices on 16 bits, as Cronos's JunkShopPrice16.hext
     has the game do: byte 2 of the record is the high byte, up to 655,350 gil instead of 2,550."""
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
@@ -33,16 +33,10 @@ class JunkshopWidget(QWidget):
         self.game_data = GameData(game_data_folder)
         self.game_data.load_item_data()
         self.manager = JunkshopManager(self.game_data)
-        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
-
-        self.cronos_checkbox = QCheckBox("Cronos")
-        self.cronos_checkbox.setToolTip(
-            "Prices on 16 bits, as Cronos's JunkShopPrice16.hext has the game read them: byte 2 of the record\n"
-            "is the high byte of price / 10, up to 655,350 G instead of 2,550 G.\n"
-            "Unticked: the vanilla game, byte 3 only. A vanilla file has 0 in byte 2, so its prices read the same.")
-        self.cronos_checkbox.setChecked(self.settings.value("junkshop/cronos_checkbox", defaultValue=False, type=bool))
-        self.manager.set_cronos(self.cronos_checkbox.isChecked())
-        self.cronos_checkbox.toggled.connect(self._on_cronos_toggled)
+        # The editor's Cronos box: Cronos's JunkShopPrice16.hext has the game read prices on 16 bits
+        cronos_mode = file_registry.cronos_mode
+        self.manager.set_cronos(cronos_mode.enabled)
+        cronos_mode.changed.connect(self._on_cronos_changed)
 
         self.setWindowTitle("Junkshop")
         self.setWindowIcon(QIcon(os.path.join(icon_path, 'junkshop.ico')))
@@ -147,12 +141,7 @@ class JunkshopWidget(QWidget):
         main_editor_layout.addWidget(self.editor_container)
         main_editor_layout.addStretch(1)  # the editor keeps its natural width, the room is left after it
 
-        top_layout = QHBoxLayout()
-        top_layout.addWidget(self.cronos_checkbox)
-        top_layout.addStretch(1)
-
         main_layout = QVBoxLayout()
-        main_layout.addLayout(top_layout)
         main_layout.addWidget(self.weapon_notice)
         main_layout.addLayout(main_editor_layout)
         self.setLayout(main_layout)
@@ -226,9 +215,8 @@ class JunkshopWidget(QWidget):
         if self.manager.file_path:
             self.manager.save_file()
 
-    def _on_cronos_toggled(self, checked):
+    def _on_cronos_changed(self, checked):
         """16-bit prices on or off: the range and the shown price follow; no byte changes until an edit."""
-        self.settings.setValue("junkshop/cronos_checkbox", checked)
         self.manager.set_cronos(checked)
         with QSignalBlocker(self.price_spinbox):  # a narrower range must not write a clamped price
             self.price_spinbox.setRange(0, self.manager.max_price)

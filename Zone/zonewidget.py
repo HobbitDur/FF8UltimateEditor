@@ -1,6 +1,6 @@
 import os
 
-from PyQt6.QtCore import Qt, QTimer, QSettings
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                              QListWidget, QGroupBox, QMessageBox, QSpinBox, QComboBox, QCheckBox,
@@ -90,7 +90,6 @@ class ZoneWidget(QWidget):
 
     Named after Zone, the Forest Owls member and devoted magazine collector."""
 
-    CRONOS_KEY = "zone/cronos_checkbox"
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
         QWidget.__init__(self)
@@ -170,19 +169,10 @@ class ZoneWidget(QWidget):
             "On: every field becomes editable, for a mod that gave those bytes a purpose.\n"
             "This only changes what the form lets you edit; loading and saving are identical either way.")
         self.unlock_check.toggled.connect(self._update_field_states)
-        # Cronos's BookLineSpacing.dll makes byte 0x19 the page's text line spacing too
-        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
-        self.cronos_check = QCheckBox("Cronos")
-        self.cronos_check.setToolTip(
-            "The Cronos mod's BookLineSpacing.dll: byte 0x19 of a page (vanilla: the weapon remodel list's line\n"
-            "spacing, 16 on the Weapons Monthly pages, 0 elsewhere) is also the line spacing of its text overlays,\n"
-            "0 = the game's 16. Ticked: that Line spacing is edited with the text overlays and the preview draws\n"
-            "the text with it. Only where the field is shown changes: the values loaded and saved are the same.")
-        self.cronos_check.setChecked(self.settings.value(self.CRONOS_KEY, defaultValue=False, type=bool))
-        self.cronos_check.toggled.connect(self._set_cronos)
+        # The editor's Cronos box: Cronos's BookLineSpacing.dll makes byte 0x19 the page's text line spacing too
+        self.cronos_mode = file_registry.cronos_mode
         switch_row = QHBoxLayout()
         switch_row.addWidget(self.unlock_check)
-        switch_row.addWidget(self.cronos_check)
         switch_row.addStretch(1)
         form_layout.insertLayout(0, switch_row)
         form_layout.addStretch(1)
@@ -205,7 +195,8 @@ class ZoneWidget(QWidget):
         self.setLayout(main_layout)
 
         self._connect_live_preview()
-        self._set_cronos(self.cronos_check.isChecked())  # places the line spacing, greys the unused fields
+        self._set_cronos(self.cronos_mode.enabled)  # places the line spacing, greys the unused fields
+        self.cronos_mode.changed.connect(self._set_cronos)
         self.weapon_combo.currentIndexChanged.connect(self._update_field_states)
         self.duel_combo.currentIndexChanged.connect(self._update_field_states)
         # Pick up anything another tool already opened: mmag.bin, or any of the shared companions
@@ -494,7 +485,7 @@ class ZoneWidget(QWidget):
         """Cronos's BookLineSpacing.dll replaces the line break instruction the line height is in: with
         Cronos that value stays the game's (a .hext on those bytes would stop the DLL from installing)."""
         spin = self.exe_spins["book_line_height"]
-        cronos = self.cronos_check.isChecked()
+        cronos = self.cronos_mode.enabled
         if cronos:
             self.manager.exe_values.reset_value("book_line_height")
             spin.blockSignals(True)
@@ -950,7 +941,7 @@ class ZoneWidget(QWidget):
             QMessageBox.warning(self, "Could not load mngrp.bin", str(e))
             return
         self.renderer = PageRenderer(self.manager, button_icon_style=self.button_icon_combo.currentData())
-        self.renderer.line_spacing_from_page = self.cronos_check.isChecked()
+        self.renderer.line_spacing_from_page = self.cronos_mode.enabled
         self.font_source.apply_to(self.renderer)
         self._refresh_choices()
         self._update_resolved_labels()
@@ -970,7 +961,7 @@ class ZoneWidget(QWidget):
         widgets = [self.paper_a, self.paper_b]
         if self.weapon_combo.currentData() in (None, UNUSED_ID):
             widgets += [self.weapon_list_x, self.weapon_list_y, self.weapon_qty_x]
-            if not self.cronos_check.isChecked():
+            if not self.cronos_mode.enabled:
                 widgets.append(self.weapon_spacing)
         if self.duel_combo.currentData() in (None, UNUSED_ID):
             widgets += [self.duel_x, self.duel_y]
@@ -987,7 +978,6 @@ class ZoneWidget(QWidget):
     def _set_cronos(self, checked):
         """Cronos's BookLineSpacing.dll: the line spacing (byte 0x19) is edited with the text overlays
         and spaces the preview's text; unticked it is the remodel list's, as in the vanilla game."""
-        self.settings.setValue(self.CRONOS_KEY, bool(checked))
         old_slot, new_slot = ((self.weapon_spacing_slot, self.text_spacing_slot) if checked else
                               (self.text_spacing_slot, self.weapon_spacing_slot))
         old_slot.removeWidget(self.spacing_box)

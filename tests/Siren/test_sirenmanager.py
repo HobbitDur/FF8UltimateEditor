@@ -203,16 +203,15 @@ class TestCronosPrices:
 
 
 def test_the_cronos_checkbox_switches_the_price_steps(qapp, price_file):
-    from PyQt6.QtCore import QSettings
+    from Common.fileregistry import FileRegistry
     from Siren.sirenwidget import SirenWidget
     data_folder = str(pathlib.Path(__file__).parent.parent.parent / "FF8GameData")
-    settings = QSettings("HobbitDur", "FF8UltimateEditor")
-    settings.remove("siren/cronos_checkbox")
+    registry = FileRegistry()
+    cronos_mode = registry.cronos_mode
     path, _ = price_file
     path.write_bytes(struct.pack("<HBB", 0, 0, 0) + struct.pack("<HBB", 60000, 8, 0))
     before = path.read_bytes()
-    widget = SirenWidget(game_data_folder=data_folder)
-    assert not widget.cronos_checkbox.isChecked()
+    widget = SirenWidget(game_data_folder=data_folder, file_registry=registry)
     widget.load_file(str(path))
     widget.item_list.setCurrentRow(1)
     assert (widget.buy_spinbox.maximum(), widget.buy_spinbox.singleStep()) == (655350, 10)
@@ -220,7 +219,7 @@ def test_the_cronos_checkbox_switches_the_price_steps(qapp, price_file):
     assert "/ 2," in widget.sell_formula_label.text()
 
     # The narrower range must not write a clamped price into the record
-    widget.cronos_checkbox.setChecked(True)
+    cronos_mode.set_enabled(True)
     assert (widget.buy_spinbox.maximum(), widget.buy_spinbox.singleStep()) == (327675, 5)
     assert (widget.buy_spinbox.value(), widget.sell_price_label.text()) == (300000, "12000 G")
     assert "/ 40," in widget.sell_formula_label.text()
@@ -232,10 +231,10 @@ def test_the_cronos_checkbox_switches_the_price_steps(qapp, price_file):
     widget.save_file()
     assert path.read_bytes()[4:] == struct.pack("<HBB", 1500, 8, 0)
 
-    assert SirenWidget(game_data_folder=data_folder).cronos_checkbox.isChecked()  # remembered
-    widget.cronos_checkbox.setChecked(False)
+    again = SirenWidget(game_data_folder=data_folder, file_registry=registry)
+    assert again.buy_spinbox.singleStep() == 5  # opened with the box ticked
+    cronos_mode.set_enabled(False)
     assert widget.buy_spinbox.value() == 15000
-    settings.remove("siren/cronos_checkbox")
 
 
 def test_the_cli_reads_and_writes_cronos_prices(price_file, tmp_path):

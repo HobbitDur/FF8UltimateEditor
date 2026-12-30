@@ -4,7 +4,7 @@ from datetime import datetime
 
 from PyQt6.QtCore import Qt, QSettings, QEvent, QSize, QTimer
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QWidget, QMenuBar, QHBoxLayout, QVBoxLayout, QLabel, QFrame,
+from PyQt6.QtWidgets import (QWidget, QCheckBox, QMenuBar, QHBoxLayout, QVBoxLayout, QLabel, QFrame,
                              QStackedWidget, QSizePolicy, QApplication, QScrollArea, QMessageBox,
                              QToolButton)
 
@@ -14,7 +14,7 @@ from Cid.cidwidget import CidWidget
 from Common.appversion import app_version
 from Common.closedfileview import install_closed_file_view
 from Common.dirtytracking import install_dirty_tracking, tool_has_unsaved_changes
-from Common.fileregistry import FileRegistry
+from Common.fileregistry import FileRegistry, busy_cursor
 from Common.filetoolbarwidget import FileToolbarWidget
 from Common.openedfilespanel import OpenedFilesPanel
 from Common.wheelguard import WheelGuard
@@ -208,6 +208,27 @@ class FF8UltimateEditorWidget(QWidget):
         self._program_option_selector_row = QHBoxLayout()
         self._program_option_selector_row.addWidget(self._tool_menu_bar)
         self._program_option_selector_row.addWidget(self._current_tool_label)
+        # The one Cronos box, for every tool (they follow file_registry.cronos_mode)
+        cronos_mode = self.file_registry.cronos_mode
+        self.cronos_checkbox = QCheckBox("Cronos")
+        self.cronos_checkbox.setToolTip(
+            "Ticked: every tool shows and edits the files as the Cronos mod reads them. Remembered.\n"
+            "It changes how the files are read, not the files: tick it to work on Cronos only.\n"
+            "  - Ifrit: Cronos's AI definitions, and the Gravity resistance\n"
+            "  - SolomonRing: Cronos's effects, attack types, fields and damage formulas\n"
+            "  - Kadowaki: the HP % of the items that revive\n"
+            "  - Siren: buy prices in steps of 5 G, sell prices in steps of 0.5 % of the buy price\n"
+            "    (a vanilla price.bin shows half its buy prices)\n"
+            "  - Junkshop: upgrade prices up to 655,350 G\n"
+            "  - Zone: the line spacing of each page's text\n"
+            "  - CC Group: the new cards (cards.csv) and the Triple Triad turn clock\n"
+            "  - Hyne: the mod's field variables and Zell's Duel buttons\n"
+            "The names of Cronos's spells, items and attacks come from its kernel.bin: open it with\n"
+            "\"Import complementary\".")
+        self.cronos_checkbox.setChecked(cronos_mode.enabled)
+        self.cronos_checkbox.toggled.connect(self._on_cronos_toggled)
+        self._program_option_selector_row.addSpacing(12)
+        self._program_option_selector_row.addWidget(self.cronos_checkbox)
         self._program_option_selector_row.addStretch(1)
 
         # The FileToolbarWidget is created below (it needs tool_stack); it is inserted at the
@@ -478,6 +499,10 @@ class FF8UltimateEditorWidget(QWidget):
         self._tool_update_widget.progress_current_download.hide()
 
         self._resize_for_screen()
+
+    def _on_cronos_toggled(self, checked):
+        with busy_cursor():   # every tool follows now, and Ifrit reads its open file again
+            self.file_registry.cronos_mode.set_enabled(checked)
 
     def _size_stack_for_current_tool(self):
         current = self.tool_stack.currentWidget()

@@ -247,13 +247,6 @@ def test_hovering_the_glyph_choice_explains_it_is_a_game_setup(widget):
     assert "icon.sp1" in tooltip
 
 
-def _private_settings(zone, tmp_path):
-    """The Cronos box saves its state: keep the tests' clicks out of the user's own settings."""
-    from PyQt6.QtCore import QSettings
-    zone.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
-    return zone
-
-
 def test_paper_tile_bytes_are_greyed_until_unlocked(qapp):
     """E1/E2 only work at their retail value so far: shown greyed, editable once unlocked."""
     from Zone.zonewidget import ZoneWidget
@@ -278,7 +271,7 @@ def _page(widget, weapon, duel):
 
 def test_what_a_page_does_not_read_is_greyed_until_unlocked(widget, tmp_path):
     """No weapon: the remodel list's fields do nothing, no Duel move: the combo's position does nothing."""
-    _private_settings(widget, tmp_path).cronos_check.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     weapon_fields = (widget.weapon_list_x, widget.weapon_list_y, widget.weapon_qty_x, widget.weapon_spacing)
     duel_fields = (widget.duel_x, widget.duel_y)
 
@@ -301,28 +294,25 @@ def test_what_a_page_does_not_read_is_greyed_until_unlocked(widget, tmp_path):
 def test_the_cronos_box_moves_the_line_spacing_to_the_text_overlays(widget, tmp_path):
     """Cronos's BookLineSpacing.dll spaces the text with byte 0x19: it is edited with the text overlays,
     and stays editable on a page with no weapon."""
-    from PyQt6.QtCore import QSettings
-    _private_settings(widget, tmp_path).cronos_check.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     widget.entry_list.setCurrentRow(_page(widget, weapon=False, duel=False))
     assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) >= 0
     assert not widget.weapon_spacing.isEnabled()
 
-    widget.cronos_check.setChecked(True)
+    widget.cronos_mode.set_enabled(True)
     assert widget.text_spacing_slot.indexOf(widget.spacing_box) >= 0
     assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) < 0
     assert widget.weapon_spacing.isEnabled()
     assert widget.weapon_spacing.specialValueText() == "0 (= 16)"
     assert widget.renderer.line_spacing_from_page
-    assert QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat).value(
-        widget.CRONOS_KEY, type=bool)
 
-    widget.cronos_check.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     assert widget.weapon_spacing_slot.indexOf(widget.spacing_box) >= 0
     assert not widget.renderer.line_spacing_from_page
 
 
 def test_with_cronos_the_preview_spaces_the_text_with_the_page_value(widget, tmp_path):
-    _private_settings(widget, tmp_path).cronos_check.setChecked(True)
+    widget.cronos_mode.set_enabled(True)
     index = _page(widget, weapon=False, duel=False)
     widget.entry_list.setCurrentRow(index)
     entry = widget.manager.entries[index]
@@ -333,6 +323,6 @@ def test_with_cronos_the_preview_spaces_the_text_with_the_page_value(widget, tmp
     widget._apply_form_to_entry()
     assert entry.weapon_line_spacing == 11
     assert widget.renderer.text_line_height(entry) == 11
-    widget.cronos_check.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     assert widget.renderer.text_line_height(entry) == 16  # the vanilla game: always 16
 

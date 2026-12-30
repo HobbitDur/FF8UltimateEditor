@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 
+from Common.cronosmode import CronosMode
+
 
 @contextmanager
 def busy_cursor():
@@ -56,6 +58,7 @@ class FileRegistry(QObject):
         # back after each change, and a progress bar's event processing after every file made
         # that 80 ms per file - most of the 50 s Fujin took to reopen its 355 effect files
         self._pending_settings = {}
+        self.cronos_mode = CronosMode(settings)  # the one Cronos switch, shared like the files
 
     def route(self, binding):
         """Deliver this file's changes and closes to `binding` (FileBinding registers itself)."""

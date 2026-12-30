@@ -1089,10 +1089,9 @@ def test_the_battle_setup_feeds_a_spell_formula(qapp, tmp_path):
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
 def test_blue_magic_popup_has_the_battle_setup_and_the_cronos_formula(qapp, tmp_path):
-    """A Blue Magic row's f(x) shows the battle setup (Cronos switch, Quistis's stats): without it the
-    popup could only show vanilla's formula, 894 instead of Cronos's ~504 for a player's Aqua Breath."""
+    """A Blue Magic row's f(x) shows the battle setup (Quistis's stats) and follows the editor's Cronos box: without
+    it the popup could only show vanilla's formula, 894 instead of Cronos's ~504 for a player's Aqua Breath."""
     from SolomonRing import formula_specs
-    from SolomonRing.formula_popup import FormulaPopup
     work = tmp_path / "kernel.bin"
     work.write_bytes(KERNEL.read_bytes())
     widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
@@ -1100,17 +1099,17 @@ def test_blue_magic_popup_has_the_battle_setup_and_the_cronos_formula(qapp, tmp_
     params = widget._section_tabs[21]
     params.list_widget.setCurrentRow(5 * 4 + 2)            # Aqua Breath, crisis level 3
     field = next(f for f in params.fields if f.get("formula") == "blue_magic_power")
-    popup = FormulaPopup(widget, params)
+    params._open_formula_popup(field)                      # its f(x) button
+    popup = params._formula_popup
     try:
-        popup.show_for(field)
         assert not popup._setup_group.isHidden()
-        popup._cronos_check.setChecked(True)
+        widget.file_registry.cronos_mode.set_enabled(True)
         out = formula_specs.compute("blue_magic_power", popup._current_value(), popup._current_entry())
         assert "(2×MAG)" in out["symbolic"] and "285" in out["symbolic"]
         assert popup._result.text() == out["result"]
     finally:
         popup.close()
-        formula_specs.PARAM_VALUES["cronos_formula"] = 0
+        widget.file_registry.cronos_mode.set_enabled(False)
 
 
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
@@ -1567,19 +1566,19 @@ def test_the_cronos_box_renames_attack_type_30_in_the_panel(qapp, tmp_path):
     work.write_bytes(KERNEL.read_bytes())
     widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
     widget.load_file(str(work))
-    widget.cronos_check.setChecked(False)
+    widget.file_registry.cronos_mode.set_enabled(False)
     tab = widget._section_tabs[2]
     panel = tab._attack_behaviour_panel
     combo = panel.calculation
     combo.setCurrentIndex(combo.findData(30))
     assert panel.headline.text() == "No damage routine"
     width = combo.maximumWidth()
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert combo.itemText(combo.findData(30)) == "Magic Attack, power + missing HP bonus (Cronos)"
     assert combo.currentData() == 30 and combo.maximumWidth() == width       # the panel's combo still stretches
     assert panel.headline.text().startswith("Magic damage (MAG / SPR), power + up to 18")
     assert formula_specs.CRONOS_ATTACK_TYPES
-    widget.cronos_check.setChecked(False)
+    widget.file_registry.cronos_mode.set_enabled(False)
     assert combo.itemText(combo.findData(30)) == "No handler (does nothing)" and panel.headline.text() == "No damage routine"
     assert not formula_specs.CRONOS_ATTACK_TYPES
 
@@ -1587,21 +1586,19 @@ def test_the_cronos_box_renames_attack_type_30_in_the_panel(qapp, tmp_path):
 @pytest.mark.ff8data("extracted_files/main/kernel.bin")
 def test_the_cronos_box_renames_the_effect_lists(qapp, tmp_path):
     """Ticking SolomonRing's Cronos box renames the Cronos effects in every built effect list (a spell's animation
-    here), keeps the value shown, and is remembered."""
-    from PyQt6.QtCore import QSettings
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    here) and keeps the value shown; a tool opened with the box ticked names them at once."""
     work = tmp_path / "kernel.bin"
     work.write_bytes(KERNEL.read_bytes())
-    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER, settings=settings)
+    widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
     widget.load_file(str(work))
     combo = widget._section_tabs[2]._field_widgets["magic_id"][2]
     shown = combo.currentData()
     assert combo.itemText(combo.findData(360)) == "Free slot 360"
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert combo.itemText(combo.findData(360)) == "Smoke Grenade (Cronos)" and combo.currentData() == shown
-    assert settings.value(SolomonRingWidget.CRONOS_KEY, type=bool)
-    again = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER, settings=settings)
-    assert again.cronos_check.isChecked()
+    again = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER,
+                              file_registry=widget.file_registry)
+    assert again.registry.cronos_effects
 
 
 def _select_entry_named(tab, name):
@@ -1624,7 +1621,7 @@ def test_the_cronos_box_makes_the_padding_a_revive_percent(qapp, tmp_path, secti
     work.write_bytes(KERNEL.read_bytes())
     widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
     widget.load_file(str(work))
-    widget.cronos_check.setChecked(False)
+    widget.file_registry.cronos_mode.set_enabled(False)
     tab = widget._section_tabs[section_id]
     index = _select_entry_named(tab, entry_name)
     spin = tab._field_widgets[field_name][2]
@@ -1632,13 +1629,13 @@ def test_the_cronos_box_makes_the_padding_a_revive_percent(qapp, tmp_path, secti
     assert label.text() == vanilla_label and not spin.isEnabled() and spin.maximum() == 255
     assert spin.value() == 0                                   # vanilla: 0 everywhere
 
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert label.text() == "Revive HP %" and spin.isEnabled() and not spin.isReadOnly()
     assert spin.maximum() == 100 and "range 0–100" in label.toolTip() and "RevivePercent" in label.toolTip()
     spin.setValue(35)
     widget._save_kernel()
 
-    widget.cronos_check.setChecked(False)                     # back to the vanilla look, value kept
+    widget.file_registry.cronos_mode.set_enabled(False)                     # back to the vanilla look, value kept
     assert label.text() == vanilla_label and not spin.isEnabled() and spin.value() == 35
     widget.unlock_check.setChecked(True)                      # "Unlock" still opens it without Cronos
     assert spin.isEnabled()
@@ -1663,13 +1660,13 @@ def test_the_cronos_box_makes_the_padding_a_repeat_hit_loss(qapp, tmp_path):
     work.write_bytes(KERNEL.read_bytes())
     widget = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
     widget.load_file(str(work))
-    widget.cronos_check.setChecked(False)
+    widget.file_registry.cronos_mode.set_enabled(False)
     tab = widget._section_tabs[2]
     index = _select_entry_named(tab, "Fire")
     spin = tab._field_widgets["unknown_0x3a"][2]
     label = next(lbl for field, lbl, _outer in tab._cronos_fields if field["name"] == "unknown_0x3a")
     assert label.text() == "Unused (padding)" and not spin.isEnabled() and spin.value() == 0
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert label.text() == "Damage lost on repeat hits" and spin.isEnabled() and spin.maximum() == 255
     assert "RepeatHitDamage" in label.toolTip()
     spin.setValue(110)

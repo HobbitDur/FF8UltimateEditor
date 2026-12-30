@@ -53,7 +53,7 @@ def widget(qapp, tmp_path):
     work = tmp_path / "kernel.bin"
     work.write_bytes(KERNEL.read_bytes())
     tool = SolomonRingWidget(icon_path="Resources", game_data_folder=GAME_DATA_FOLDER)
-    tool.cronos_check.setChecked(False)
+    tool.file_registry.cronos_mode.set_enabled(False)
     tool.load_file(str(work))
     return tool
 
@@ -181,7 +181,7 @@ def _shown_formula(field, cronos):
 def test_every_preview_works_on_the_real_entries(widget, cronos, live):
     """Every f(x) of every section, for every attack type, on the entries the previews really get: a KernelEntry (raises
     on a field its section does not have) and the popup's live entry (answers 0 for it) - and as math."""
-    widget.cronos_check.setChecked(cronos)
+    widget.file_registry.cronos_mode.set_enabled(cronos)
     rendered = set()
     for section_id, tab in widget._section_tabs.items():
         fields = [(field, _shown_formula(field, cronos)) for field in tab.fields if _shown_formula(field, cronos)]
@@ -350,17 +350,17 @@ def test_greying_follows_the_entry_and_the_cronos_box(widget):
     assert _editor(spells, "spell_power").isEnabled()
     _set_type(spells, 30)
     assert not _editor(spells, "spell_power").isEnabled() and not _editor(spells, "status_accuracy").isEnabled()
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert _editor(spells, "spell_power").isEnabled() and _editor(spells, "status_accuracy").isEnabled()
     revive = _editor(spells, "unknown_0x0f")
     assert not revive.isEnabled()                                  # RevivePercent: only a Revive reads it
     pick("Life")
     assert revive.isEnabled()
-    widget.cronos_check.setChecked(False)
+    widget.file_registry.cronos_mode.set_enabled(False)
     assert not revive.isEnabled()
     attacks = widget._section_tabs[4]
     attacks.list_widget.setCurrentRow(1)
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     _set_type(attacks, 37)                                         # Physical Item crits
     assert _editor(attacks, "crit_bonus").isEnabled()
 
@@ -408,7 +408,7 @@ def test_the_cronos_bytes_have_their_button_only_with_cronos(widget):
     spells = widget._section_tabs[2]
     assert len(spells._cronos_formula_buttons) == 2                # Revive HP %, damage lost on repeat hits
     assert all(button.isHidden() for button in spells._cronos_formula_buttons)
-    widget.cronos_check.setChecked(True)
+    widget.file_registry.cronos_mode.set_enabled(True)
     assert not any(button.isHidden() for button in spells._cronos_formula_buttons)
     spells._cronos_formula_buttons[1].click()
     assert spells._formula_popup._title.text() == "Damage of repeat hits (Cronos)"

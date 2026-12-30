@@ -56,7 +56,7 @@ def test_kernel_bin_names_the_draws_and_goes_away_with_it(app, renamed_kernel, m
     ifrit = IfritMonsterWidget(QSettings("FF8UltimateEditorTest", "KernelNames"),
                                game_data_folder=str(PROJECT_ROOT / "FF8GameData"),
                                file_registry=registry)
-    ifrit._cronos_checkbox.setChecked(False)
+    ifrit.file_registry.cronos_mode.set_enabled(False)
     # kernel.bin is one of its complementary files (scene.out, for linked parts, is another)
     assert ifrit.kernel_binding.read_only and ifrit.kernel_binding in ifrit.file_bindings()
     ifrit.load_file(str(MODEL))
@@ -208,7 +208,7 @@ def test_gravity_resistance_with_the_cronos_box(app, monkeypatch, tmp_path):
     ifrit = IfritMonsterWidget(QSettings("FF8UltimateEditorTest", "GravityDef"),
                                game_data_folder=str(PROJECT_ROOT / "FF8GameData"),
                                file_registry=FileRegistry())
-    ifrit._cronos_checkbox.setChecked(False)
+    ifrit.file_registry.cronos_mode.set_enabled(False)
     ifrit.load_file(str(work))
     unused = AIData.GRAVITY_DEF_INDEX
 
@@ -216,10 +216,17 @@ def test_gravity_resistance_with_the_cronos_box(app, monkeypatch, tmp_path):
         return (stats._elem_form.isRowVisible(stats._gravity_spin),
                 stats._status_form.isRowVisible(stats._status_spins[unused]))
 
-    assert rows(ifrit._files[0]['pane']._stat_widget) == (False, True)
-    ifrit._cronos_checkbox.setChecked(True)          # reloads the file
+    def shown_stats():
+        """The Stat tab brought to the front: a tab behind another is refreshed when it is shown."""
+        pane = ifrit._files[0]['pane']
+        pane._tabs.setCurrentWidget(pane._stat_container)
+        assert pane._tabs.currentWidget() is pane._stat_container
+        return pane._stat_widget
+
+    assert rows(shown_stats()) == (False, True)
+    ifrit.file_registry.cronos_mode.set_enabled(True)          # reloads the file
     f = ifrit._files[0]
-    stats = f['pane']._stat_widget
+    stats = shown_stats()
     assert rows(stats) == (True, False)
     assert stats._gravity_spin.value() == 100        # byte 100 = normal
     before = [list(stats._data[key]) for key in ('elem_def', 'status_def')]
@@ -228,7 +235,24 @@ def test_gravity_resistance_with_the_cronos_box(app, monkeypatch, tmp_path):
     saved = f['manager'].parse_file(str(work), free_animation=True).info_stat_data
     assert saved['status_def'][unused] == 50         # byte 150: resists 50%
     assert saved['elem_def'] == before[0] and saved['status_def'][:unused] == before[1][:unused]
-    ifrit._cronos_checkbox.setChecked(False)
-    stats = ifrit._files[0]['pane']._stat_widget
+    ifrit.file_registry.cronos_mode.set_enabled(False)
+    stats = shown_stats()
     assert rows(stats) == (False, True) and stats._status_spins[unused].value() == 50
+
+    # The box is every tool's: ticked with an unsaved edit in Ifrit, the edit stays, still unsaved
+    f = ifrit._files[0]
+    stats = shown_stats()
+    on_disk = work.read_bytes()
+    spin = stats._status_spins[0]
+    edited = spin.value() + 7 if spin.value() < 90 else spin.value() - 7
+    spin.setValue(edited)
+    assert f['pane'].dirty
+    ifrit.file_registry.cronos_mode.set_enabled(True)
+    stats = shown_stats()
+    assert rows(stats) == (True, False) and stats._status_spins[0].value() == edited
+    assert f['pane'].dirty and work.read_bytes() == on_disk
+    ifrit.file_registry.cronos_mode.set_enabled(False)
+    assert shown_stats()._status_spins[0].value() == edited and f['pane'].dirty
+    f['pane'].save()
+    assert f['manager'].parse_file(str(work), free_animation=True).info_stat_data['status_def'][0] == edited
     ifrit.deleteLater()

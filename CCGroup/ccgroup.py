@@ -3,7 +3,7 @@ import os
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSlider, \
-    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame, QCheckBox, QDialog
+    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame, QDialog
 
 from CCGroup import cronoscards
 from CCGroup.card import Card
@@ -41,6 +41,7 @@ class CCGroupWidget(QWidget):
         if file_registry is None:  # Used alone, it shares its files with nobody
             file_registry = FileRegistry()
         self.file_registry = file_registry
+        self.cronos_mode = file_registry.cronos_mode
         file_registry.file_closed.connect(self._on_registry_file_closed)
         if settings is None:
             settings = QSettings("HobbitDur", "FF8UltimateEditor")
@@ -61,7 +62,7 @@ class CCGroupWidget(QWidget):
         self.game_data = GameData(game_data_path)
         self.game_data.load_card_data()
         self.npc_card_game_widget = NpcCardGameWidget(icon_path=icon_path, settings=settings,
-                                                      game_data=self.game_data)
+                                                      game_data=self.game_data, cronos_mode=self.cronos_mode)
         self.npc_card_game_widget.folders_changed.connect(self.__sync_opened_folders)
         self.tab_widget.addTab(self.npc_card_game_widget, "NPC card players")
         self.__migrate_folder_settings()
@@ -160,15 +161,9 @@ class CCGroupWidget(QWidget):
             "its value. Open the FF8 exe first.")
         self.import_hext_button.clicked.connect(lambda: self.import_hext())
         self.__layout_top.addWidget(self.import_hext_button)
-        self.cronos_checkbox = QCheckBox("Cronos options")
-        self.cronos_checkbox.setToolTip(
-            "Cronos' new cards (MoreCards.dll): open its cards.csv (Import complementary, \"Cronos cards.csv\")\n"
-            "to show and edit the new cards among the vanilla ones, in the game's order; Save writes it back.\n"
-            "The same switch as the NPC card players tab's.")
-        self.cronos_checkbox.setChecked(self.npc_card_game_widget.cronos_options_checkbox.isChecked())
-        self.cronos_checkbox.toggled.connect(self.npc_card_game_widget.cronos_options_checkbox.setChecked)
-        self.npc_card_game_widget.cronos_options_checkbox.toggled.connect(self.__cronos_toggled)
-        self.__layout_top.addWidget(self.cronos_checkbox)
+        # Cronos' new cards (MoreCards.dll), with the editor's Cronos box: its cards.csv shows and edits them among the
+        # vanilla ones. Connected after the NPC tab, which follows the switch first.
+        self.cronos_mode.changed.connect(self.__cronos_changed)
         self.add_card_button = QPushButton("+ New card...")
         self.add_card_button.setToolTip("Add a new card to cards.csv, right after the card you pick (that decides\n"
                                         "its level): its values are then edited on the card.")
@@ -213,7 +208,7 @@ class CCGroupWidget(QWidget):
         """What Save and Reload act on: the FF8 exe on the Card values tab. The NPC tab saves its
         field folder through save_folder."""
         if self.tab_widget.currentIndex() == 0:
-            return [self.exe_binding] + ([self.cards_binding] if self.cronos_checkbox.isChecked() else [])
+            return [self.exe_binding] + ([self.cards_binding] if self.cronos_mode.enabled else [])
         return []
 
     def save_files(self):
@@ -222,7 +217,7 @@ class CCGroupWidget(QWidget):
         if self.tab_widget.currentIndex() != 0:
             self.save_folder()
             return True
-        cards_to_save = self.cronos_checkbox.isChecked() and self.card_table is not None and self.card_table_edited
+        cards_to_save = self.cronos_mode.enabled and self.card_table is not None and self.card_table_edited
         if self.__card_widget_list and (self.has_unsaved_edits() or not cards_to_save):
             self.exe_binding.save()
         if cards_to_save:
@@ -240,7 +235,7 @@ class CCGroupWidget(QWidget):
     def complementary_entries(self):
         entries = [(f"{NpcCardGameWidget.REFERENCE_TITLE} (NPC card players, read-only)",
                     self.open_reference_folder)]
-        if self.cronos_checkbox.isChecked():
+        if self.cronos_mode.enabled:
             entries.append((f"{self.CARDS_FILE_NAME} (Cronos new cards: <mod>/cronos/cards.csv)",
                             lambda: self.cards_binding.open_remembered(self)))
         return entries
@@ -285,7 +280,7 @@ class CCGroupWidget(QWidget):
 
     def auto_import_bindings(self):
         # from either tab, like Import; cards.csv with the Cronos options
-        return [self.exe_binding] + ([self.cards_binding] if self.cronos_checkbox.isChecked() else [])
+        return [self.exe_binding] + ([self.cards_binding] if self.cronos_mode.enabled else [])
 
     def auto_import_sources(self):
         """Auto-upload also reopens the two field folders last opened (checked again: a folder
@@ -486,18 +481,15 @@ class CCGroupWidget(QWidget):
     # ---- Cronos new cards (cards.csv) -----------------------------------------------------------------
     def __cronos_table(self):
         """The cards.csv the tab follows: open, and the Cronos options on."""
-        return self.card_table if self.cronos_checkbox.isChecked() else None
+        return self.card_table if self.cronos_mode.enabled else None
 
-    def __cronos_toggled(self, checked: bool):
-        self.cronos_checkbox.blockSignals(True)
-        self.cronos_checkbox.setChecked(checked)
-        self.cronos_checkbox.blockSignals(False)
+    def __cronos_changed(self, _enabled: bool):
         self.__update_cronos_controls()
         self.__relayout()
         self.file_bindings_changed.emit()
 
     def __update_cronos_controls(self):
-        self.add_card_button.setVisible(self.cronos_checkbox.isChecked())
+        self.add_card_button.setVisible(self.cronos_mode.enabled)
         self.add_card_button.setEnabled(self.card_table is not None and bool(self.__card_widget_list))
 
     def load_card_table(self, path):

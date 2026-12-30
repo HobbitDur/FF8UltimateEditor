@@ -6,7 +6,7 @@ from PyQt6.QtCore import QSettings, Qt, pyqtSignal, QTimer, QEvent, QRect, QPoin
 from PyQt6.QtGui import QPainter, QPen, QColor
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QTabWidget, QMessageBox, QCheckBox, QProgressDialog, QApplication,
+    QTabWidget, QMessageBox, QProgressDialog, QApplication,
     QListWidget, QSplitter, QFileDialog, QComboBox, QLineEdit, QSpinBox,
     QDoubleSpinBox, QAbstractButton, QPlainTextEdit, QTextEdit, QStackedWidget,
     QSizePolicy, QStyledItemDelegate, QStyle, QStyleOptionViewItem, QToolTip, QMenu
@@ -998,11 +998,6 @@ class IfritMonsterWidget(QWidget):
         tl.setContentsMargins(6, 4, 6, 4)
         tl.setSpacing(4)
 
-        self._cronos_checkbox = QCheckBox("Cronos")
-        self._cronos_checkbox.setToolTip("Use the Cronos AI definitions.\nCronos's spell, item and enemy-attack names come from its kernel.bin:\nopen it with \"Import complementary\".")
-        self._cronos_checkbox.setChecked(self.settings.value("ifrit/cronos_checkbox", defaultValue=False, type=bool))
-        self._cronos_checkbox.stateChanged.connect(self._on_cronos_toggled)
-
         self._fps_batch_btn = QPushButton("Files to 30/60 FPS...")
         self._fps_batch_btn.setToolTip("Convert the animations of several .dat files at once to\n"
                                        "30 or 60 fps, without opening them one by one.")
@@ -1026,7 +1021,7 @@ class IfritMonsterWidget(QWidget):
                                             "which sections to take; the others are left as they are.")
         self._apply_sections_btn.clicked.connect(self._apply_sections)
 
-        for w in [self._cronos_checkbox, self._fps_batch_btn, self._extract_sections_btn,
+        for w in [self._fps_batch_btn, self._extract_sections_btn,
                   self._apply_sections_btn]:
             tl.addWidget(w)
         tl.addStretch()
@@ -1088,7 +1083,9 @@ class IfritMonsterWidget(QWidget):
         # Ctrl+S when Ifrit has focus.
 
         # Load the Cronos AI tables and names once at startup (no file to reload yet).
-        self._apply_cronos_data(self._cronos_checkbox.isChecked())
+        cronos_mode = file_registry.cronos_mode   # the editor's Cronos box
+        self._apply_cronos_data(cronos_mode.enabled)
+        cronos_mode.changed.connect(self._on_cronos_changed)
         self._update_section_buttons()   # nothing shown yet -> both off
         self.kernel_binding.load_opened_file()   # another tool may have opened a kernel.bin already
         self.anim_set_source.load_opened_files()   # the exe may be open in Fujin, Cid...
@@ -1992,12 +1989,24 @@ class IfritMonsterWidget(QWidget):
                 pane._commit(include_texture=False)
                 pane.reload_from_model()
 
-    def _on_cronos_toggled(self, state):
+    def _on_cronos_changed(self, enabled):
         """Cronos changes how AI is decompiled - reload the active file so it re-decompiles with
-        the new tables (other files re-decompile when next reloaded)."""
-        self._apply_cronos_data(self._cronos_checkbox.isChecked())
-        self.settings.setValue("ifrit/cronos_checkbox", state)
-        self._reload_active()
+        the new tables (other files re-decompile when next reloaded). The box is every tool's: a file
+        with unsaved edits is read again from its edited bytes, not from disk, so it keeps them."""
+        f = self._files[self._active_index] if 0 <= self._active_index < len(self._files) else None
+        pane = f['pane'] if f is not None else None
+        if pane is None or not pane.dirty or f.get('undo') is None:
+            self._apply_cronos_data(enabled)
+            self._reload_active()
+            return
+        self._flush_pending_undo()
+        edited = self._undo_capture(f)      # with the tables the shown AI was decompiled with
+        self._apply_cronos_data(enabled)
+        self._restoring_undo = True         # showing the same bytes again is no edit
+        try:
+            self._undo_restore_full(f, edited, None, True, self._active_index)
+        finally:
+            self._restoring_undo = False
 
     # ── Reload from disk (shared toolbar button) ──────────────────────
 

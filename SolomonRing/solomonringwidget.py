@@ -65,7 +65,6 @@ class SolomonRingWidget(QWidget):
     """kernel.bin editor with full doomtrain field parity, driven by JSON field defs."""
 
     CURRENT_TAB_KEY = "solomonring/current_tab"
-    CRONOS_KEY = "solomonring/cronos_checkbox"
     file_bindings_changed = pyqtSignal()
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None,
@@ -85,7 +84,7 @@ class SolomonRingWidget(QWidget):
 
         self.kernel_manager = KernelManager(self.game_data)
         self.registry = LookupRegistry(self.game_data, game_data_folder)
-        cronos = bool(settings.value(self.CRONOS_KEY, defaultValue=False, type=bool)) if settings is not None else False
+        cronos = file_registry.cronos_mode.enabled
         self.registry.set_cronos_effects(cronos)
         formula_specs.set_cronos(cronos)
         formula_specs.SECTION_ENTRY = self._section_entry   # Blue Magic params read their spell's type
@@ -130,25 +129,14 @@ class SolomonRingWidget(QWidget):
             "This only changes what the UI lets you edit; loading and saving are identical either way.")
         self.unlock_check.toggled.connect(self._set_unlock_all)
         # --- Cronos switch ----------------------------------------------------
-        # The effect lists (a spell's, an item's, an attack's animation) name the Cronos mod's own effects,
-        # in free slots of the effect table, from attack_animation_cronos.json (as Ifrit's Cronos box picks
-        # ai_cronos.json); off, those slots read "Free slot N". The attack type lists name Cronos's own attack
-        # types (0x1E, MissingHpPower.dll), and their formula previews show Cronos's routine.
-        self.cronos_check = QCheckBox("Cronos")
-        self.cronos_check.setToolTip(
-            "Name the Cronos mod's own battle effects in the effect lists (Bio 349, Arctic Wind 350, Smoke Grenade 360...),\n"
-            "from attack_animation_cronos.json. Off: the effect table's free slots (224, 225, 346-400) read \"Free slot N\".\n"
-            "Attack type 30 (0x1E, vanilla: does nothing) becomes Cronos's \"Magic Attack, power + missing HP bonus\"\n"
-            "(MissingHpPower.dll): a magic attack whose power is the kernel power + 18 x min(1, (1 - HP / max HP) / 0.9).\n"
-            "Magic byte 0x0F and battle item byte 0x0C (vanilla padding) become \"Revive HP %\" (RevivePercent.dll):\n"
-            "the HP Life, Phoenix Down or Mega Phoenix gives back, in % of max HP (0 = vanilla 1/8, at most 100).\n"
-            "The f(x) previews show Cronos's formulas, and the fields an attack type does not read (greyed) are Cronos's.\n"
-            "Only names, previews and those fields change: the values loaded and saved are the same either way.")
-        self.cronos_check.setChecked(self.registry.cronos_effects)
-        self.cronos_check.toggled.connect(self._set_cronos)
+        # With the editor's Cronos box, the effect lists (a spell's, an item's, an attack's animation) name the
+        # Cronos mod's own effects, in free slots of the effect table, from attack_animation_cronos.json (as Ifrit
+        # picks ai_cronos.json); off, those slots read "Free slot N". The attack type lists name Cronos's own attack
+        # types (0x1E, MissingHpPower.dll), their formula previews show Cronos's routine, and the padding a Cronos
+        # DLL reads becomes a field (RevivePercent.dll: magic byte 0x0F, battle item byte 0x0C).
+        file_registry.cronos_mode.changed.connect(self._set_cronos)
         unlock_row = QHBoxLayout()
         unlock_row.addWidget(self.unlock_check)
-        unlock_row.addWidget(self.cronos_check)
         unlock_row.addStretch(1)
         main_layout.addLayout(unlock_row)
 
@@ -216,8 +204,6 @@ class SolomonRingWidget(QWidget):
         for tab in self._section_tabs.values():
             tab.refresh_dynamic_combos(lookups=("attack_animation", "attack_type"))
             tab.set_cronos(enabled)   # the bytes a Cronos DLL gives a meaning (RevivePercent's revive %)
-        if self.settings is not None:
-            self.settings.setValue(self.CRONOS_KEY, bool(enabled))
 
     def file_bindings(self):
         """kernel.bin, icon.sp1 for the Duel's pad icons, and the read-only battle files imported for animation

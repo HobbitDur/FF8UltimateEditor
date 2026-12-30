@@ -236,19 +236,19 @@ class TestCronosPrices:
 
 
 def test_the_cronos_checkbox_switches_to_16_bit_prices(qapp, tmp_path):
-    from PyQt6.QtCore import QSettings
+    from Common.fileregistry import FileRegistry
     from Junkshop.junkshopwidget import JunkshopWidget
-    QSettings("HobbitDur", "FF8UltimateEditor").remove("junkshop/cronos_checkbox")
+    registry = FileRegistry()
+    cronos_mode = registry.cronos_mode
     path = tmp_path / "mwepon.bin"
     path.write_bytes(_weapon_bytes(0x10, 0x30, 0x39, [(1, 1)]) + _weapon_bytes(0x20, 0, 80, [(2, 1)]))
-    widget = JunkshopWidget(game_data_folder=str(PROJECT_ROOT / "FF8GameData"))
-    assert not widget.cronos_checkbox.isChecked()
+    widget = JunkshopWidget(game_data_folder=str(PROJECT_ROOT / "FF8GameData"), file_registry=registry)
     widget.load_file(str(path))
     assert widget.price_spinbox.maximum() == 2550 and widget.price_spinbox.value() == 570
     assert not widget.cronos_price_label.isHidden()
     assert "123,450" in widget.cronos_price_label.text()
 
-    widget.cronos_checkbox.setChecked(True)
+    cronos_mode.set_enabled(True)
     assert widget.price_spinbox.maximum() == 655350 and widget.price_spinbox.value() == 123450
     assert widget.cronos_price_label.isHidden()
     widget.price_spinbox.setValue(500000)
@@ -256,14 +256,13 @@ def test_the_cronos_checkbox_switches_to_16_bit_prices(qapp, tmp_path):
     assert path.read_bytes()[2:4] == bytes([50000 >> 8, 50000 & 0xFF])
 
     # Unticking narrows the range without writing a clamped price into the record
-    widget.cronos_checkbox.setChecked(False)
+    cronos_mode.set_enabled(False)
     widget.save_file()
     assert path.read_bytes()[2:4] == bytes([50000 >> 8, 50000 & 0xFF])
-    assert QSettings("HobbitDur", "FF8UltimateEditor").value("junkshop/cronos_checkbox", type=bool) is False
 
-    widget.cronos_checkbox.setChecked(True)
-    assert JunkshopWidget(game_data_folder=str(PROJECT_ROOT / "FF8GameData")).cronos_checkbox.isChecked()
-    QSettings("HobbitDur", "FF8UltimateEditor").remove("junkshop/cronos_checkbox")
+    cronos_mode.set_enabled(True)
+    again = JunkshopWidget(game_data_folder=str(PROJECT_ROOT / "FF8GameData"), file_registry=registry)
+    assert again.price_spinbox.maximum() == 655350                 # opened with the box ticked
 
 
 def test_the_cli_reads_and_writes_16_bit_prices_with_cronos(tmp_path):

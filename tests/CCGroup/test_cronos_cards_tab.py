@@ -26,9 +26,7 @@ def qapp():
 
 @pytest.fixture
 def settings(tmp_path):
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
-    settings.setValue("ccgroup/cronos_options", True)
-    return settings
+    return QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
 
 
 @pytest.fixture
@@ -49,7 +47,9 @@ def vanilla_after():
 def make_widget(settings, cards_csv):
     from CCGroup.ccgroup import CCGroupWidget
     from Common.fileregistry import FileRegistry
-    widget = CCGroupWidget(settings=settings, file_registry=FileRegistry())
+    registry = FileRegistry()
+    registry.cronos_mode.set_enabled(True)
+    widget = CCGroupWidget(settings=settings, file_registry=registry)
     widget.load_file(str(EXE))
     widget.load_card_table(str(cards_csv))
     return widget
@@ -72,10 +72,10 @@ def test_new_cards_shown_in_their_level(qapp, settings, cards_csv):
 
 def test_without_cronos_options_vanilla_order(qapp, settings, cards_csv):
     widget = make_widget(settings, cards_csv)
-    widget.cronos_checkbox.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     assert level_ids(widget, 7) == list(range(77, 88))
-    assert not widget.npc_card_game_widget.cronos_options_checkbox.isChecked()
-    widget.cronos_checkbox.setChecked(True)
+    assert not widget.npc_card_game_widget.cronos_mode.enabled and widget.add_card_button.isHidden()
+    widget.cronos_mode.set_enabled(True)
     assert level_ids(widget, 7)[0] == 110
     widget.deleteLater()
 
@@ -114,6 +114,6 @@ def test_npc_tab_levels_follow_the_table(qapp, settings, cards_csv):
     names = widget.npc_card_game_widget.card_images.names
     assert names[110] == "GIM52A"
     assert widget.npc_card_game_widget.card_images.pixmap(111, 32).width() == 32
-    widget.cronos_checkbox.setChecked(False)
+    widget.cronos_mode.set_enabled(False)
     assert cardlocation.nb_levels() == 7 and cardlocation.level_cards(7) == list(range(77, 88))
     widget.deleteLater()
