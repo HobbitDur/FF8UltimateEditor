@@ -125,6 +125,10 @@ Use **Audio output** to select your speakers or headphones for either Julia tab.
 Edits each item's buy price and sell price multiplier (the sell price the shop pays back is
 `(buy price / 10) * sell multiplier / 2`, rounded down like the game does, 1 G at least). Ported from the original Siren tool.
 
+With the **Cronos** box ticked, prices are read as Cronos's `ShopPriceStep5.hext` has the game do: buy prices in steps
+of 5 G instead of 10, sell price `(buy price / 5) * sell multiplier / 40` (each point is 0.5 % of the buy price instead
+of 5 %). The box changes how the file is read, not the file: tick it for Cronos's `price.bin` only.
+
 ### Adding items (FFNx AddMoreItems)
 FFNx's AddMoreItems lets a mod add items 199-255 and gives the player 255 inventory slots
 (English 2013 executable). Item ids are positions, so items are only added and removed at the end:
@@ -363,7 +367,7 @@ reference data load it automatically from `FF8GameData/`.
 | `ifrit-ai` | monster AI scripts in `c0m*.dat` | `export-md`, `compile-md` |
 | `solomon-ring` | `kernel.bin` (all data sections, field-level) | `list-sections`, `list-fields`, `get`, `set`, `export-csv`, `import-csv` |
 | `tonberry-shop` | shop inventories (`shop.bin`) | `export-csv`, `import-csv` |
-| `siren` | item prices (`price.bin`) | `export-csv`, `import-csv`, `set-price` |
+| `siren` | item prices (`price.bin`) | `export-csv`, `import-csv`, `set-price` (`--cronos`: Cronos's price steps) |
 | `junkshop` | weapon-upgrade recipes (`mwepon.bin`) | `export-csv`, `import-csv` (`--cronos`: 16-bit prices) |
 | `pupu-cargo` | item menu behaviour (`mitem.bin`) | `export-csv`, `import-csv` |
 | `pandemona` | GF refine formulas (`mngrp.bin`) | `export-csv`, `import-csv` |

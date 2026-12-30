@@ -11,11 +11,19 @@ class PriceEntry:
         - offset 3 (byte)  : unused padding (preserved as-is on save)
 
     The in-game sell price is (buy_price / 10) * sell_mult / 2, without its decimals (the game
-    never rounds up: 149.5 is sold 149) and at least 1 G (FF8_EN.exe 0x4EDC50 and 0x4EBBA0).
+    never rounds up: 149.5 is sold 149) and at least 1 G (FF8_EN.exe 0x4EDC50).
     Item id 0 ("Nothing") is a dummy entry with a price of 0.
+
+    Cronos (``cronos`` True): its ShopPriceStep5.hext makes the game read the same bytes in finer
+    steps, buy price = value at offset 0 * 5 and sell price = that value * sell_mult / 40, so one
+    point of multiplier is 0.5 % of the buy price (vanilla: 5 %). A vanilla record keeps its prices
+    there with its first value * 2 and its multiplier * 10.
     """
 
     PRICE_STEP = 10  # The game stores buy_price / 10 and multiplies it back by 10
+    SELL_DIVISOR = 2
+    CRONOS_PRICE_STEP = 5  # Cronos ShopPriceStep5.hext
+    CRONOS_SELL_DIVISOR = 40
 
     def __init__(self, item_id, name, price_div10=0, sell_mult=0, padding=0):
         self.item_id = item_id
@@ -23,20 +31,29 @@ class PriceEntry:
         self.price_div10 = price_div10
         self.sell_mult = sell_mult
         self.padding = padding  # Byte 3, unused by the game but kept to stay byte-perfect
+        self.cronos = False  # True: the prices are read and written in Cronos's steps (see the class doc)
+
+    @property
+    def price_step(self):
+        return self.CRONOS_PRICE_STEP if self.cronos else self.PRICE_STEP
+
+    @property
+    def sell_divisor(self):
+        return self.CRONOS_SELL_DIVISOR if self.cronos else self.SELL_DIVISOR
 
     @property
     def buy_price(self):
-        return self.price_div10 * self.PRICE_STEP
+        return self.price_div10 * self.price_step
 
     @buy_price.setter
     def buy_price(self, value):
-        self.price_div10 = int(value) // self.PRICE_STEP
+        self.price_div10 = max(0, min(int(value) // self.price_step, 0xFFFF))
 
     @property
     def sell_price(self):
         """The price the shop pays back when selling the item, without the Sell-High ability
         (display only)."""
-        return max(1, self.price_div10 * self.sell_mult // 2)
+        return max(1, self.price_div10 * self.sell_mult // self.sell_divisor)
 
     def to_bytes(self):
         return bytes([
@@ -63,6 +80,26 @@ class SirenManager:
         # Item names of an opened kernel.bin ({id: name}), over item.json's: the only names of
         # the items FFNx's AddMoreItems adds (199-255).
         self.item_names = {}
+        self.cronos = False  # Cronos's price steps (ShopPriceStep5.hext), see PriceEntry
+
+    @property
+    def price_step(self):
+        return PriceEntry.CRONOS_PRICE_STEP if self.cronos else PriceEntry.PRICE_STEP
+
+    @property
+    def sell_divisor(self):
+        return PriceEntry.CRONOS_SELL_DIVISOR if self.cronos else PriceEntry.SELL_DIVISOR
+
+    @property
+    def max_buy_price(self):
+        return 0xFFFF * self.price_step
+
+    def set_cronos(self, enabled):
+        """Read and write the prices in Cronos's steps or in the vanilla ones. The bytes of the
+        loaded entries are not changed, only how their prices read."""
+        self.cronos = bool(enabled)
+        for price_entry in self.price_entries:
+            price_entry.cronos = self.cronos
 
     def load_file(self, file_path):
         self.file_path = file_path
@@ -77,6 +114,7 @@ class SirenManager:
             padding = file_data[offset + 3]
             self.price_entries.append(
                 PriceEntry(item_id, self.get_item_name(item_id), price_div10, sell_mult, padding))
+        self.set_cronos(self.cronos)
 
     def save_file(self, file_path=""):
         if not file_path:
@@ -94,6 +132,7 @@ class SirenManager:
             return None
         item_id = len(self.price_entries)
         self.price_entries.append(PriceEntry(item_id, self.get_item_name(item_id)))
+        self.price_entries[-1].cronos = self.cronos
         return self.price_entries[-1]
 
     def remove_last_item(self):

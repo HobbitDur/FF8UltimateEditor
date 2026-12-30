@@ -1,9 +1,9 @@
 import os
 
-from PyQt6.QtCore import QSignalBlocker
+from PyQt6.QtCore import QSignalBlocker, QSettings
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                             QListWidget, QSpinBox, QGroupBox, QFormLayout)
+                             QListWidget, QSpinBox, QGroupBox, QFormLayout, QCheckBox)
 
 from Common.filebinding import FileBinding
 from Common.fileregistry import FileRegistry
@@ -19,7 +19,10 @@ class SirenWidget(QWidget):
 
     Ported from the original Siren tool: each item has a buy price (a multiple of 10) and a
     sell price multiplier. The sell price shown in shops is (buy / 10) * mult / 2, rounded down,
-    1 G at least."""
+    1 G at least.
+
+    The Cronos checkbox reads and writes the prices as Cronos's ShopPriceStep5.hext has the game
+    do: buy prices are multiples of 5 and the sell price is (buy / 5) * mult / 40."""
 
     def __init__(self, icon_path="Resources", game_data_folder="FF8GameData", file_registry=None):
         QWidget.__init__(self)
@@ -30,6 +33,18 @@ class SirenWidget(QWidget):
         self.game_data = GameData(game_data_folder)
         self.game_data.load_item_data()
         self.manager = SirenManager(self.game_data)
+        self.settings = QSettings("HobbitDur", "FF8UltimateEditor")
+
+        self.cronos_checkbox = QCheckBox("Cronos")
+        self.cronos_checkbox.setToolTip(
+            "Prices in finer steps, as Cronos's ShopPriceStep5.hext has the game read them:\n"
+            "buy price in steps of 5 G, each point of sell multiplier is 0.5 % of the buy price.\n"
+            "Unticked: the vanilla game, steps of 10 G and 5 %.\n"
+            "It changes how the file is read, not the file: tick it for Cronos's price.bin only\n"
+            "(a vanilla file shows half its buy prices here).")
+        self.cronos_checkbox.setChecked(self.settings.value("siren/cronos_checkbox", defaultValue=False, type=bool))
+        self.manager.set_cronos(self.cronos_checkbox.isChecked())
+        self.cronos_checkbox.toggled.connect(self._on_cronos_toggled)
 
         self.setWindowTitle("Siren")
         self.setWindowIcon(QIcon(os.path.join(icon_path, 'siren.ico')))
@@ -59,20 +74,16 @@ class SirenWidget(QWidget):
         self.item_name_label.setStyleSheet("font-size: 14pt; font-weight: bold;")
 
         self.buy_spinbox = QSpinBox()
-        self.buy_spinbox.setRange(0, 655350)  # uint16 price * 10
-        self.buy_spinbox.setSingleStep(10)
         self.buy_spinbox.setSuffix(" G")
-        self.buy_spinbox.setToolTip("Buy price in gils (stored as buy price / 10, so it is a multiple of 10)")
         self.buy_spinbox.valueChanged.connect(self._on_data_changed)
 
         self.sell_mult_spinbox = QSpinBox()
         self.sell_mult_spinbox.setRange(0, 255)
-        self.sell_mult_spinbox.setToolTip("Sell price multiplier")
         self.sell_mult_spinbox.valueChanged.connect(self._on_data_changed)
 
         self.sell_price_label = QLabel("0 G")
-        self.sell_price_label.setToolTip("Sell price = (buy price / 10) * sell multiplier / 2, rounded down like the game does, "
-                                         "1 G at least")
+        self.sell_formula_label = QLabel("")
+        self._show_price_steps()
 
         edit_group = QGroupBox("Prices")
         edit_form = QFormLayout()
@@ -80,7 +91,7 @@ class SirenWidget(QWidget):
         edit_form.addRow("Buy price:", self.buy_spinbox)
         edit_form.addRow("Sell price multiplier:", self.sell_mult_spinbox)
         edit_form.addRow("Sell price*:", self.sell_price_label)
-        edit_form.addRow(QLabel("*Sell price = (Buy price / 10) * Sell mult / 2, rounded down"))
+        edit_form.addRow(self.sell_formula_label)
         edit_group.setLayout(edit_form)
 
         self.editor_container = QWidget()
@@ -96,7 +107,12 @@ class SirenWidget(QWidget):
         main_editor_layout.addWidget(self.editor_container)
         main_editor_layout.addStretch(1)  # the editor keeps its natural width, the room is left after it
 
+        top_layout = QHBoxLayout()
+        top_layout.addWidget(self.cronos_checkbox)
+        top_layout.addStretch(1)
+
         main_layout = QVBoxLayout()
+        main_layout.addLayout(top_layout)
         main_layout.addLayout(main_editor_layout)
         self.setLayout(main_layout)
 
@@ -155,6 +171,31 @@ class SirenWidget(QWidget):
     def save_file(self):
         if self.manager.file_path:
             self.manager.save_file()
+
+    def _on_cronos_toggled(self, checked):
+        """Cronos's price steps on or off: the ranges and the shown prices follow; no byte changes until an edit."""
+        self.settings.setValue("siren/cronos_checkbox", checked)
+        self.manager.set_cronos(checked)
+        self._show_price_steps()
+        self.reload_selected_item()
+
+    def _show_price_steps(self):
+        """The buy price's range and step, and the formulas shown, of the current mode."""
+        step = self.manager.price_step
+        divisor = self.manager.sell_divisor
+        percent = f"{100 / (step * divisor):g}"
+        with QSignalBlocker(self.buy_spinbox):  # a narrower range must not write a clamped price
+            self.buy_spinbox.setRange(0, self.manager.max_buy_price)
+            self.buy_spinbox.setSingleStep(step)
+        self.buy_spinbox.setToolTip(
+            f"Buy price in gils (stored as buy price / {step}, so it is a multiple of {step})")
+        self.sell_mult_spinbox.setToolTip(f"Sell price multiplier: each point is {percent} % of the buy price")
+        self.sell_price_label.setToolTip(
+            f"Sell price = (buy price / {step}) * sell multiplier / {divisor}, rounded down like the game does, "
+            "1 G at least")
+        self.sell_formula_label.setText(
+            f"*Sell price = (Buy price / {step}) * Sell mult / {divisor}, rounded down\n"
+            f"(each point of multiplier is {percent} % of the buy price)")
 
     def reload_selected_item(self):
         price_entry = self._selected_price_entry()
