@@ -1087,7 +1087,7 @@ class _Interpreter:
         if 0x24 <= parameter <= 0x27:
             return self.scale[parameter - 0x24]
         if parameter == 0x28:
-            return self._assume(parameter, "GF summon data loaded", context.gf_loaded)
+            return self._assume(parameter, "magic, GF or limit effect running", context.gf_loaded)
         if parameter == 0x29:
             return self._assume(parameter, "number of targets", context.nb_target_hit)
         if parameter == 0x2A:
