@@ -369,8 +369,8 @@ class AIDecompilerTypeResolver:
         # Comparator
         if len(params) > 2:
             resolved_comparator = self._resolve_value(params[2], 'comparator')
-            if len(subject_info.get('comparators', [])) == 1:  # The game ignores the one written in the file
-                resolved_comparator = self._resolve_value(self.game_data.ai_data_json['list_comparator_ifritAI'].index(subject_info['comparators'][0]), 'comparator')
+            if len(subject_info.get('comparators', [])) == 1:  # The game does not read it: not written in the code
+                resolved_comparator = None
             resolved_params.append(resolved_comparator)
 
         # Right condition

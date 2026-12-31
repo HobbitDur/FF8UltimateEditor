@@ -1396,7 +1396,7 @@ class TestAIDecompiler:
     def test_if_status_of_all_enemies(self, decompiler: AIDecompiler):
         """The game ignores the team and the comparator of this condition: the code shows what it does"""
         code = self.normalize_code(decompiler.decompile([2, 20, 201, 3, 21, 0, 4, 0, 0, 35, 0, 0]))
-        assert code == self.normalize_code("if(STATUS OF ALL ENEMIES, ⩵, PROTECT) { stop(); }")
+        assert code == self.normalize_code("if(STATUS OF ALL ENEMIES, PROTECT) { stop(); }")
 
     def test_if_alive(self, decompiler: AIDecompiler):
         """Test decompiling if statement"""
@@ -1690,7 +1690,7 @@ class TestAIDecompiler:
         normalized = self.normalize_code(code)
         expected = self.normalize_code(
             """
-            if(STATUS_OF_ALL_ENEMIES, ⩵, PETRIFY)
+            if(STATUS_OF_ALL_ENEMIES, PETRIFY)
             {
                 stop();
             }

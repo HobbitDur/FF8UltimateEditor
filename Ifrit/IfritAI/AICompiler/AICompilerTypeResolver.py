@@ -424,6 +424,11 @@ class AICompilerTypeResolver:
         else:
             param_right_list = None
 
+        # A condition with only one comparator is written without it
+        only_comparator = subject_info.get('comparators', [])
+        if len(only_comparator) == 1 and len(params) == 2:
+            params.insert(1, Value(only_comparator[0]))
+
         # 5. Resolve each parameter
         resolved_params = []
 

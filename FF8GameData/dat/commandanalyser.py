@@ -1120,6 +1120,9 @@ class CommandAnalyser:
 
         if_text = op_info["text"]
         if_current_subject = [x for x in self.game_data.ai_data_json["if_subject"] if x["subject_id"] == subject_id]
+        known_comparators = if_current_subject[0].get("comparators", []) if if_current_subject else []
+        if len(known_comparators) == 1:  # The game does not read it
+            comparator = ':'
         list_param_possible_left = []
         list_param_possible_right = []
 
@@ -1344,8 +1347,9 @@ class CommandAnalyser:
         else:
             self.param_possible_list.append([{"id": op_code_left_condition_param, "data": "UNUSED"}])
         # List of "Comparator" possible list
-        self.param_possible_list.append([{"id": i, "data": self.game_data.ai_data_json["list_comparator"][i]} for i in
-                                         range(len(self.game_data.ai_data_json["list_comparator"]))])
+        self.param_possible_list.append([{"id": i, "data": data} for i, data in enumerate(self.game_data.ai_data_json["list_comparator"])
+                                         if not known_comparators or i == op_code_comparator
+                                         or self.game_data.ai_data_json["list_comparator_ifritAI"][i] in known_comparators])
         # List of "Right subject" possible list
         self.param_possible_list.append(list_param_possible_right)
         # List of "Jump1" possible list

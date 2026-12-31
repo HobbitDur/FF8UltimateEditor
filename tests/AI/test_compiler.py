@@ -1854,7 +1854,8 @@ class TestAICompiler:
 
     @pytest.mark.parametrize("old, new", [
         ("if(DEAD, ==, Edea) { stop; }", "if(IN_BATTLE, ==, Edea) { stop; }"),
-        ("if(STATUS_OF_ALL_IN, ENEMY_TEAM, ==, Protect) { stop; }", "if(STATUS_OF_ALL_ENEMIES, ==, Protect) { stop; }"),
+        ("if(STATUS_OF_ALL_IN, ENEMY_TEAM, ==, Protect) { stop; }", "if(STATUS_OF_ALL_ENEMIES, Protect) { stop; }"),
+        ("if(STATUS_OF_ALL_ENEMIES, ==, Protect) { stop; }", "if(STATUS_OF_ALL_ENEMIES, Protect) { stop; }"),
         ("if(LAST_ATTACKER_cOm_ID, ==, SELF) { stop; }", "if(LAST_ATTACKER_SLOT, ==, SELF) { stop; }"),
         ("if(SPECIAL_BYTE_CHECK, ==, UNKNOWN2) { stop; }", "if(SPECIAL_BYTE_CHECK, ==, POSSESS_PHOENIX) { stop; }"),
         ("if(TonberryCount80, ==, 1) { stop; }", "if(BiggsSecondFight, ==, 1) { stop; }"),
@@ -1864,7 +1865,7 @@ class TestAICompiler:
         assert compiler.compile(old) == compiler.compile(new)
 
     def test_if_status_of_all_enemies(self, compiler: AICompiler):
-        assert compiler.compile("if(STATUS_OF_ALL_ENEMIES, ==, Protect) { stop; }")[:6] == [2, 20, 200, 0, 21, 0]
+        assert compiler.compile("if(STATUS_OF_ALL_ENEMIES, Protect) { stop; }")[:6] == [2, 20, 200, 0, 21, 0]
 
     @pytest.mark.parametrize("code, error", [
         ("if(STATUS_OF_ALL_ENEMIES, !=, Protect) { stop; }", SubjectComparatorError),
