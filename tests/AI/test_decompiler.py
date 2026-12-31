@@ -1385,13 +1385,18 @@ class TestAIDecompiler:
         normalized = self.normalize_code(code)
         expected = self.normalize_code(
             """
-            if(DEAD, ⩵, ZELL)
+            if(IN BATTLE, ⩵, ZELL)
             {
                 stop();
             }
             """
         )
         assert expected == normalized
+
+    def test_if_status_of_all_enemies(self, decompiler: AIDecompiler):
+        """The game ignores the team and the comparator of this condition: the code shows what it does"""
+        code = self.normalize_code(decompiler.decompile([2, 20, 201, 3, 21, 0, 4, 0, 0, 35, 0, 0]))
+        assert code == self.normalize_code("if(STATUS OF ALL ENEMIES, ⩵, PROTECT) { stop(); }")
 
     def test_if_alive(self, decompiler: AIDecompiler):
         """Test decompiling if statement"""
@@ -1545,7 +1550,7 @@ class TestAIDecompiler:
         normalized = self.normalize_code(code)
         expected = self.normalize_code(
             """
-            if(ATTACKER, LAST_ATTACKER_COM_ID, ⩵, SELF)
+            if(ATTACKER, LAST_ATTACKER_SLOT, ⩵, SELF)
             {
                 stop();
             }
@@ -1685,7 +1690,7 @@ class TestAIDecompiler:
         normalized = self.normalize_code(code)
         expected = self.normalize_code(
             """
-            if(STATUS_OF_ALL_IN, ENEMY_TEAM, ⩵, PETRIFY)
+            if(STATUS_OF_ALL_ENEMIES, ⩵, PETRIFY)
             {
                 stop();
             }
@@ -1974,7 +1979,7 @@ class TestAIDecompiler:
             }
             if(VARB,SELF,≥,4)
             {
-                target(VARC_MASK);
+                target(VARC_SLOT_ID);
                 statChange(MAGIC,100%);
                 use(4);
                 var(varB,0);

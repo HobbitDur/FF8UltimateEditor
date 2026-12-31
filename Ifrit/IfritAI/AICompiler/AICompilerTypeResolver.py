@@ -9,7 +9,7 @@ from FF8GameData.dat.daterrors import ParamMagicIdError, ParamMagicTypeError, Pa
     ParamIntError, \
     ParamPercentError, ParamPercentElemError, ParamBoolError, ParamMonsterAbilityError, ParamLocalVarError, ParamBattleVarError, ParamGlobalVarError, \
     ParamInt16Error, ParamActivateError, ParamSlotIdError, ParamHpPercentError, SubjectIdTenError, ParamScanTextError, ParamInt32Error, \
-    ParamTargetAdvanceGenericError, ParamLocalVarAddParamError
+    ParamTargetAdvanceGenericError, ParamLocalVarAddParamError, SubjectComparatorError, SubjectTeamError
 from FF8GameData.gamedata import GameData
 from Ifrit.IfritAI.AICompiler.AIAST import *
 
@@ -171,7 +171,7 @@ class AICompilerTypeResolver:
             # Check if it's a named subject
             normalized_val = self._normalize_string(value_str)
             for subject in self.game_data.ai_data_json.get('if_subject', []):
-                if self._normalize_string(subject['short_text']) == normalized_val:
+                if normalized_val in [self._normalize_string(name) for name in [subject['short_text'], *subject.get('old_names', [])]]:
                     return subject['subject_id']
 
             # Not found as integer or named subject
@@ -339,6 +339,12 @@ class AICompilerTypeResolver:
             # subject10_right
             for subject10_right in self.game_data.ai_data_json.get('subject_left_10', []):
                 mappings['type_values']['subject10'][subject10_right["param_id"]] = subject10_right['right_type']
+            # Names used by the scripts written before a rename ("old_names" in the json)
+            for list_name, category, id_name in (('if_subject', 'subject_id', 'subject_id'), ('target_basic', 'target_basic', 'param_id'),
+                                                 ('subject_left_10', 'subject10', 'param_id'), ('special_byte_check', 'special_byte_check', 'id')):
+                for element in ai_data.get(list_name, []):
+                    for old_name in element.get('old_names', []):
+                        mappings['type_values'][category].setdefault(self._normalize_string(old_name), element[id_name])
             # attack_type
             for attack_type in self.game_data.ai_data_json.get('attack_type', []):
                 normalized = self._normalize_string(attack_type['type'])
@@ -378,6 +384,13 @@ class AICompilerTypeResolver:
                 node.params = ParamList(params=resolved_params)
         return node
 
+    def _get_subject10(self, name):
+        """The kind of attacker condition (subject 10) that has this name, or None"""
+        for item in self.game_data.ai_data_json['subject_left_10']:
+            if self._normalize_string(name) in [self._normalize_string(text) for text in [item['text'], *item.get('old_names', [])]]:
+                return item
+        return None
+
     def _resolve_if_command(self, node):
         """Special handling for IF command based on if_subject structure"""
 
@@ -387,8 +400,7 @@ class AICompilerTypeResolver:
         ## Managing the subject 10 case not mandatory
         subject_id = -1
         if not params[0].value.isdigit() and len(params) == 3:
-            subject10id_exist = next((item["param_id"] for item in  self.game_data.ai_data_json['subject_left_10'] if self._normalize_string(item["text"]) == self._normalize_string(params[0].value)), None)
-            if subject10id_exist is not None:
+            if self._get_subject10(params[0].value) is not None:
                 subject_id = 10
                 params.insert(0, Value(str(subject_id)))
         if subject_id == -1:
@@ -419,7 +431,14 @@ class AICompilerTypeResolver:
         resolved_params.append(Value(str(subject_id)))
 
         # Left condition
-        if left_type and len(params) == 4:
+        if left_type in ("const", "unused") and len(params) == 4 and not params[1].value.isdigit():
+            # A team written by hand where the game always checks the same one
+            team = self._resolve_value(params[1], "target_advanced_generic").value
+            if int(team) != 200:
+                raise SubjectTeamError(subject_info['short_text'], params[1].value)
+            params[1] = Value(str(param_left_list[0] if param_left_list else 0))
+            resolved_params.append(params[1])
+        elif left_type and len(params) == 4:
             resolved_left = self._resolve_value(params[1], left_type, param_left_list).value
             resolved_params.append(Value(str(resolved_left)))
         elif not left_type and len(params) == 3:  # Left param is not used
@@ -438,6 +457,10 @@ class AICompilerTypeResolver:
 
         # Comparator
         resolved_comparator = self._resolve_value(params[2], 'comparator').value
+        comparator_text = self.game_data.ai_data_json['list_comparator_ifritAI'][int(resolved_comparator)]
+        allowed = subject_info.get('comparators')
+        if allowed and comparator_text not in allowed:
+            raise SubjectComparatorError(subject_info['short_text'], comparator_text, allowed)
         resolved_params.append(Value(str(resolved_comparator)))
 
         # Right condition
@@ -446,8 +469,8 @@ class AICompilerTypeResolver:
                 if params[1].value.isdigit():
                     right_type = [x['right_type'] for x in self.game_data.ai_data_json['subject_left_10'] if int(params[1].value) == x['param_id']][0]
                 else:
-                    right_type = [x['right_type'] for x in self.game_data.ai_data_json['subject_left_10'] if self._normalize_string(params[1].value) == self._normalize_string(x['text'])][0]
-            except IndexError:
+                    right_type = self._get_subject10(params[1].value)['right_type']
+            except (IndexError, TypeError):
                 raise SubjectIdTenError(str(params[1]))
         if right_type == "const" :  # Right param is not used
             params.insert(3, Value(str(param_right_list[0]), size=2))

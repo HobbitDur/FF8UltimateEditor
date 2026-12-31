@@ -1247,7 +1247,9 @@ class CommandAnalyser:
             self.type_data.append(right_param_type)
             if right_param_type:
                 if right_param_type == 'hp_percent':
-                    right_subject = {'text': '{}%', 'param': op_code_right_condition_param * 10}
+                    # 10 is 25%, and a value out of the list is the number of HP itself
+                    percent = [x['data'] for x in self.game_data.ai_data_json['hp_percent'] if x['id'] == op_code_right_condition_param]
+                    right_subject = {'text': '{}', 'param': percent[0] if percent else f"{op_code_right_condition_param} HP"}
                 elif right_param_type == 'alive':
                     right_subject = {'text': 'ALIVE', 'param': ''}
                 elif right_param_type == "const":

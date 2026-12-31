@@ -185,6 +185,16 @@ class ComparatorError(AICodeError):
         super().__init__(f"Unexpected comparator: {comparator}")
 
 
+class SubjectComparatorError(AICodeError):
+    def __init__(self, subject: str, comparator: str, allowed: List[str]):
+        super().__init__(f"The game only knows {' and '.join(allowed)} for {subject}, not {comparator}")
+
+
+class SubjectTeamError(AICodeError):
+    def __init__(self, subject: str, team: str):
+        super().__init__(f"{subject} always checks the enemies of the monster, it can't check {team}")
+
+
 class SubjectIdError(AICodeError):
     def __init__(self, subject_id: str):
         super().__init__(f"Unexpected subject_id: {subject_id}")

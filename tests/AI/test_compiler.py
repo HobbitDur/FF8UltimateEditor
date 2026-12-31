@@ -11,7 +11,8 @@ from FF8GameData.dat.daterrors import ParamBattleTextError, ParamAptitudeError, 
     ParamMonsterAbilityError, ParamLocalVarError, ParamBattleVarError, ParamGlobalVarError, ParamTargetSlotError, ParamBoolError, \
     ParamAttackAnimationError, ParamInt16Error, ParamActivateError, ParamSceneOutSlotIdError, ParamMagicTypeError, ParamGfError, \
     ParamSlotIdEnableError, \
-    ParamCardError, ParamItemError, ParamSlotIdError, ParamScanTextError, ParamTargetAdvanceGenericError, SubjectIdError
+    ParamCardError, ParamItemError, ParamSlotIdError, ParamScanTextError, ParamTargetAdvanceGenericError, SubjectIdError, \
+    SubjectComparatorError, SubjectTeamError
 from FF8GameData.gamedata import GameData
 from Ifrit.IfritAI.AICompiler.AICompiler import AICompiler
 
@@ -1838,7 +1839,7 @@ class TestAICompiler:
             """
         source_code_type = \
             """
-            if(DEAD, ==, Edea)
+            if(IN_BATTLE, ==, Edea)
             {
                 stop;
             }
@@ -1850,6 +1851,29 @@ class TestAICompiler:
 
         assert code_raw_compiled == expected, f"Expected {expected}, got {code_raw_compiled}"
         assert code_type_compiled == expected, f"Expected {expected}, got {code_type_compiled}"
+
+    @pytest.mark.parametrize("old, new", [
+        ("if(DEAD, ==, Edea) { stop; }", "if(IN_BATTLE, ==, Edea) { stop; }"),
+        ("if(STATUS_OF_ALL_IN, ENEMY_TEAM, ==, Protect) { stop; }", "if(STATUS_OF_ALL_ENEMIES, ==, Protect) { stop; }"),
+        ("if(LAST_ATTACKER_cOm_ID, ==, SELF) { stop; }", "if(LAST_ATTACKER_SLOT, ==, SELF) { stop; }"),
+        ("if(SPECIAL_BYTE_CHECK, ==, UNKNOWN2) { stop; }", "if(SPECIAL_BYTE_CHECK, ==, POSSESS_PHOENIX) { stop; }"),
+        ("if(TonberryCount80, ==, 1) { stop; }", "if(BiggsSecondFight, ==, 1) { stop; }"),
+        ("target(varC_MASK);", "target(varC_SLOT_ID);"),
+    ])
+    def test_old_names_still_compile(self, compiler: AICompiler, old, new):
+        assert compiler.compile(old) == compiler.compile(new)
+
+    def test_if_status_of_all_enemies(self, compiler: AICompiler):
+        assert compiler.compile("if(STATUS_OF_ALL_ENEMIES, ==, Protect) { stop; }")[:6] == [2, 20, 200, 0, 21, 0]
+
+    @pytest.mark.parametrize("code, error", [
+        ("if(STATUS_OF_ALL_ENEMIES, !=, Protect) { stop; }", SubjectComparatorError),
+        ("if(ALIVE, <, Rinoa) { stop; }", SubjectComparatorError),
+        ("if(STATUS_OF_ALL_IN, ALLY_TEAM, ==, Protect) { stop; }", SubjectTeamError),
+    ])
+    def test_condition_the_game_does_not_know(self, compiler: AICompiler, code, error):
+        with pytest.raises(error):
+            compiler.compile(code)
 
     def test_if_alive(self, compiler: AICompiler):
         source_code_raw = \
