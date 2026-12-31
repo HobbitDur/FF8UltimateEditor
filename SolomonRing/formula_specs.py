@@ -1271,8 +1271,8 @@ def _crit_chance(value, P, entry):
                 "a random byte (0-255) ≤ it crits, doubling physical damage. (The wiki's old "
                 "255×(critBonus+LUCK)/255 is the same value — the ×255/255 is a no-op.) Verified "
                 "for Weapons, Enemy attacks, Blue Magic and Shot - all four feed the identical roll.",
-        "latex": r"P(crit) = \frac{value + LUCK}{256}",
-        "latex_sub": rf"\frac{{{value} + {luck}}}{{256}}\approx {pct:.1f}\%",
+        "latex": r"P(crit) = \frac{value + LUCK + 1}{256}",
+        "latex_sub": rf"\frac{{{value} + {luck} + 1}}{{256}}\approx {pct:.1f}\%" if thr > 0 else r"P(crit) = 0",
     }
 
 
@@ -1300,7 +1300,7 @@ def _crit_chance_monster(value, P, entry):
         "note": "Damage_RollCrit @0x492b30 adds the attacker's LUCK (charaStat[5]) to this value, "
                 "but a monster's LUCK is hard-set to 0 by setMonsterInfoFromDatInfoSection "
                 "@0x48bbd0 and never changes - monsters have no LUCK stat in their .dat. So for "
-                "enemy attacks the chance is exactly thisValue/256 and this byte is the ONLY source "
+                "enemy attacks the chance is exactly (thisValue + 1)/256 (0 for 0) and this byte is the ONLY source "
                 "of crits for a monster. A crit doubles the physical damage (and fires the white "
                 "screen flash). Only the physical Attack Types use it: Physical (1), % Physical (7), "
                 "Renzokuken finisher (9), Kamikaze (18), Everyone's Grudge (34), Physical ignore VIT (36)"
@@ -1308,9 +1308,9 @@ def _crit_chance_monster(value, P, entry):
                 + " - on any other Attack Type this byte is inert.",
         # No \underbrace / \text here: matplotlib's mathtext (formula_latex.render) doesn't
         # support them and would silently fall back to the plain-text formula.
-        "latex": r"P(crit) = \frac{value + LUCK_{monster}}{256} = \frac{value}{256}"
+        "latex": r"P(crit) = \frac{value + LUCK_{monster} + 1}{256} = \frac{value + 1}{256}"
                  r"\quad (LUCK_{monster} = 0)",
-        "latex_sub": rf"\frac{{{value} + 0}}{{256}}\approx {pct:.1f}\%",
+        "latex_sub": rf"\frac{{{value} + 0 + 1}}{{256}}\approx {pct:.1f}\%" if thr > 0 else r"P(crit) = 0",
     }
 
 
