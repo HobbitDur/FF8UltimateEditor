@@ -4,7 +4,7 @@
     # Enemy turn
     # Counter-attack
     # Death
-    # Before dying or taking a hit
+    # Pre-counter
 
 The code is the IfritAI language (the one the IfritAI tab edits). Only the code blocks are read
 back, by position: the titles and any text outside the blocks are free.
@@ -17,7 +17,7 @@ from lark.exceptions import UnexpectedInput
 from FF8GameData.dat.daterrors import AICodeError
 from .common import SectionFileError
 
-AI_SECTION_TITLES = ["# Init code", "# Enemy turn", "# Counter-attack", "# Death", "# Before dying or taking a hit"]
+AI_SECTION_TITLES = ["# Init code", "# Enemy turn", "# Counter-attack", "# Death", "# Pre-counter"]
 
 
 def ai_data_to_md(ai_data, decompiler) -> str:

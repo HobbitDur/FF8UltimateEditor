@@ -2540,7 +2540,7 @@ class AIData:
                                                      'pretty_name': 'Offset counterattack'}
     SECTION_BATTLE_SCRIPT_AI_OFFSET_DEATH = {'offset': 0x0C, 'size': 4, 'byteorder': 'little', 'name': 'offset_death', 'pretty_name': 'Offset death'}
     SECTION_BATTLE_SCRIPT_AI_OFFSET_BEFORE_DYING_OR_HIT = {'offset': 0x10, 'size': 4, 'byteorder': 'little', 'name': 'offset_before_dying_or_hit',
-                                                           'pretty_name': 'Offset before dying or getting hit'}
+                                                           'pretty_name': 'Offset pre-counter'}
     SECTION_BATTLE_SCRIPT_AI_OFFSET_LIST_DATA = [SECTION_BATTLE_SCRIPT_AI_OFFSET_INIT_CODE, SECTION_BATTLE_SCRIPT_AI_OFFSET_ENNEMY_TURN,
                                                  SECTION_BATTLE_SCRIPT_AI_OFFSET_COUNTERATTACK, SECTION_BATTLE_SCRIPT_AI_OFFSET_DEATH,
                                                  SECTION_BATTLE_SCRIPT_AI_OFFSET_BEFORE_DYING_OR_HIT]
@@ -2582,7 +2582,7 @@ class AIData:
     COLOR_LIST = ["Darkgrey", "Grey", "Yellow", "Red", "Green", "Blue", "Purple", "White",
                   "DarkgreyBlink", "GreyBlink", "YellowBlink", "RedBlink", "GreenBlink", "BlueBlink", "PurpleBlink", "WhiteBlink"]
     LOCATION_LIST = ["Galbadia", "Esthar", "Balamb", "Dollet", "Timber", "Trabia", "Centra", "Horizon"]
-    AI_CODE_NAME_LIST = ["Initialization fight", "Enemy turn", "Counter-Attack", "Death", "Before dying or taking a hit", "End"]
+    AI_CODE_NAME_LIST = ["Initialization fight", "Enemy turn", "Counter-Attack", "Death", "Pre-counter", "End"]
     # Shown as the damage taken % (900 - stored byte x 10): 100 = normal, 200 = double, 0 = none,
     # negative = absorbs. The whole byte range is offered (byte 255 .. 0), not just what vanilla
     # uses (-100 .. 400), so a modded value is never clamped.
@@ -2608,5 +2608,5 @@ class AIData:
     STAT_MIN_VAL = 0
     STAT_MAX_VAL = 255
     AI_DATA_PATH = os.path.join("Resources", "ai_vanilla.json")
-    AI_SECTION_LIST = ['Init code', 'Enemy turn', 'Counter-attack', 'Death', 'Before dying or taking a hit']
+    AI_SECTION_LIST = ['Init code', 'Enemy turn', 'Counter-attack', 'Death', 'Pre-counter']
     COLOR = "#0055ff"
