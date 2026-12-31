@@ -130,6 +130,24 @@ def _texture_words(geometry):
     return words
 
 
+@pytest.mark.parametrize("monster_id", ROUNDTRIP_IDS)
+def test_section_trailer_covers_the_rebuilt_mesh(qapp, game_data, decompiler, monster_id, tmp_path):
+    """The game reserves 8 bytes per vertex of the biggest object, read from the section trailer.
+    The import merges the objects (c0m001: 9 objects, 570 vertices, trailer 146): keeping the old
+    value would make the game write past this memory."""
+    dat = BATTLE_DIR / f"c0m{monster_id}.dat"
+    if not dat.exists():
+        pytest.skip(f"{dat.name} not available")
+    monster = _load(dat, game_data, decompiler)
+    original = monster.geometry_data
+    biggest = max(sum(len(group.vertices) for group in obj.vertices_data) for obj in original.object_data)
+    assert original.end == biggest
+    glb = tmp_path / "model.glb"
+    GltfExporter(_Holder(monster)).export(str(glb))
+    rebuilt = GltfImporter().import_geometry(str(glb), original_end=original.end)
+    assert rebuilt.end >= max(sum(len(group.vertices) for group in obj.vertices_data) for obj in rebuilt.object_data)
+
+
 # c0m121: five textures over the pages 0xAA, 0xAB and 0xAC; c0m089: has see-through faces
 @pytest.mark.parametrize("monster_id", ROUNDTRIP_IDS + ["089", "121"])
 @pytest.mark.parametrize("zeroed", [False, True], ids=["original", "saved_by_old_import"])

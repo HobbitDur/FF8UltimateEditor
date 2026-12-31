@@ -90,8 +90,9 @@ class GltfImporter:
                         original_geometry: GeometrySection = None) -> GeometrySection:
         """Read ``glb_path`` and return a rebuilt :class:`GeometrySection`.
 
-        ``original_end`` is written verbatim into the section trailer (its exact
-        meaning is unknown; preserving the source value keeps the file valid).
+        The section trailer is the vertex count of the biggest object: the game reserves the memory
+        where it transforms the vertices from it (BS_ReserveGroupVertexWorkspace 0x507010). The rebuilt
+        mesh is one object, so it is its vertex count, never below ``original_end``.
         ``original_geometry`` is the mesh being replaced: the glb has no TPage word,
         so each face takes the one the original uses with the same CLUT.
         """
@@ -172,7 +173,7 @@ class GltfImporter:
         geometry.nb_object = 1
         geometry.object_data = [obj]
         geometry.offset = [4 + 4 * geometry.nb_object]   # header: nb_object + offset table
-        geometry.end = original_end if original_end is not None else total_vertices
+        geometry.end = max(total_vertices, original_end or 0)
 
         self.stats = {
             "vertices": total_vertices,
