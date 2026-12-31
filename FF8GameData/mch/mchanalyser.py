@@ -67,13 +67,14 @@ def _signed12(value: int) -> int:
     return value - 0x1000 if value >= 0x800 else value
 
 
-def mch_texture_id(tex_group: int, command: int, flags: int) -> int:
+def mch_texture_id(tex_group: int, depth_bias: int, flags: int) -> int:
     """Face texture id carrying every per-face attribute the engine reads besides geometry, so
     they survive the viewer and a glTF round trip (material ff8_texture_<id>):
-    bits 0-2 = TIM group (face +0x36), bit 3 = bit 0x04 of the face word +0x08, bits 8-15 = the
-    primitive command byte +0x1D (bit 0x02 = PSX ABE: STP texels blend only on ABE faces).
-    Decoded back with mch_texture_group / mch_texture_is_semi / mch_face_command / mch_face_flags."""
-    return (tex_group & 0x7) | (((flags >> 2) & 1) << 3) | ((command & 0xFF) << 8)
+    bits 0-2 = TIM group (face +0x36), bit 3 = bit 0x04 of the face word +0x08 (semi-transparent
+    face: only there do the STP texels blend), bits 8-15 = the depth bias +0x1D (127 = none: the
+    face is drawn as if (value - 127) / 8 nearer).
+    Decoded back with mch_texture_group / mch_texture_is_semi / mch_face_depth_bias."""
+    return (tex_group & 0x7) | (((flags >> 2) & 1) << 3) | ((depth_bias & 0xFF) << 8)
 
 
 def mch_texture_group(tex_id: int) -> int:
@@ -81,16 +82,12 @@ def mch_texture_group(tex_id: int) -> int:
 
 
 def mch_texture_is_semi(tex_id: int) -> bool:
-    """ABE face: its STP texels blend (semi-transparent texture variant)."""
-    return bool(mch_face_command(tex_id) & 0x02)
-
-
-def mch_face_command(tex_id: int) -> int:
-    return (tex_id >> 8) & 0xFF
-
-
-def mch_face_flag_04(tex_id: int) -> bool:
+    """Semi-transparent face: its STP texels blend (semi-transparent texture variant)."""
     return bool(tex_id & 0x08)
+
+
+def mch_face_depth_bias(tex_id: int) -> int:
+    return (tex_id >> 8) & 0xFF
 
 
 class FieldModel:
@@ -213,11 +210,10 @@ def parse_model_data(data, base: int, vertex_scale_factor: float = 1.0) -> Field
             uv._v = data[face_pos + 0x2C + 2 * j + 1]
             uvs.append(uv)
         tex_group = _u16(data, face_pos + 0x36)
-        # Byte 0x1D is the render-primitive command byte (Field_Chara-
-        # CreateModelInstance / sub_531310); bit 0x02 = ABE (PSX semi-
-        # transparency enable). STP-flagged texels only blend on ABE faces,
-        # so ABE faces use the "semi" texture and the rest the "opaque" one.
-        # The tex id carries it, with the face word +0x08 flag: see mch_texture_id().
+        # Bit 0x04 of the face word +0x08 makes the face semi-transparent (Field_Chara-
+        # CreateModelInstance). STP-flagged texels only blend on these faces, so they use
+        # the "semi" texture and the rest the "opaque" one. The tex id carries it, with
+        # the depth bias +0x1D: see mch_texture_id().
         tex_id = mch_texture_id(tex_group, data[face_pos + 0x1D], _u16(data, face_pos + 0x08))
 
         if opcode == MCH_TRIANGLE_OPCODE:
@@ -253,7 +249,7 @@ def parse_model_data(data, base: int, vertex_scale_factor: float = 1.0) -> Field
 def _face_record(template: bytes, opcode: int, indexes, uvs, tex_id: int) -> bytes:
     """One 64-byte face from a template face of the model. The engine (sub_531310 command 17)
     reads only the opcode, the s16 at 0x08 (bit 0x04 semi-transparency), the vertex indexes
-    (0x0C), the primitive command byte 0x1D (bit 0x02 = ABE), the UVs (0x2C) and the TIM index
+    (0x0C), the depth bias 0x1D, the UVs (0x2C) and the TIM index
     (0x36): the rest is copied from the template."""
     record = bytearray(template)
     record[0:4] = opcode.to_bytes(4, 'little')
@@ -263,9 +259,9 @@ def _face_record(template: bytes, opcode: int, indexes, uvs, tex_id: int) -> byt
         u, v = uvs[slot] if slot < len(uvs) else (0, 0)
         record[0x2C + 2 * slot] = u & 0xFF
         record[0x2D + 2 * slot] = v & 0xFF
-    record[0x1D] = mch_face_command(tex_id)
+    record[0x1D] = mch_face_depth_bias(tex_id)
     flags = _u16(record, 0x08) & ~0x04
-    if mch_face_flag_04(tex_id):
+    if mch_texture_is_semi(tex_id):
         flags |= 0x04
     record[0x08:0x0A] = flags.to_bytes(2, 'little')
     record[0x36:0x38] = mch_texture_group(tex_id).to_bytes(2, 'little')
