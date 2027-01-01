@@ -16,6 +16,7 @@ from SolomonRing.formula_popup import FormulaPopup
 from SolomonRing.attack_behaviour import AttackBehaviourPanel
 from SolomonRing.duel_buttons_panel import DuelButtonsPanel
 from SolomonRing.gf_learn_panel import GfLearnPanel
+from SolomonRing.slot_array_panel import SlotArrayPanel
 from SmallWidget.listsearchbar import ListSearchBar
 from SmallWidget.nowheel import NoWheelComboBox, NoWheelSpinBox
 
@@ -186,6 +187,7 @@ class KernelSectionTab(QWidget):
         self._formula_popup = None       # single live formula preview window for this tab
         self._attack_behaviour_panel = None
         self._learn_panel = None         # G-Forces: the learn slots + learn tree
+        self._slot_panel = None          # Slot Array: the sets by row and column
 
         self._entries = []
         self._borrowed_names = {}        # entry index -> name from another section (set_borrowed_names)
@@ -610,6 +612,13 @@ class KernelSectionTab(QWidget):
             vbox.addWidget(self._duel_panel)
             return
 
+        # Selphie's Slot: the set ids as the game reads them, 5 rows of 12 columns (18 with the Cronos box).
+        if fields and fields[0].get("lookup") == "slot_set_summary":
+            self._slot_panel = SlotArrayPanel(self, fields)
+            self._enable_syncs.append(self._slot_panel.refresh)
+            vbox.addWidget(self._slot_panel)
+            return
+
         # Group fields by editor kind so like-widgets line up: spinboxes, then combos, then
         # bitfields; fields sharing a "row" stay on one line together.
         row_order = []
@@ -881,6 +890,8 @@ class KernelSectionTab(QWidget):
             button.setVisible(self._cronos)
         if getattr(self, "_duel_panel", None) is not None:
             self._duel_panel.set_cronos(self._cronos)     # a Duel pair in its kept order (bit 0x400)
+        if self._slot_panel is not None:
+            self._slot_panel.set_cronos(self._cronos)     # Slot's 12 or 18 columns
         for sync in self._enable_syncs:
             sync()
         if self._formula_popup is not None:
@@ -1656,3 +1667,5 @@ class KernelSectionTab(QWidget):
             self._attack_behaviour_panel.refresh()
         if self._learn_panel is not None:
             self._learn_panel.refresh()
+        if self._slot_panel is not None:
+            self._slot_panel.fit()

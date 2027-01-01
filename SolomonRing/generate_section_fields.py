@@ -606,21 +606,33 @@ sec(26, 1, ["Name"], [("Data", [
 
 # 27: Slot array -------------------------------------------------------------
 # One 60-byte table (was 60 x 1-byte subsections). Each byte is the slot-set id
-# used for that roll position; presented as a 10-wide grid instead of 60 pages.
+# used for that roll position: 5 rows of 12 columns (slot_array_panel.py draws them).
+# Cronos's SlotColumns.hext reads the same 12 bytes a row as 18 columns, two in each byte.
 slot_fields = []
 for i in range(60):
     f = {"name": f"slot_{i}", "offset": i, "size": 1,
-         "label": str(i), "group": "Slot roll table (set id per position)",
-         "row": f"slot_row_{i // 10}",
+         "label": f"Row {i // 12}, column {i % 12}", "group": "Slot sets by row and column",
          "lookup": "slot_set_summary", "dynamic_lookup": True,
          "help": "Slot-set id (0-15) - index into the Selphie limit-break sets (section 28) "
-                 "selected for this roll position. The dropdown is built live from whatever "
+                 "selected for this row and column. The dropdown is built live from whatever "
                  "kernel.bin is currently loaded, listing each set's actual 8 spells (a static "
                  "list can't work here - a different file could have different spells in each "
                  "set). Use the button above to jump to Slot Sets and edit a set's contents."}
+    f["hidden_with_cronos"] = True
     if i == 0:
         f["jump_to_section"] = (28, "Slot Sets")
     slot_fields.append(f)
+for row in range(5):
+    for column in range(18):
+        high = column % 2 == 0
+        slot_fields.append({
+            "name": f"slot_r{row}_c{column}", "offset": 12 * row + column // 2, "size": 1,
+            "mask": 0xF0 if high else 0x0F, "shift": 4 if high else 0,
+            "label": f"Row {row}, column {column}", "group": "Slot sets by row and column",
+            "lookup": "slot_set_summary", "dynamic_lookup": True, "cronos_only": True,
+            "vanilla_field": f"slot_{12 * row + column}" if column < 12 else "",
+            "help": "Cronos (SlotColumns.hext): slot-set id (0-15) of this row and column, in the "
+                    f"{'high' if high else 'low'} half of the byte."})
 sections["27"] = {"section_id": 27, "fields": slot_fields}
 
 # 28: Selphie limit break sets (8 magic/count pairs) -------------------------

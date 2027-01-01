@@ -193,10 +193,12 @@ def _cmd_import_csv(args) -> int:
             # re-encode it (vanilla kernel text is compressed) for nothing.
             if row[1 + text_index] != entry.get_text(text_index):
                 entry.set_text(text_index, row[1 + text_index])
-        for field_index, name in enumerate(field_names):
-            cell = row[1 + len(text_labels) + field_index]
-            if str(cell).strip() and int(cell) != entry.get(name):
-                entry.set(name, int(cell))
+        # The changed cells first, then the writes: two fields can read the same byte (the Slot array's 12 vanilla and
+        # 18 Cronos columns), and the one left as it was must not undo the other.
+        cells = zip(field_names, row[1 + len(text_labels):])
+        changed = [(name, int(cell)) for name, cell in cells if str(cell).strip() and int(cell) != entry.get(name)]
+        for name, value in changed:
+            entry.set(name, value)
         applied += 1
     kernel.save(args.output or args.input)
     print(f"[ok] Section {args.section}: {applied} entries applied, written to {args.output or args.input}")

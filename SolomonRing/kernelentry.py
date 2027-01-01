@@ -2,6 +2,15 @@ from FF8GameData.gamedata import GameData
 from FF8GameData.kernel.kernelsubsectiondata import SubSectionData
 
 
+
+def slot_array_is_packed(entry) -> bool:
+    """Whether a Slot array (section 27) holds Cronos's 18 columns a row, two in each byte (SlotColumns.hext), and not the
+    vanilla 12. A byte of the vanilla table is a set id, 0 to 15, and its last three columns are used; the 18 columns
+    leave the last three bytes of each row at 0."""
+    table = [entry.get(f"slot_{i}") for i in range(60)]
+    return any(byte > 15 for byte in table) and not any(byte for i, byte in enumerate(table) if i % 12 >= 9)
+
+
 class KernelEntry:
     """Generic accessor for a single entry (subsection) of a kernel data section.
 
@@ -48,7 +57,8 @@ class KernelEntry:
             # An empty slot holds no flag: only the field that names the slot's content reads as "None".
             return mask if "pair_bit" in field else 0
         # The Duel's order bit (two buttons, the higher one first) comes with the buttons it orders.
-        return (raw & (mask | field.get("order_bit", 0))) if mask is not None else raw
+        value = (raw & (mask | field.get("order_bit", 0))) if mask is not None else raw
+        return value >> field.get("shift", 0)
 
     def set(self, field_name: str, value: int):
         """Write ``value`` into this field. When the field def carries a ``mask``
@@ -56,12 +66,13 @@ class KernelEntry:
         battle-command menu-flags byte split into a 3-bit flag group and a 5-bit
         submenu id), only the masked bits are touched - the other fields sharing
         that byte are read-modify-write preserved. A field with an ``empty`` word
-        (Zell's Duel buttons) goes through _slot_word instead."""
+        (Zell's Duel buttons) goes through _slot_word instead. ``shift``: the value read and given
+        is the masked one without its low zeros (a Slot set in the high half of a byte)."""
         field = self._fields[field_name]
         offset = field["offset"] - self._payload_start
         size = field["size"]
         mask = field.get("mask")
-        value = int(value)
+        value = int(value) << field.get("shift", 0)
         if mask is not None:
             raw = int.from_bytes(self._payload[offset: offset + size], "little")
             if "empty" in field:
