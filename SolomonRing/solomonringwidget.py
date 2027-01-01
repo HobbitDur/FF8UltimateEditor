@@ -18,14 +18,15 @@ from SolomonRing.kernelentry import KernelEntry
 from SolomonRing.kernelsectiontab import KernelSectionTab
 from SolomonRing.commandanimationpanel import CommandAnimationPanel
 from SolomonRing.commandtypes import command_type_options, FIRST_DLL_TYPE, LAST_DLL_TYPE
+from SolomonRing.slot_page import SlotPage
 from SolomonRing.battle_setup import SETUP as BATTLE_SETUP
 from SolomonRing.cronos_elemdef import (CronosElemDefDialog, GF_COUNT, CHARA_COUNT, MAGIC_PAGE, GF_PAGE,
                                         CHARACTER_PAGE)
 
 
 # One top-level tab per kernel section (a kernel section == a tab). Order follows the
-# section ids. Format kept as (tab title, [(section_id, sub-tab label)]) so multi-section
-# groups are still possible if ever needed; here every group is a single section.
+# section ids. (tab title, [(section_id, sub-tab label)]): every group is a single section but
+# Selphie's Slot, whose two sections only make sense together.
 TAB_LAYOUT = [
     ("Battle Commands", [(1, "Battle Commands")]),
     ("Magic", [(2, "Magic")]),
@@ -53,8 +54,7 @@ TAB_LAYOUT = [
     ("Duel Params", [(24, "Duel Params")]),
     ("Rinoa 1", [(25, "Rinoa 1")]),
     ("Rinoa 2", [(26, "Rinoa 2")]),
-    ("Slot Array", [(27, "Slot Array")]),
-    ("Slot Sets", [(28, "Slot Sets")]),
+    ("Selphie's Slot", [(27, "Slot Array"), (28, "Slot Sets")]),     # one page for both: slot_page.py
     ("Devour", [(29, "Devour")]),
     ("Misc", [(30, "Misc")]),
     ("Misc Text", [(31, "Misc Text")]),
@@ -204,12 +204,16 @@ class SolomonRingWidget(QWidget):
         for tab in self._section_tabs.values():
             tab.refresh_dynamic_combos(lookups=("attack_animation", "attack_type"))
             tab.set_cronos(enabled)   # the bytes a Cronos DLL gives a meaning (RevivePercent's revive %)
+        self.slot_page.refresh()
 
     def file_bindings(self):
         """kernel.bin, icon.sp1 for the Duel's pad icons, and the read-only battle files imported for animation
         previews."""
         preview = self.command_animation_panel
         return [self.kernel_binding, self.icon_binding] + (preview.file_bindings() if preview else [])
+
+    SLOT_ARRAY_SECTION = 27
+    SLOT_SETS_SECTION = 28
 
     def _build_group(self, entries):
         if len(entries) == 1:
@@ -239,6 +243,10 @@ class SolomonRingWidget(QWidget):
             if section_id == itemids.BATTLE_ITEM_SECTION:
                 self._add_battle_use_button(tab)
             return tab
+        if entries[0][0] == self.SLOT_ARRAY_SECTION:
+            array_tab, sets_tab = (self._make_section_tab(section_id) for section_id, _ in entries)
+            self.slot_page = SlotPage(array_tab, sets_tab, self.registry, self._refresh_slot_set_summaries)
+            return self.slot_page
         inner = QTabWidget()
         inner.setTabPosition(QTabWidget.TabPosition.West)
         for section_id, label in entries:
@@ -313,7 +321,6 @@ class SolomonRingWidget(QWidget):
         else:
             pool_callback, pool_tooltip = None, None
         tab = KernelSectionTab(self.game_data, self.registry, config,
-                               jump_callback=self._jump_to_section,
                                add_entry_callback=add_entry_callback,
                                remove_entry_callback=remove_entry_callback,
                                protected_count=self._protected_entry_count(section_id, static_config),
@@ -338,8 +345,7 @@ class SolomonRingWidget(QWidget):
             dirty_state.mark()
 
     def _section_name(self, section_id):
-        return next(title for title, sections in TAB_LAYOUT
-                    if any(sid == section_id for sid, _label in sections))
+        return next(label for _title, sections in TAB_LAYOUT for sid, label in sections if sid == section_id)
 
     def _entry_name(self, section_id, index, entry):
         return entry.display_name(f"{self._section_name(section_id)} {index}")
@@ -352,13 +358,6 @@ class SolomonRingWidget(QWidget):
         if not config.get("ability_pool"):
             return static_config.get("number_sub_section") or 0
         return 1 if section_id == self._ability_section_ids()[0] else 0
-
-    def _jump_to_section(self, section_id):
-        # TAB_LAYOUT groups are all single-section today, so a top-level tab index is
-        # enough; a future multi-section group would also need to pick the right inner tab.
-        index = self._tab_index_by_section.get(section_id)
-        if index is not None:
-            self.tabs.setCurrentIndex(index)
 
     # ------------------------------------------------------------------ file IO
     def load_file(self, filename):
@@ -440,6 +439,7 @@ class SolomonRingWidget(QWidget):
         self._refresh_command_lookups()
         self._refresh_entry_budgets()
         self._refresh_slot_set_summaries()
+        self.slot_page.file_opened()
         self._refresh_item_names()
         self._refresh_battle_use_button()
 
@@ -448,12 +448,10 @@ class SolomonRingWidget(QWidget):
         per-file - not something a static lookup table could describe. Build each set's
         actual spell list from what Slot Sets just loaded and push it into the Slot array
         tab's dropdowns, so you see e.g. "3: Cure x10, Curaga x5" instead of a bare index."""
-        if 27 not in self._section_tabs or 28 not in self._section_tabs:
-            return
         magic_lookup = self.registry.resolve("magic")
         magic_names = {e["value"]: e["name"] for e in magic_lookup["entries"]} if magic_lookup else {}
         entries = []
-        for i, set_entry in enumerate(self._section_tabs[28]._entries):
+        for i, set_entry in enumerate(self._section_tabs[self.SLOT_SETS_SECTION]._entries):
             parts = []
             for slot in range(1, 9):
                 magic_id = set_entry.get(f"magic_{slot}")
@@ -462,7 +460,8 @@ class SolomonRingWidget(QWidget):
                     parts.append(f"{magic_names.get(magic_id, f'0x{magic_id:X}')} x{count}")
             entries.append({"value": i, "name": f"{i}: " + (", ".join(parts) if parts else "(empty)")})
         self.registry.set_dynamic("slot_set_summary", entries)
-        self._section_tabs[27].refresh_dynamic_combos()
+        self._section_tabs[self.SLOT_ARRAY_SECTION].refresh_dynamic_combos()
+        self.slot_page.refresh()
 
     def _refresh_magic_names(self):
         """The "magic" lookup (Slot Sets' spell picker) reflects whatever is ACTUALLY

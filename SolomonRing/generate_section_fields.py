@@ -617,10 +617,8 @@ for i in range(60):
                  "selected for this row and column. The dropdown is built live from whatever "
                  "kernel.bin is currently loaded, listing each set's actual 8 spells (a static "
                  "list can't work here - a different file could have different spells in each "
-                 "set). Use the button above to jump to Slot Sets and edit a set's contents."}
+                 "set). Edit a set's spells under the table."}
     f["hidden_with_cronos"] = True
-    if i == 0:
-        f["jump_to_section"] = (28, "Slot Sets")
     slot_fields.append(f)
 for row in range(5):
     for column in range(18):

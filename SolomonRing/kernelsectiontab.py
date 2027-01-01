@@ -143,7 +143,7 @@ class KernelSectionTab(QWidget):
     edited = pyqtSignal()
     command_type_requested = pyqtSignal()
 
-    def __init__(self, game_data, registry, config, game_data_folder="FF8GameData", jump_callback=None,
+    def __init__(self, game_data, registry, config, game_data_folder="FF8GameData",
                  add_entry_callback=None, remove_entry_callback=None, protected_count=0,
                  pool_callback=None, copy_between_entries=True, pool_tooltip=None):
         super().__init__()
@@ -154,10 +154,6 @@ class KernelSectionTab(QWidget):
         self.text_labels = config.get("text_labels", [])
         self.entry_names = config.get("entry_names")
         self.fields = config.get("fields", [])
-        # Optional callable(section_id, label) -> switch the app to another section's tab,
-        # used by fields whose value only makes sense alongside another section's data
-        # (e.g. the Slot array's set-id references the Selphie limit-break sets tab).
-        self._jump_callback = jump_callback
         # Optional callable() -> append a new blank entry to a "growable" section (today,
         # only Magic) and refresh this tab in place; shown as an "Add" button under the list.
         self._add_entry_callback = add_entry_callback
@@ -188,6 +184,7 @@ class KernelSectionTab(QWidget):
         self._attack_behaviour_panel = None
         self._learn_panel = None         # G-Forces: the learn slots + learn tree
         self._slot_panel = None          # Slot Array: the sets by row and column
+        self.entry_label = None          # callable(entry index) -> its name in the list (Slot Sets: slot_page.py)
 
         self._entries = []
         self._borrowed_names = {}        # entry index -> name from another section (set_borrowed_names)
@@ -531,19 +528,6 @@ class KernelSectionTab(QWidget):
         spinbox/combo order for the block."""
         if not fields:
             return
-
-        # A field can name another section whose data it references but can't itself
-        # display; a button jumps the app to that section's tab.
-        jump_target = next((f["jump_to_section"] for f in fields if f.get("jump_to_section")), None)
-        if jump_target is not None and self._jump_callback:
-            jump_btn = QPushButton(f"Open {jump_target[1]} →")
-            jump_btn.setToolTip(f"Switch to the {jump_target[1]} tab to see/edit what these "
-                                f"values reference.")
-            jump_btn.clicked.connect(lambda _, sid=jump_target[0]: self._jump_callback(sid))
-            jump_row = QHBoxLayout()
-            jump_row.addWidget(jump_btn)
-            jump_row.addStretch(1)
-            vbox.addLayout(jump_row)
 
         # The Refine reference button loads menu.fs's mngrp data for the WHOLE tab (all menu
         # abilities share it), so it sits at the top of the main group as a one-time action,
@@ -1344,6 +1328,8 @@ class KernelSectionTab(QWidget):
             edit.blockSignals(False)
 
     def _entry_label(self, index, entry):
+        if self.entry_label is not None:
+            return self.entry_label(index)
         shown_id = self.entry_id(index)
         if self.entry_placeholder(index):
             return f"{shown_id}: {self._borrowed_names.get(index) or 'Item'} (field item)"

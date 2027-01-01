@@ -2,7 +2,6 @@
 import csv
 import json
 import pathlib
-import shutil
 import struct
 
 import pytest
@@ -10,7 +9,7 @@ from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QApplication
 
 from Cli.common import DEFAULT_DELIMITER, read_csv, write_csv
-from Cli.solomon_ring import SolomonRingCliTool
+from Cli.solomon_ring import SolomonRingCliTool, _KernelFile
 from SolomonRing.slot_array_panel import (CRISIS_LEVELS, CRONOS_COLUMNS, MAX_LEVEL, PACKED_WITHOUT_BOX, ROW_WEIGHTS,
                                           UNPACKED_WITH_BOX, VANILLA_COLUMNS, levels_of_column)
 from SolomonRing.solomonringwidget import SolomonRingWidget
@@ -35,8 +34,10 @@ def _array(path):
 
 @pytest.fixture
 def kernel(tmp_path):
+    """The kernel.bin once saved by the editor: a save rewrites the texts of the game's file (a few bytes shorter), and the
+    tests below compare whole files."""
     path = tmp_path / "kernel.bin"
-    shutil.copy(KERNEL, path)
+    _KernelFile(str(KERNEL)).manager.save_file(str(path))
     return path
 
 
