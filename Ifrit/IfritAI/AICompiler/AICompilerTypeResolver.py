@@ -10,6 +10,7 @@ from FF8GameData.dat.daterrors import ParamMagicIdError, ParamMagicTypeError, Pa
     ParamPercentError, ParamPercentElemError, ParamBoolError, ParamMonsterAbilityError, ParamLocalVarError, ParamBattleVarError, ParamGlobalVarError, \
     ParamInt16Error, ParamActivateError, ParamSlotIdError, ParamHpPercentError, SubjectIdTenError, ParamScanTextError, ParamInt32Error, \
     ParamTargetAdvanceGenericError, ParamLocalVarAddParamError, SubjectComparatorError, SubjectTeamError
+from FF8GameData.dat import ainotes
 from FF8GameData.gamedata import GameData
 from Ifrit.IfritAI.AICompiler.AIAST import *
 
@@ -583,6 +584,11 @@ class AICompilerTypeResolver:
                     return value_resolved
             if normalized in mapping:
                 value_resolved.value = str(mapping[normalized])  # Returns int
+                return value_resolved
+            # A variable written with the name the monster's notes give it: varA_DamageType
+            unnamed = ainotes.unnamed_parameter(normalized)
+            if unnamed in mapping:
+                value_resolved.value = str(mapping[unnamed])
                 return value_resolved
             # NOT FOUND - raise error with valid values
             self._raise_specific_error(expected_type, value_node.value)

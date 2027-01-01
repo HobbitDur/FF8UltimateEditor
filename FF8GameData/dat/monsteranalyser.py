@@ -6,6 +6,7 @@ from math import floor
 from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
 from ..GenericSection.ff8text import FF8Text
 from ..gamedata import GameData
+from . import ainotes
 from .commandanalyser import CommandAnalyser
 from ..monsterdata import BoneSection, GeometrySection, AnimationSection, AIData, BitWriter, EntityType, DynamicTextureSection
 
@@ -85,6 +86,8 @@ class MonsterAnalyser:
         # The battle-entrance block (character section 7, weapon 8, Edea 10), parsed on first use
         # (ensure_entrance_animation) and from then on saved from this object, like section 3.
         self.entrance_animation_data = None
+        # The names of its AI variables and the comments of its AI lines (kept next to the .dat)
+        self.ai_notes = ainotes.AINotes()
 
     def __str__(self):
         return "Name: {} \nData:{}".format(self.info_stat_data['monster_name'],
@@ -1214,12 +1217,15 @@ class MonsterAnalyser:
         end_data = section_offset + self.battle_script_data['offset_text_offset']
         before_dying_or_hit_code = list(self.file_raw_data[start_data:end_data])
         list_code = [init_code, ennemy_turn_code, counterattack_code, death_code, before_dying_or_hit_code]
+        old_ai_data = self.battle_script_data['ai_data']
         self.battle_script_data['ai_data'] = []
         for index, code in enumerate(list_code):
             decompiler.set_battle_text_info_stat(self.battle_script_data['battle_text'], self.info_stat_data)
             command_list_decompiled = decompiler.decompile_bytecode_to_command_list(code)
             code_decompiled = decompiler.decompile(code)
             self.battle_script_data['ai_data'].append({"bytecode": code, "code": code_decompiled, "command": command_list_decompiled})
+            if index < len(old_ai_data) and old_ai_data[index]:
+                ainotes.carry_over(self.ai_notes, index, old_ai_data[index]["command"], command_list_decompiled)
         self.battle_script_data['ai_data'].append({})  # Adding a end section that is empty to mark the end of the all IA section
     def insert_command(self, code_section_id: int, command: CommandAnalyser, index_insertion: int = 0):
         self.battle_script_data['ai_data'][code_section_id]["command"].insert(index_insertion, command)

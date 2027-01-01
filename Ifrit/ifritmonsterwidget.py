@@ -1,5 +1,6 @@
 import os
 import pathlib
+from typing import NamedTuple
 from struct import error as struct_error
 from PyQt6 import sip
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal, QTimer, QEvent, QRect, QPointF
@@ -16,6 +17,7 @@ from Common.autoimport import AutoImportSource
 from Common.battlesidefiles import BattleSideFiles
 from Common.fileregistry import FileRegistry
 from Common.undo import UndoStack
+from FF8GameData.dat import ainotes
 from FF8GameData.dat.monsteranalyser import GarbageFileError, MonsterAnalyser
 from FF8GameData.dat.animloopdetector import find_character_weapon_file_list
 from FF8GameData.dat.linkedparts import (animation_map, c0m_number, link_targets, linked_part_setups,
@@ -120,6 +122,12 @@ class _StageFilesSink:
 
     def files_changed(self, reload=False):
         self._on_changed()
+
+
+class _FileSnapshot(NamedTuple):
+    """One undo state of a file."""
+    dat: bytes
+    ai_notes: dict       # see ainotes.to_data
 
 
 def _shrink_stack_to_current(stack, policy_cache):
@@ -397,7 +405,7 @@ class IfritFilePane(QWidget):
         # Controls that only change what is shown. The AI code text is rewritten on every section /
         # mode / hex switch and typing in it changes nothing until Compile (which reports ai_edited).
         for view_control in (self._ai_widget.script_section, self._ai_widget.expert_selector,
-                             self._ai_widget.hex_selector,
+                             self._ai_widget.hex_selector, self._ai_widget.notes_button,
                              self._ai_widget.code_widget.code_area_widget,
                              self._xlsx_widget.process_selector, self._xlsx_widget.open_xlsx):
             view_control.setProperty(_VIEW_ONLY_PROPERTY, True)
@@ -1809,11 +1817,14 @@ class IfritMonsterWidget(QWidget):
 
         Every editor now writes the model live except the Static Texture inject (VincentTim, too
         heavy per snapshot), so the fold is a cheap no-op here today; kept (skipping texture) so a
-        future deferred section is captured automatically."""
+        future deferred section is captured automatically. The notes of the AI are not in the .dat
+        bytes, so they travel beside them."""
         pane = f.get('pane')
         if pane is not None:
             pane._commit(include_texture=False)
-        return bytes(f['manager'].enemy.get_bytes(self._game_data))
+        manager = f['manager']
+        return _FileSnapshot(bytes(manager.enemy.get_bytes(self._game_data)),
+                             ainotes.to_data(manager.enemy, manager.decompiler))
 
     def _undo_restore(self, f, snapshot, tag=None):
         """Restore a snapshot by re-deriving ONLY the sections the step changed. Every tab maps to a
@@ -1838,7 +1849,9 @@ class IfritMonsterWidget(QWidget):
                 self._undo_restore_full(f, snapshot, focus, active, index)   # safe fallback
                 return
             try:
-                enemy.restore_sections_from_snapshot(snapshot, sections, gd, manager.decompiler)
+                enemy.restore_sections_from_snapshot(snapshot.dat, sections, gd, manager.decompiler)
+                if _section_of(enemy.entity_type, 'battle_script') in sections:
+                    ainotes.apply_data(enemy, snapshot.ai_notes)
             except Exception as e:
                 print(f"[undo] fast restore failed ({e}); falling back to full re-parse")
                 self._undo_restore_full(f, snapshot, focus, active, index)
@@ -1859,7 +1872,7 @@ class IfritMonsterWidget(QWidget):
         scratch = manager.temp_path / "_undo_restore.dat"
         scratch.parent.mkdir(parents=True, exist_ok=True)
         with open(scratch, "wb") as fh:
-            fh.write(snapshot)
+            fh.write(snapshot.dat)
         try:
             enemy = manager.parse_file(str(scratch), free_animation=True)
         finally:
@@ -1867,6 +1880,8 @@ class IfritMonsterWidget(QWidget):
                 os.remove(scratch)
             except OSError:
                 pass
+        enemy.ai_notes = manager.enemy.ai_notes       # read from the real file, not the scratch one
+        ainotes.apply_data(enemy, snapshot.ai_notes)
         manager.set_active_enemy(
             enemy, f['path'],
             textures=(list(manager.texture_data), manager.texture_black_is_transparent))

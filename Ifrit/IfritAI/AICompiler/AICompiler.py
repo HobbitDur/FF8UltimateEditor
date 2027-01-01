@@ -1,15 +1,16 @@
 from lark import Lark
 
 from FF8GameData.gamedata import GameData
-from Ifrit.IfritAI.AICompiler.AIAST import Block, Command, IfStatement, Value, ParamList, Comment
+from Ifrit.IfritAI.AICompiler.AIAST import Block, Command, IfStatement, Value, ParamList
 from Ifrit.IfritAI.AICompiler.AIASTTransformer import AIASTTransformer
 from Ifrit.IfritAI.AICompiler.AICodeGenerator import AICodeGenerator
 from Ifrit.IfritAI.AICompiler.AICompilerTypeResolver import AICompilerTypeResolver
+from Ifrit.IfritAI.AICompiler.AIComments import statement_commands, take_comments
 
 
 class AICompiler:
     grammar = r"""
-            start: (stmt | COMMENT)*
+            start: stmt*
 
             # Put if_stmt first
             ?stmt: if_stmt | command
@@ -18,7 +19,7 @@ class AICompiler:
             if_stmt: IF condition block (ELSEIF condition block)* (ELSE block)?
             condition: "(" param_list ")"
 
-            block: "{" (stmt | COMMENT)* "}"
+            block: "{" stmt* "}"
 
             command: ID ("(" param_list? ")")? ";"
 
@@ -41,11 +42,7 @@ class AICompiler:
 
             STRING: /"(?:[^"\\]|\\.)*"/
 
-            COMMENT: CPP_COMMENT | C_COMMENT
-
             %import common.WS
-            %import common.CPP_COMMENT
-            %import common.C_COMMENT
             %ignore WS
         """
 
@@ -63,13 +60,23 @@ class AICompiler:
         self.generator.reset_opcode_map()
 
     def compile(self, source_code: str):
+        return self.compile_with_comments(source_code)[0]
+
+    def compile_with_comments(self, source_code: str):
+        """(bytecode, [(command index, LineNotes)]): the comments have no place in the bytecode, they
+        are returned with the command each one is about."""
+        source_code, statement_notes = take_comments(source_code)
         source_code_cleaned = self.clean_all(source_code)
         tree = self.parser.parse(source_code_cleaned)
         ast = self.transformer.transform(tree)
         resolved_ast = self.type_resolver.resolve(ast)
         ast_rainbow_fixed = self.update_stop(resolved_ast)
         ff8_assembly = self.generator.generate(ast_rainbow_fixed)
-        return ff8_assembly
+        command_indexes = statement_commands(ast_rainbow_fixed, self.generator.opcode_map)
+        # The code can end with more stops than the bytecode: theirs go to the last one
+        notes_by_command = [(command_indexes[min(index, len(command_indexes) - 1)], notes)
+                            for index, notes in enumerate(statement_notes) if not notes.is_empty()]
+        return ff8_assembly, notes_by_command
 
     def clean_all(self, source_code: str):
         source_code_cleaned = self._clean_comparator(source_code)
@@ -201,9 +208,6 @@ class AICompiler:
                 for param in node.params:
                     size += self._calculate_tree_size(param)
             return size
-
-        elif isinstance(node, Comment):
-            return 0  # Comments don't exist in the compiled binary
 
         return 0
 

@@ -3,9 +3,11 @@ from typing import List
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget, QTextEdit, QPushButton, QVBoxLayout, QMessageBox
 
+from FF8GameData.dat import ainotes
 from FF8GameData.dat.commandanalyser import CommandAnalyser, CurrentIfType
 from FF8GameData.dat.daterrors import AICodeError
 from FF8GameData.dat.monsteranalyser import MonsterAnalyser
+from FF8GameData.dat.sectionfiles import aifile
 from FF8GameData.gamedata import GameData
 from Ifrit.IfritAI.AICompiler.AICompiler import AICompiler
 from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
@@ -24,6 +26,7 @@ class CodeWidget(QWidget):
         self.code_changed_hook = code_changed_hook
         self._hex_chosen = hex_chosen
         self._expert_level = expert_level
+        self._shown_code = ""  # The code as it was written in the editor, before the user types in it
         self.code_area_widget = QTextEdit()
         self.code_area_widget.setFontPointSize(10)
         self._current_section_ai_index = current_ai_section
@@ -85,15 +88,20 @@ class CodeWidget(QWidget):
         self._command_list = command_list
         self.code_area_widget.setText(CodeAnalyser.set_ifrit_ai_legacy_code_from_command(self.game_data, command_list))
 
-    def set_ifrit_ai_code_from_command(self, command_list: List[CommandAnalyser], decompiler: AIDecompiler):
+    def set_ifrit_ai_code_from_command(self, command_list: List[CommandAnalyser], decompiler: AIDecompiler, ai_notes: ainotes.AINotes = None):
+        """ai_notes: the monster's, to show the names of its variables and the comments."""
         self._command_list = command_list
-        self.code_area_widget.setPlainText(decompiler.decompile_from_command_list(command_list))
+        self.code_area_widget.setPlainText(decompiler.decompile_from_command_list(command_list, ai_notes))
+        self._shown_code = self.code_area_widget.toPlainText()
+
+    def has_uncompiled_code(self) -> bool:
+        return self._expert_level == 3 and self.code_area_widget.toPlainText() != self._shown_code
 
     @staticmethod
     def get_ai_section_from_code(code, enemy_data: MonsterAnalyser, compiler: AICompiler, decompiler:AIDecompiler, current_section_ai_index):
-        bytecode = compiler.compile(code)
-        command_list = decompiler.decompile_bytecode_to_command_list(bytecode)
-        ai_section = {"bytecode": bytecode, "code": code, "command": command_list}
+        old_section = enemy_data.battle_script_data['ai_data'][current_section_ai_index]
+        ai_section = aifile.compile_code(code, compiler, decompiler, old_section)
+        ainotes.adopt_names(enemy_data.ai_notes, code)
         enemy_data.battle_script_data['ai_data'][current_section_ai_index] = ai_section
         return ai_section
 

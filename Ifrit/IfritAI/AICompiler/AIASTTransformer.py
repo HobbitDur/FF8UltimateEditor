@@ -20,10 +20,6 @@ class AIASTTransformer(Transformer):
     def STRING(self, token):
         return Value(str(token.value))
 
-    def COMMENT(self, token):
-        # Simply return our new Comment node
-        return Comment(text=str(token))
-
     def value(self, items):
         return items[0]
 

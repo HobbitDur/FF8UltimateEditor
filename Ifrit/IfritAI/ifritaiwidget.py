@@ -14,6 +14,7 @@ from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
 from Ifrit.IfritAI.codewidget import CodeWidget
 
 from Ifrit.IfritAI.commandwidget import CommandWidget
+from Ifrit.IfritAI.notespanel import NotesPanel
 from Ifrit.ifritmanager import IfritManager
 from FF8GameData.dat.sectionfiles import aifile
 
@@ -95,11 +96,21 @@ class IfritAIWidget(QWidget):
         self._export_md_button.setEnabled(False)
         self._export_md_folder = ""
 
+        self.notes_panel = NotesPanel(self.ifrit_manager, parent=self)
+        self.notes_panel.changed.connect(self._notes_changed)
+        self.notes_button = QPushButton("Variables")
+        self.notes_button.setCheckable(True)
+        self.notes_button.setToolTip("Give a name to the variables this monster uses: its own (varA to varH) and the battle ones (BattleVar96 to 103)")
+        self.notes_button.toggled.connect(self._show_notes_panel)
+        self.notes_button.setChecked(self.settings.value("ifrit/AI/show_variables", defaultValue=False, type=bool))
+        self.notes_panel.setVisible(self.notes_button.isChecked())
+
         expert_tooltip_text = "IfritAI offer 4 different mod of editing:<br/>" + \
                               "<b><u>" + self.EXPERT_SELECTOR_ITEMS[0] + ":</u></b> For modifying having a set of expected value<br/>" + \
                               "<b><u>" + self.EXPERT_SELECTOR_ITEMS[1] + ":</u></b> For modifying directly the hex<br/>" + \
                               "<b><u>" + self.EXPERT_SELECTOR_ITEMS[2] + ":</u></b> For getting raw function with list of value<br/>" + \
-                              "<b><u>" + self.EXPERT_SELECTOR_ITEMS[3] + ":</u></b> AI editor with IfritAI language."
+                              "<b><u>" + self.EXPERT_SELECTOR_ITEMS[3] + ":</u></b> AI editor with IfritAI language. " + \
+                              "Write // before a comment, then press Compile: it is saved with the file."
         self.expert_selector_title = QLabel("Expert mode: ")
         self.expert_selector_title.setToolTip(expert_tooltip_text)
         self.expert_selector = QComboBox()
@@ -128,6 +139,7 @@ class IfritAIWidget(QWidget):
         self.layout_top.addLayout(self.expert_layout)
         self.layout_top.addWidget(self.hex_selector)
         self.layout_top.addWidget(self.script_section)
+        self.layout_top.addWidget(self.notes_button)
         self.layout_top.addStretch(1)
 
         self.code_widget = CodeWidget(self.ifrit_manager.game_data, current_ai_section=self.script_section.currentIndex(), ifrit_manager=self.ifrit_manager, expert_level=self.expert_selector.currentIndex(),
@@ -149,6 +161,7 @@ class IfritAIWidget(QWidget):
         self.remove_button_widget = []
 
         self.window_layout.addLayout(self.layout_top)
+        self.window_layout.addWidget(self.notes_panel)
         self.window_layout.addWidget(self.scroll_area)
         self.scroll_widget.setLayout(self.layout_main)
         self.layout_main.addLayout(self.main_horizontal_layout)
@@ -200,8 +213,25 @@ class IfritAIWidget(QWidget):
             self.__append_line(new_command=command, create_data=delete_data)
         self.__change_expert()
         self.__hide_show_expert()
+        self.notes_panel.refresh()   # the code may have named a variable
         self.lines_rebuilt.emit()
         self.ai_edited.emit()   # compiled code replaced the section's commands
+
+    def _show_notes_panel(self, shown):
+        self.notes_panel.setVisible(shown)
+        self.settings.setValue("ifrit/AI/show_variables", shown)
+
+    def _notes_changed(self):
+        """A variable was named: show it in the rows and in the code. Code being typed is kept as it
+        is (it compiles with the old name too) and shows the new one once compiled."""
+        for command_widget in self.command_line_widget:
+            command_widget.set_text(self.ifrit_manager.enemy.ai_notes)
+        if not self.code_widget.has_uncompiled_code():
+            scroll_bar = self.code_widget.code_area_widget.verticalScrollBar()
+            position = scroll_bar.value()
+            self._set_text_expert()
+            scroll_bar.setValue(position)
+        self.ai_edited.emit()
 
     def __hide_show_expert(self):
         expert_chosen = self.expert_selector.currentIndex()
@@ -242,7 +272,7 @@ class IfritAIWidget(QWidget):
         #elif expert_chosen == 3:  # IfritAI legacy language
         #    self.code_widget.set_ifrit_ai_legacy_code_from_command(command_list)
         elif expert_chosen == 3:  # IfritAI language
-            self.code_widget.set_ifrit_ai_code_from_command(command_list, self.ifrit_manager.decompiler)
+            self.code_widget.set_ifrit_ai_code_from_command(command_list, self.ifrit_manager.decompiler, self.ifrit_manager.enemy.ai_notes)
         if expert_chosen in (2, 3):
             self.code_widget.change_expert_level(expert_chosen, self.script_section.currentIndex())
 
@@ -316,7 +346,8 @@ class IfritAIWidget(QWidget):
         # Creating new element to list
         self.add_button_widget.insert(command.line_index, add_button)
         self.remove_button_widget.insert(command.line_index, remove_button)
-        command_widget = CommandWidget(command, self.expert_selector.currentIndex(), self.hex_selector.isChecked())
+        command_widget = CommandWidget(command, self.expert_selector.currentIndex(), self.hex_selector.isChecked(),
+                                       self.ifrit_manager.enemy.ai_notes)
         command_widget.op_id_changed_signal_emitter.op_id_signal.connect(self.__compute_if)
         command_widget.op_id_changed_signal_emitter.data_edited.connect(self.ai_edited)
         self.command_line_widget.insert(command.line_index, command_widget)
@@ -431,6 +462,7 @@ class IfritAIWidget(QWidget):
                 command.set_color(AIData.COLOR)
                 self.__append_line(command, create_data=False)
                 line_index += 1
+        self.notes_panel.refresh()
         self._set_text_expert()
         self.__hide_show_expert()
         self.__compute_if()
@@ -452,8 +484,8 @@ class IfritAIWidget(QWidget):
         if md_file:
             with open(md_file, 'r', encoding='utf-8') as file:
                 content = file.read()
-            for index_code, code in enumerate(aifile.md_to_code_blocks(content)):
-                ai_data[index_code] = aifile.compile_code(code, compiler, decompiler)
+            aifile.replace_ai(enemy, content, [aifile.compile_code(code, compiler, decompiler)
+                                               for code in aifile.md_to_code_blocks(content)])
 
 
 
@@ -462,13 +494,14 @@ class IfritAIWidget(QWidget):
         md_file_to_export = self.file_dialog_export.getSaveFileName(parent=self, caption="Md file to save", directory=os.path.join(self._export_md_folder, default_name))[0]
         # md_file_to_export = os.path.join("../Cronos/md_file", "c0m001.md")  # For developing faster
         if md_file_to_export:
-            self.create_md_from_ai_data(md_file_to_export, self.ifrit_manager.game_data, self.ifrit_manager.enemy.battle_script_data['ai_data'], self.expert_selector.currentIndex(), self.ifrit_manager.decompiler)
+            self.create_md_from_ai_data(md_file_to_export, self.ifrit_manager.game_data, self.ifrit_manager.enemy.battle_script_data['ai_data'], self.expert_selector.currentIndex(), self.ifrit_manager.decompiler, self.ifrit_manager.enemy.ai_notes)
             self._export_md_folder = os.path.dirname(md_file_to_export)
 
     @staticmethod
-    def create_md_from_ai_data(md_file: str, game_data: GameData, ai_data, current_expert_index: int, decompiler: AIDecompiler):
+    def create_md_from_ai_data(md_file: str, game_data: GameData, ai_data, current_expert_index: int, decompiler: AIDecompiler,
+                               ai_notes=None):
         with open(md_file, 'w', encoding='utf-8') as file:
-            file.write(aifile.ai_data_to_md(ai_data, decompiler))
+            file.write(aifile.ai_data_to_md(ai_data, decompiler, ai_notes))
 
 
 

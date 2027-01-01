@@ -1,6 +1,9 @@
-from PyQt6.QtCore import QObject, pyqtSignal, Qt
-from PyQt6.QtWidgets import QWidget, QHBoxLayout, QSpinBox, QFrame, QSizePolicy, QLabel, QComboBox
+import html
 
+from PyQt6.QtCore import QObject, pyqtSignal, Qt
+from PyQt6.QtWidgets import QWidget, QHBoxLayout, QSpinBox, QFrame, QSizePolicy, QLabel, QComboBox, QLineEdit
+
+from FF8GameData.dat import ainotes
 from FF8GameData.dat.commandanalyser import CommandAnalyser
 from Ifrit.IfritAI.qspinhex import QSpinHex
 
@@ -18,11 +21,14 @@ class CommandWidget(QWidget):
     MIN_OP_ID = 0
     MAX_OP_CODE_VALUE = 255
     MIN_OP_CODE_VALUE = 0
+    COMMENT_COLOR = "#3c8c50"
 
-    def __init__(self, command: CommandAnalyser, expert_chosen=0, print_hex=False):
+    def __init__(self, command: CommandAnalyser, expert_chosen=0, print_hex=False, ai_notes: ainotes.AINotes = None):
+        """ai_notes: the monster's, for the names of its variables."""
         QWidget.__init__(self)
         # Parameters
         self._command = command
+        self._ai_notes = ai_notes or ainotes.AINotes()
         self._expert_chosen = expert_chosen
         self._print_hex = print_hex
 
@@ -58,16 +64,24 @@ class CommandWidget(QWidget):
         # Now the text
         self.layout_text = QHBoxLayout()
 
-        self.widget_text = QLabel(command.get_text(html=True))
+        self.widget_text = QLabel(self._row_text())
         self.widget_text.setTextFormat(Qt.TextFormat.RichText)
         self.layout_text_spacing = QHBoxLayout()
         self.layout_text.addLayout(self.layout_text_spacing)
         self.layout_text.addWidget(self.widget_text)
 
+        # The comment at the end of the line in the code
+        self.comment_edit = QLineEdit(command.notes.end if command.notes else "")
+        self.comment_edit.setPlaceholderText("Comment")
+        self.comment_edit.setToolTip("What this line does. Saved next to the .dat, which does not change.")
+        self.comment_edit.setFixedWidth(220)
+        self.comment_edit.textEdited.connect(self.__comment_change)
+
         self.main_layout.addLayout(self.layout_id)
         self.main_layout.addLayout(self.layout_op_code)
         self.main_layout.addWidget(self.frame_text)
-        self.main_layout.addLayout(self.layout_text)
+        self.main_layout.addWidget(self.comment_edit)  # before the text: a long one would push it out of view
+        self.main_layout.addLayout(self.layout_text, 1)  # takes the spare width, so the columns stay aligned
 
         self.__hide_show_expert()
 
@@ -84,8 +98,26 @@ class CommandWidget(QWidget):
         self.__reset_op_id_widget()
         self.__reset_op_code_widget()
 
-    def set_text(self):
-        self.widget_text.setText(self._command.get_text(html=True))
+    def set_text(self, ai_notes: ainotes.AINotes = None):
+        """ai_notes: the monster's, when its names changed."""
+        if ai_notes is not None:
+            self._ai_notes = ai_notes
+        self.widget_text.setText(self._row_text())
+
+    def _row_text(self) -> str:
+        """What the command does, between the comments that have their own line in the code."""
+        text = ainotes.named_text(self._command, self._ai_notes, self._command.get_text(html=True))
+        notes = self._command.notes
+        if not notes:
+            return text
+
+        def comment_line(comment):
+            return f'<i style="color:{self.COMMENT_COLOR};">// {html.escape(comment)}</i>'
+        return "<br/>".join([*map(comment_line, notes.above), text, *(comment_line(comment) for _, comment in notes.below)])
+
+    def __comment_change(self, text):
+        ainotes.set_end_comment(self._command, text)
+        self.op_id_changed_signal_emitter.data_edited.emit()
 
     def set_if_index(self, if_index):
         self._command.set_if_index(if_index)
@@ -127,7 +159,7 @@ class CommandWidget(QWidget):
             else:
                 print("No data found for value: {}".format(self.op_id_widget.currentText()))
         self.__reset_op_code_widget()
-        self.widget_text.setText(self._command.get_text(html=True))
+        self.set_text()
         self.op_id_changed_signal_emitter.op_id_signal.emit()
         self.op_id_changed_signal_emitter.data_edited.emit()
 
@@ -144,7 +176,7 @@ class CommandWidget(QWidget):
             except:
                 print("Unexpected widget with type: {}".format(type(self.widget_op_code[i])))
         self._command.set_op_code(op_code)
-        self.widget_text.setText(self._command.get_text(html=True))
+        self.set_text()
         self.__reset_op_code_widget()
         self.op_id_changed_signal_emitter.data_edited.emit()
 

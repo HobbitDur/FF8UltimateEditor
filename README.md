@@ -25,6 +25,10 @@ These are built into the app and selected from the "Hobbit tools" dropdown.
 ### Ifrit — monster / battle model editor (`c0m*.dat`)
 All-in-one editor for monster and summon battle files, organized as tabs sharing one file toolbar:
 - **AI** — decompiles and edits monster AI scripts (conditions/commands) as readable pseudo-code.
+  **Variables** gives a name to the variables of the open monster, its own and the battle ones (the code shows
+  `varA_DamageType`, `BattleVar100_Mode`), and a line can have a comment: `// ...` in the code (then Compile), or the
+  Comment field of a row. Both are saved in `c0mXXX.ai-notes.json` next to the `.dat`, which they never change;
+  keep the two files together.
 - **Seq** — edits animation sequences (the byte-code that drives monster/summon animations).
 - **3D** — views the monster's 3D model and animations (mesh/wireframe, playback speed, bone list), with glTF export.
 - **Texture** / **Dynamic Texture** — edits the monster's textures and palette-animation (VRAM) effects.

@@ -1,9 +1,11 @@
 import re
 from typing import List
 
+from FF8GameData.dat import ainotes
 from FF8GameData.dat.commandanalyser import CommandAnalyser, CurrentIfType
 from FF8GameData.gamedata import GameData
 from FF8GameData.monsterdata import AIData
+from Ifrit.IfritAI.AICompiler.AIComments import with_comments
 from Ifrit.IfritAI.AICompiler.AIDecompilerTypeResolver import AIDecompilerTypeResolver
 
 
@@ -59,7 +61,9 @@ class AIDecompiler:
         self.type_resolver.resolve(list_result)
         return list_result
 
-    def decompile_from_command_list(self, command_list: List[CommandAnalyser]):
+    def decompile_from_command_list(self, command_list: List[CommandAnalyser], notes: ainotes.AINotes = None):
+        """notes: the monster's AI notes, to write the code with the names of its variables and the
+        comments of its lines (None: the bare code)."""
         # The hex editor and the user-friendly combos edit a command's raw bytes (set_op_code /
         # set_op_id), which leaves param_typed holding those bytes: an IF would then come out as
         # if(9, 0, 0, 3, 0, 4, 0) and compile to another target. Type them again from the bytes.
@@ -69,6 +73,8 @@ class AIDecompiler:
         else_list_count = []
         elseif_list_count = []
         pending_elseif = False  # Track if we're expecting an elseif
+        command_by_line = {}  # The command each line of func_list is, for its comments
+        hidden_by_line = {}  # Commented commands without a line, by the line they come before
 
         for command_index, command in enumerate(command_list):
             last_else = False
@@ -96,6 +102,7 @@ class AIDecompiler:
                 elseif_list_count.remove(0)
 
             op_info = [x for x in self.game_data.ai_data_json['op_code_info'] if x["op_code"] == command.get_id()][0]
+            line_index = len(func_list)
 
             if command.get_id() == 2:  # IF
                 op_list = command.get_op_code()
@@ -107,7 +114,7 @@ class AIDecompiler:
                     elseif_list_count.append(jump_value)
                     del else_list_count[-1]
                     func_line_text = 'elseif'
-                    func_line_text += command.get_param_text()
+                    func_line_text += self._param_text(command, notes)
                     func_list.append(func_line_text)
                     func_list.append('{')
                     pending_elseif = False
@@ -115,7 +122,7 @@ class AIDecompiler:
                     # Regular IF
                     if_list_count.append(jump_value)
                     func_line_text = "if"
-                    func_line_text += command.get_param_text()
+                    func_line_text += self._param_text(command, notes)
                     func_list.append(func_line_text)
                     func_list.append('{')
 
@@ -125,7 +132,7 @@ class AIDecompiler:
 
                 if jump_value & 0x8000 != 0:  # Jump backward (loop)
                     func_line_text = op_info['func_name']
-                    func_line_text += command.get_param_text()
+                    func_line_text += self._param_text(command, notes)
                     func_list.append(func_line_text)
 
                 elif jump_value > 0:
@@ -150,9 +157,14 @@ class AIDecompiler:
 
             else:
                 func_line_text = op_info['func_name']
-                func_line_text += command.get_param_text()
+                func_line_text += self._param_text(command, notes)
                 func_line_text += command.get_text(with_size=False, for_code=True)
                 func_list.append(func_line_text)
+
+            if len(func_list) > line_index:
+                command_by_line[line_index] = command
+            elif command.notes:
+                hidden_by_line.setdefault(line_index, []).append(command)
 
             # Update else counters (skip the newly added else)
             for i in range(len(else_list_count)):
@@ -166,12 +178,25 @@ class AIDecompiler:
         for _ in range(len(else_list_count)):
             func_list.append('}')
 
+        if notes is not None:
+            func_list = with_comments(func_list, command_by_line, hidden_by_line)
         func_list = AIDecompiler.compute_indent_bracket(func_list)
         code_text = ""
         for func_name in func_list:
             code_text += func_name
             code_text += '\n'
         return code_text
+
+    @staticmethod
+    def _param_text(command: CommandAnalyser, notes: ainotes.AINotes = None) -> str:
+        if notes is None or not notes.variables:
+            return command.get_param_text()
+        unnamed = command.param_typed
+        command.param_typed = ainotes.named_parameters(command, notes)
+        try:
+            return command.get_param_text()
+        finally:
+            command.param_typed = unnamed
 
     @staticmethod
     def _if_chain_size(command_list: List[CommandAnalyser], if_index: int) -> int:

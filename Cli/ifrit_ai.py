@@ -29,6 +29,7 @@ def _load_enemy(dat_path: str):
 
     Returns (enemy, compiler, decompiler) with the file loaded and analysed.
     """
+    from FF8GameData.dat import ainotes
     from FF8GameData.dat.monsteranalyser import MonsterAnalyser
     from Ifrit.IfritAI.AICompiler.AICompiler import AICompiler
     from Ifrit.IfritAI.AICompiler.AIDecompiler import AIDecompiler
@@ -41,14 +42,15 @@ def _load_enemy(dat_path: str):
     enemy = MonsterAnalyser(game_data)
     enemy.load_file_data(dat_path, game_data)
     enemy.analyse_loaded_data(game_data, decompiler)
+    ainotes.load(enemy, dat_path)
     compiler.set_battle_text_info_stat(enemy.battle_script_data['battle_text'], enemy.info_stat_data)
     return game_data, enemy, compiler, decompiler
 
 
-def _ai_data_to_md(game_data, ai_data, decompiler) -> str:
+def _ai_data_to_md(enemy, decompiler) -> str:
     """Same output as IfritAiWidget.create_md_from_ai_data."""
     from FF8GameData.dat.sectionfiles import aifile
-    return aifile.ai_data_to_md(ai_data, decompiler)
+    return aifile.ai_data_to_md(enemy.battle_script_data['ai_data'], decompiler, enemy.ai_notes)
 
 
 def _md_to_ai_data(md_file: str, enemy, compiler, decompiler):
@@ -59,8 +61,7 @@ def _md_to_ai_data(md_file: str, enemy, compiler, decompiler):
     if not code_blocks:
         print(f"[error] No ``` code blocks found in {md_file}", file=sys.stderr)
         sys.exit(1)
-    for index_code, code in enumerate(code_blocks):
-        enemy.battle_script_data['ai_data'][index_code] = aifile.compile_code(code, compiler, decompiler)
+    aifile.replace_ai(enemy, content, [aifile.compile_code(code, compiler, decompiler) for code in code_blocks])
 
 
 class IfritAiCliTool(BaseCliTool):
@@ -104,13 +105,14 @@ class IfritAiCliTool(BaseCliTool):
     def _export_md(args) -> int:
         game_data, enemy, compiler, decompiler = _load_enemy(args.input)
         output = args.output or str(pathlib.Path(args.input).with_suffix(".md"))
-        md_text = _ai_data_to_md(game_data, enemy.battle_script_data['ai_data'], decompiler)
+        md_text = _ai_data_to_md(enemy, decompiler)
         pathlib.Path(output).write_text(md_text, encoding='utf-8')
         print(f"[ok] AI exported to {output}")
         return 0
 
     @staticmethod
     def _compile_md(args) -> int:
+        from FF8GameData.dat import ainotes
         from FF8GameData.dat.daterrors import AICodeError
 
         game_data, enemy, compiler, decompiler = _load_enemy(args.input)
@@ -125,5 +127,6 @@ class IfritAiCliTool(BaseCliTool):
             AICodeError.clear_errors()
             return 1
         enemy.write_data_to_file(game_data, args.output)
+        ainotes.save(enemy, args.output, decompiler)
         print(f"[ok] Compiled {args.md} into {args.output}")
         return 0

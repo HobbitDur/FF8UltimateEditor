@@ -14,7 +14,7 @@ from PIL import Image
 from PIL.ImageQt import QPixmap
 from PyQt6.QtGui import QColor, QImage
 from FF8GameData.dat.monsteranalyser import GarbageFileError, MonsterAnalyser
-from FF8GameData.dat import interpolation
+from FF8GameData.dat import ainotes, interpolation
 from FF8GameData.dat.animdiff import NEUTRAL_SCALE, ROW_POSITION
 from FF8GameData.dat.animloopdetector import analyse_animation_usage, is_looping, ANIM_UNUSED
 from FF8GameData.dat.animchain import analyse_animation_chain
@@ -196,6 +196,7 @@ class IfritManager:
         enemy = MonsterAnalyser(self.game_data)
         enemy.load_file_data(file_path, self.game_data)
         enemy.analyse_loaded_data(self.game_data, self.decompiler)
+        ainotes.load(enemy, file_path)   # the names and comments of its AI, from the file next to it
         # The expanded animation is ~90% of a parsed file's RAM. Shed it for a multi-file load:
         #   free_animation=True  -> drop the WHOLE expansion (rotations + matrices) ~0.5 MB, and
         #                           re-expand from the raw section bytes on first 3D view.
@@ -348,13 +349,14 @@ class IfritManager:
         return MonsterAnalyser.create_blank(self.game_data, file_path, entity_type)
 
     def save_file(self, file_path):
-        self.enemy.write_data_to_file(self.game_data, file_path)
+        self.save_enemy(self.enemy, file_path)
 
     def save_enemy(self, enemy: MonsterAnalyser, file_path):
         """Write a specific (not necessarily active) enemy back to its file - used by the
         multi-file 'save all changed' path to persist every edited file, not just the one
-        currently shown."""
+        currently shown. The notes of its AI go to the file next to it."""
         enemy.write_data_to_file(self.game_data, file_path)
+        ainotes.save(enemy, file_path, self.decompiler)
 
     # ── Batch fps conversion ──────────────────────────────────────────
 

@@ -40,6 +40,7 @@ class CommandAnalyser:
         self.__current_if_type = current_if_type
         self.__jump_value = 0
         self.__comment = comment
+        self.notes = None  # The user's comments on this command (ainotes.LineNotes), if any
         if text_param:
             self.__analyse_op_data_with_text_param()
         else:
