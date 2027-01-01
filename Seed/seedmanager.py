@@ -13,6 +13,9 @@ from FF8GameData.mch.mchanalyser import (CharaOne, CharaOneEntry, MchFile, Field
 from FF8GameData.monsterdata import Matrix4x4, Animation
 
 
+UV_PAGE_SIZE = 128  # UV.get_u_norm() and get_v_norm() divide by this
+
+
 class SeedTextureData:
     """Duck-types Ifrit's TextureData: the 3D widget only reads texture_image."""
 
@@ -200,6 +203,18 @@ class SeedManager:
         alpha = alpha.point(lambda v: 255 if v > 0 else 0)
         return Image.merge('RGBA', (red, green, blue, alpha))
 
+    @staticmethod
+    def _on_uv_page(image: Image.Image) -> Image.Image:
+        """A face's texture positions are texels, which UV.get_u_norm() divides by 128: the size of
+        nearly every field texture. The world map's are smaller (the Ragnarok: 12 to 92 x 64), so
+        they are put at the top left of a 128x128 page, their last column and row repeated (a
+        filter then finds no other colour at their edge)."""
+        if image.width >= UV_PAGE_SIZE and image.height >= UV_PAGE_SIZE:
+            return image
+        pixels = np.asarray(image)
+        missing = [(0, max(0, UV_PAGE_SIZE - size)) for size in pixels.shape[:2]]
+        return Image.fromarray(np.pad(pixels, missing + [(0, 0)], mode="edge"), image.mode)
+
     def _build_texture_data(self, model: FieldModel) -> List[SeedTextureData]:
         """The viewer's textures: _texture_images as QPixmaps (one shared pixmap per shared image)."""
         texture_of_image = {}
@@ -237,7 +252,7 @@ class SeedManager:
                     image = model.tim_images[group].image
                     if not key[1]:
                         image = self._force_opaque(image)
-                variants[key] = image
+                variants[key] = self._on_uv_page(image)
             images.append(variants[key])
         return images
 
