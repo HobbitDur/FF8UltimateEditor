@@ -99,12 +99,12 @@ GAME_RULE_BITS = [(0x01, "Open"), (0x02, "Same"), (0x04, "Plus"), (0x08, "Random
 
 TRADE_RULE_NAMES = ["None", "One", "Difference", "Direct", "All"]
 
-AI_STRATEGY_NAMES = ["0 - Territory (weakest)", "1 - Hoarder (keeps strong cards in hand)",
-                     "2 - Power-hungry (plays/defends strong cards)", "3 - Territory + randomness",
-                     "4 - Greedy (overvalues its own captures)", "5 - Very greedy",
-                     "6 - Territory (same as 0)", "7 - Territory (same as 0)"]
+AI_STRATEGY_NAMES = ["0 - Territory (counts the tiles)", "1 - Territory (plays like 0)",
+                     "2 - Territory, power breaks ties", "3 - Territory + randomness (makes mistakes)",
+                     "4 - Looks for Same and Plus", "5 - Looks for Same and Plus even more",
+                     "6 - Territory (plays like 0)", "7 - Territory (plays like 0)"]
 
-AI_SEARCH_DEPTH_NAMES = ["0 - Beginner (greedy, ~1 move ahead)", "1 - Very shallow (~2 moves mid-game)",
+AI_SEARCH_DEPTH_NAMES = ["0 - Beginner (its own move only)", "1 - Very shallow (2 moves, near the end only)",
                          "2 - Shallow", "3 - Average (up to 3 moves ahead)",
                          "4 - Good (up to 4 moves ahead)", "5 - Strong",
                          "6 - Very strong", "7 - Grandmaster (deepest search)"]

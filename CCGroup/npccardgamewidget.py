@@ -62,7 +62,7 @@ TOOLTIP_DECK_ID = (
 
 TOOLTIP_GAME_RULES = (
     "<b>Game rules</b> (bitfield)<br/>"
-    "<b>Open</b>: both hands visible (the AI also stops guessing your hidden hand)<br/>"
+    "<b>Open</b>: both hands visible (the AI also knows your real hand)<br/>"
     "<b>Same / Plus / Same Wall</b>: capture combo rules (Same Wall only works if Same is on)<br/>"
     "<b>Random</b>: your hand becomes 5 random cards from your collection<br/>"
     "<b>Sudden Death</b>: a draw restarts the game with the captured cards<br/>"
@@ -88,20 +88,19 @@ TOOLTIP_RARE_CHANCE = (
 TOOLTIP_AI_SEARCH = (
     "<b>AI search profile</b> - how hard the AI thinks.<br/>"
     "The depth (0-7) selects how many moves ahead the minimax search reads: profile 0 plays<br/>"
-    "almost greedily (~1 move), profile 7 reads 3-4 moves deep in the mid-game.<br/>"
-    "The search is shallow while hands are full and deepens toward the endgame.<br/><br/>"
-    "<b>Doesn't guess your hand</b> (bit 0x10): when unchecked the AI invents a plausible<br/>"
-    "hidden hand for you and plays around it; when checked (or with the Open rule) it only<br/>"
-    "reasons about cards it can actually see.")
+    "its own move only, profile 7 reads 3 moves ahead, then 4 once two cards are down.<br/>"
+    "The depth also follows the number of free tiles.<br/><br/>"
+    "<b>Knows your hand</b> (bit 0x10): when checked (or with the Open rule) the AI plays with<br/>"
+    "your real cards, even hidden: much stronger from depth 2 on. When unchecked it invents<br/>"
+    "5 cards for you, of a level up to that of its own cards.")
 
 TOOLTIP_AI_STRATEGY = (
     "<b>AI strategy profile</b> - what the AI wants (the board scoring weights):<br/>"
-    "<b>0, 6, 7 - Territory</b>: counts controlled tiles only, ignores card strength. Weakest.<br/>"
-    "<b>1 - Hoarder</b>: hoards its strong cards, opens with junk. Defensive.<br/>"
-    "<b>2 - Power-hungry</b>: wants strong cards on the board, fights for power tiles. Aggressive.<br/>"
-    "<b>3 - Territory + randomness</b>: unpredictable, sometimes misplays.<br/>"
-    "<b>4 / 5 - Greedy / Very greedy</b>: overvalues captures made on its own turn.<br/><br/>"
-    "The strongest opponents combine a high search depth with strategy 2 or 5.")
+    "<b>0, 1, 6, 7 - Territory</b>: counts the tiles held. All four play the same way.<br/>"
+    "<b>2</b>: the same, but a more powerful card decides between equal moves.<br/>"
+    "<b>3 - Territory + randomness</b>: makes mistakes.<br/>"
+    "<b>4 / 5</b>: prefers moves that capture with Same or Plus. Without these rules, same as 0.<br/><br/>"
+    "The strategy changes little: a strong opponent has a high search depth and <b>Knows your hand</b>.")
 
 TOOLTIP_LEVEL_MASK = (
     "<b>Allowed card levels</b><br/>"
@@ -449,7 +448,7 @@ class BitmaskParamRow(CardGameParamRow):
 
 
 class AiSearchParamRow(CardGameParamRow):
-    """AI search profile: depth combobox (bits 0-2) + 'doesn't guess your hand' checkbox (0x10)."""
+    """AI search profile: depth combobox (bits 0-2) + 'knows your hand' checkbox (0x10)."""
 
     def __init__(self, param: CardGameParam):
         CardGameParamRow.__init__(self, param, "AI search", TOOLTIP_AI_SEARCH)
@@ -457,7 +456,7 @@ class AiSearchParamRow(CardGameParamRow):
         self.combobox.addItems(AI_SEARCH_DEPTH_NAMES)
         self.combobox.setToolTip(TOOLTIP_AI_SEARCH)
         self.combobox.wheelEvent = lambda event: None
-        self.no_guess_checkbox = QCheckBox("Doesn't guess your hand")
+        self.no_guess_checkbox = QCheckBox("Knows your hand")
         self.no_guess_checkbox.setToolTip(TOOLTIP_AI_SEARCH)
         initial = param.value if param.is_literal() else 0
         self.combobox.setCurrentIndex(initial & 7)

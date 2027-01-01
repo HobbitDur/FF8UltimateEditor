@@ -35,7 +35,7 @@ COLUMNS = [
     ("Rules", [PARAM_GAME_RULES], "Game rules ('region' = the rules spread by the Queen of Cards)"),
     ("Trade", [PARAM_TRADE_RULES], "Trade rule ('region' = the region's trade rule)"),
     ("AI depth", [PARAM_AI_SEARCH], "AI search depth 0-7 (higher = reads more moves ahead)"),
-    ("Guesses hand", [PARAM_AI_SEARCH], "Whether the AI invents a hidden hand for you"),
+    ("Guesses hand", [PARAM_AI_SEARCH], "Yes: the AI invents a hand for you. No: it knows your real cards"),
     ("AI strategy", [PARAM_AI_STRATEGY], "AI strategy profile"),
     ("Levels", [PARAM_LEVEL_MASK], "Card levels the normal cards are drawn from"),
     ("Clock", [], "Cronos turn clock: starting time M:SS and increment per card placed (Cronos options)"),
@@ -127,8 +127,8 @@ BULK_OPERATIONS = {
         ("Add", bulk.add_ai_depth, "number", (-7, 7, 1, "")),
     ],
     "AI guesses your hand": [
-        ("Stop guessing (bit 0x10 set)", bulk.set_ai_no_guess, "fixed", True),
-        ("Guess (bit 0x10 clear)", bulk.set_ai_no_guess, "fixed", False),
+        ("Knows it (bit 0x10 set)", bulk.set_ai_no_guess, "fixed", True),
+        ("Guesses it (bit 0x10 clear)", bulk.set_ai_no_guess, "fixed", False),
     ],
     "AI strategy": [
         ("Set to", bulk.set_ai_strategy, "choices", AI_STRATEGY_NAMES),
