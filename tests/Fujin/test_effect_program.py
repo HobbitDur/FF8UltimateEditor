@@ -41,10 +41,10 @@ def record(tmp_path, effect, tag, *extra):
 
 
 # The effects FFNx draws in PC screen units where the exe drew PSX pixels (FFNx's PC screen-units fix: struct
-# 71ecf278 Cure / Cura / Potion / Hi-Potion's light and Hypnotize's swirl, aad3b655 the ribbon edges): their ports
-# no longer record as the exe's code, and their descriptions, drawn by the same FFNx code, record as the port with
-# the game's values.
-SCREEN_UNITS = {1, 25, 50, 51, 133, 80, 126, 128, 129, 132, 138, 275, 276, 317, 258}   # (Quezacotl 116's description runs
+# 71ecf278 Cure / Cura / Potion / Hi-Potion's light and Hypnotize's swirl, aad3b655 the ribbon edges, PR 1088 Magic
+# Summon's warp): their ports no longer record as the exe's code, and their descriptions, drawn by the same FFNx code,
+# record as the port with the game's values.
+SCREEN_UNITS = {1, 25, 50, 51, 133, 80, 126, 128, 129, 132, 138, 275, 276, 317, 258, 283}   # (Quezacotl 116's description runs
 # the exe's own code: it records as the exe, not as its fixed port)
 
 

@@ -81,7 +81,7 @@ def test_cure_rebuilt_by_hand_records_cure_and_a_smaller_one_runs(tmp_path):
         return out.read_text().splitlines()
 
     drawn = lambda lines: [re.sub(r"^(P|Q \d+) \d+ ", r"\1 0 ", l) for l in lines if l.startswith(("P ", "R "))]
-    cure = record(1, "cure")
+    cure = record(1, "cure", "native=1")     # FFNx's port: its PC screen-units fix draws the light otherwise than the exe
     by_hand = build_effect(224, "By hand", ["files", "glints", "motes", "sparkles", "glow", "overlay", "ring", "emitter"], exe)
     rebuilt = record(224, "by_hand", f"program={write_program(by_hand, tmp_path / 'by_hand.fxprog')}")
     assert drawn(rebuilt) == drawn(cure) and len(cure) > 10000

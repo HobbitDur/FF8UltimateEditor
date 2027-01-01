@@ -40,6 +40,17 @@ def test_plan_covers_audited_resources_and_cinematic_directories():
             assert len(entry["check_sha256"]) == 64
 
 
+@pytest.mark.ff8data("extracted_files/FF8_EN.exe")
+def test_a_junction_viii_exe_is_the_audited_one():
+    """Its header and signature are patched; another byte of code or data is another exe."""
+    from Fujin.ResearchScript.audited_exe import exe_sha256
+    exe = bytearray((Path(__file__).parents[2] / "extracted_files/FF8_EN.exe").read_bytes())
+    exe[0x116] ^= 0x20                                      # the 4 GB flag
+    assert exe_sha256(exe) == SHA256
+    exe[0x1000] ^= 1
+    assert exe_sha256(exe) != SHA256
+
+
 def _fake_ida(monkeypatch, tmp_path, *, fail_save=False, mismatch=False):
     events, comments = [], {0x1000: "Previous user note"}
     database = tmp_path / "database.i64"

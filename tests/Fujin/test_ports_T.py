@@ -8,7 +8,7 @@ import re
 import pytest
 
 from Fujin.effectprogram import compile_program, load_description, new_effect, write_program
-from test_effect_program import BATTLE, record, untag
+from test_effect_program import BATTLE, record, reference, untag
 
 # effect: (texture, its parameter count, parameter values (decimal), (caster slot, target slot, slot 3's monster),
 #          port line, module line, part keys, exe data kinds)
@@ -64,14 +64,14 @@ def test_t_port_description_compiles(effect):
 
 @pytest.mark.parametrize("effect", [pytest.param(effect, marks=pytest.mark.ff8data(*files(effect))) for effect in PORTS_T])
 def test_t_port_runs_from_its_description(tmp_path, effect):
-    """Cast by its monster on Squall: what the exe's code records; with parameters, what FFNx's port records with them
+    """Cast by its monster on Squall: what the exe's code records (FFNx's port for its PC screen-units fix); with parameters, what FFNx's port records with them
     (and not the game's); as effect 225 (a free slot, no exe function), itself again; as an own copy (224, its data its
     own), itself again (its sounds and flipbooks read from its own blocks)."""
     _texture, count, values, (caster, target, monster), *_rest = PORTS_T[effect]
     cast = [f"caster={caster}", f"target={target}", f"slot3={BATTLE / monster}"]
     description = load_description(effect)
     program = write_program(description, tmp_path / "effect.fxprog")
-    original, _log = record(tmp_path, effect, "original", *cast)
+    original, _log = reference(tmp_path, effect, "original", *cast)
     described, log = record(tmp_path, effect, "described", f"program={program}", *cast)
     assert f"0 tasks, {count} params" in log and untag(described) == original
     assert len(original) > 10000 and any(line.startswith("S ") for line in original)
@@ -79,7 +79,7 @@ def test_t_port_runs_from_its_description(tmp_path, effect):
     params.write_text(values)
     native, _log = record(tmp_path, effect, "native", "native=1", f"params={params}", *cast)
     described, log = record(tmp_path, effect, "described_params", f"program={program}", f"params={params}", *cast)
-    assert f"{values.count(chr(10))} set" in log and described == native and native != original
+    assert f"{values.count(chr(10))} set" in log and described == native and untag(native) != original
     free = copy.deepcopy(description)
     free["effect"], free["name"] = 225, "New T"
     del free["copy"]["functions"]

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-SHA256 = "064d466b5fe2ba901fd44abf19f37c0fd6a2db40aabd95c9e5959195b6589570"
+from Fujin.ResearchScript.audited_exe import AUDITED_SHA256 as SHA256, exe_sha256
+
 BEGIN, END = "[FF8_EFFECT_AUDIT]", "[/FF8_EFFECT_AUDIT]"
 TYPE_DECLARATIONS = """
 typedef struct FF8EffectPackedMAGHeader {
@@ -95,7 +96,7 @@ def build_plan(exe_path=None):
     facts = load("effect_runtime.json")["effects"]
     names = {e["id"]: e["name"] for e in load("attack_animation.json")["attack_animation"]}
     exe = Exe(str(exe_path or ROOT / "extracted_files/FF8_EN.exe"))
-    if hashlib.sha256(exe.data).hexdigest() != SHA256:
+    if exe_sha256(exe.data) != SHA256:
         raise ValueError("Annotation generation requires the audited original English executable")
     entries, references = {}, []
 

@@ -11,11 +11,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDITED_SHA256 = "064d466b5fe2ba901fd44abf19f37c0fd6a2db40aabd95c9e5959195b6589570"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from Fujin.ResearchScript.audited_exe import AUDITED_SHA256, exe_sha256
 
 
 def build(exe, symbols):
-    if hashlib.sha256(exe).hexdigest() != AUDITED_SHA256:
+    if exe_sha256(exe) != AUDITED_SHA256:
         raise ValueError("Use the audited English 2013 Steam executable to generate addresses")
     resources = []
     for symbol in symbols:
