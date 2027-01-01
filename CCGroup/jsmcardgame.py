@@ -95,7 +95,7 @@ PARAM_NAMES = ["Deck ID", "Game rules", "Trade rules", "Rare card chance",
                "AI search profile", "AI strategy profile", "Allowed card levels"]
 
 GAME_RULE_BITS = [(0x01, "Open"), (0x02, "Same"), (0x04, "Plus"), (0x08, "Random"),
-                  (0x10, "Sudden Death"), (0x40, "Same Wall"), (0x80, "Elemental")]
+                  (0x10, "Sudden Death"), (0x40, "Wall"), (0x80, "Elemental")]
 
 TRADE_RULE_NAMES = ["None", "One", "Difference", "Direct", "All"]
 

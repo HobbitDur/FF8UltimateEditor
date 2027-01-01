@@ -63,7 +63,9 @@ TOOLTIP_DECK_ID = (
 TOOLTIP_GAME_RULES = (
     "<b>Game rules</b> (bitfield)<br/>"
     "<b>Open</b>: both hands visible (the AI also knows your real hand)<br/>"
-    "<b>Same / Plus / Same Wall</b>: capture combo rules (Same Wall only works if Same is on)<br/>"
+    "<b>Same / Plus</b>: capture rules, with combos<br/>"
+    "<b>Wall</b>: the edge of the board counts as an A (10). With Same: Same Wall. With Plus: Plus Wall,<br/>"
+    "in Cronos only (nothing in the original game). Without Same nor Plus it does nothing<br/>"
     "<b>Random</b>: your hand becomes 5 random cards from your collection<br/>"
     "<b>Sudden Death</b>: a draw restarts the game with the captured cards<br/>"
     "<b>Elemental</b>: elemental tiles give +1/-1 to cards placed on them")
