@@ -22,6 +22,13 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv)
 
 
+@pytest.fixture(autouse=True)
+def vanilla_after():
+    yield
+    from CCGroup import cardlocation
+    cardlocation.set_cronos(None, False)  # module state: leave it vanilla for the other tests
+
+
 @pytest.fixture
 def npc_tab(qapp, tmp_path):
     from PyQt6.QtCore import QSettings

@@ -41,7 +41,7 @@ FACE_DIGITS = {"top": (0.20, 0.13), "left": (0.11, 0.26), "right": (0.29, 0.26),
 
 def draw_card_face(card_pixmap: QPixmap, values: dict, element_image=None) -> QPixmap:
     """The card as the game shows it: its four values in the top-left diamond (white, outlined
-    in black) and its element icon in the top-right corner. values: side -> 0..10."""
+    in black) and its element icon in the top-right corner. values: side -> 0..10, or a text."""
     face = QPixmap(card_pixmap)
     size = min(face.width(), face.height())
     painter = QPainter(face)
@@ -53,7 +53,7 @@ def draw_card_face(card_pixmap: QPixmap, values: dict, element_image=None) -> QP
     outline.setWidthF(max(1.5, size * 0.03))
     outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     for side, (x, y) in FACE_DIGITS.items():
-        text = value_text(values[side])
+        text = values[side] if isinstance(values[side], str) else value_text(values[side])
         path = QPainterPath()
         path.addText(0, 0, font, text)
         box = path.boundingRect()
@@ -103,6 +103,7 @@ class CardWidget(QWidget):
     values_changed = pyqtSignal()
 
     SIDES = (("top", "Top"), ("down", "Bottom"), ("left", "Left"), ("right", "Right"))
+    SIDE_BOX = CardValueSpinBox  # what edits a side
 
     def __init__(self, card: Card):
         QWidget.__init__(self)
@@ -113,7 +114,7 @@ class CardWidget(QWidget):
 
         self.side_widgets = {}
         for side, _label in self.SIDES:
-            spin = CardValueSpinBox()
+            spin = self.SIDE_BOX()
             spin.setValue(getattr(self.card, f"{side}_value"))
             spin.valueChanged.connect(lambda value, side=side: self.__side_changed(side, value))
             self.side_widgets[side] = spin
@@ -191,13 +192,23 @@ class CardWidget(QWidget):
         self.__text_layout.addLayout(self.__power_layout)
         self.__text_layout.addLayout(self.__element_layout)
 
-        self.__refresh()
+        self.refresh()
 
     # --- what the level row reads -------------------------------------------------------------
 
     def total(self) -> int:
         """The sum of the four sides, a quick look at how strong the card is."""
         return self.card.top_value + self.card.down_value + self.card.left_value + self.card.right_value
+
+    def total_text(self) -> str:
+        return str(self.total())
+
+    def face_value(self, side: str):
+        """What the game prints for a side: its value."""
+        return getattr(self.card, f"{side}_value")
+
+    def side_help(self) -> str:
+        return "value (A = 10)"
 
     def vanilla_total(self):
         if self.vanilla is None:
@@ -238,7 +249,7 @@ class CardWidget(QWidget):
         return str(type_id)
 
     def __update_face(self):
-        values = {side: getattr(self.card, f"{side}_value") for side, _label in self.SIDES}
+        values = {side: self.face_value(side) for side, _label in self.SIDES}
         element_image = None
         for el in self.card.game_data.card_data_json["card_type"]:
             if el["id"] == self.card.get_type_int() and el["id"] != 0:
@@ -246,12 +257,12 @@ class CardWidget(QWidget):
         self.face = draw_card_face(self.card.get_image(), values, element_image)
         self.__card_image_location_drawer.setPixmap(self.face)
 
-    def __refresh(self):
+    def refresh(self):
         self.__update_face()
         changed = set(self.changed_fields())
         for side, label in self.SIDES:
             widget = self.side_widgets[side]
-            tooltip = f"{label} value (A = 10)"
+            tooltip = f"{label} {self.side_help()}"
             if self.vanilla is not None:
                 tooltip += f"\nVanilla: {widget.textFromValue(self.vanilla[side])}"
             widget.setToolTip(tooltip)
@@ -269,7 +280,7 @@ class CardWidget(QWidget):
         self.element_widget.setToolTip(element_tooltip)
         mark_changed(self.element_widget, "type" in changed)
 
-        total_text = f"Total {self.total()}"
+        total_text = f"Total {self.total_text()}"
         vanilla_total = self.vanilla_total()
         if vanilla_total is not None and vanilla_total != self.total():
             total_text += f" (vanilla {vanilla_total})"
@@ -297,15 +308,15 @@ class CardWidget(QWidget):
 
     def __side_changed(self, side, value):
         setattr(self.card, f"{side}_value", value)
-        self.__refresh()
+        self.refresh()
         self.values_changed.emit()
 
     def __power_changed(self):
         self.card.power_value = self.power_widget.value()
-        self.__refresh()
+        self.refresh()
         self.values_changed.emit()
 
     def __elemental_changed(self, index):
         self.card.set_elemental(self.__type_ids[index])
-        self.__refresh()
+        self.refresh()
         self.values_changed.emit()

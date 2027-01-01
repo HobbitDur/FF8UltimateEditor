@@ -117,3 +117,70 @@ def test_npc_tab_levels_follow_the_table(qapp, settings, cards_csv):
     widget.cronos_mode.set_enabled(False)
     assert cardlocation.nb_levels() == 7 and cardlocation.level_cards(7) == list(range(77, 88))
     widget.deleteLater()
+
+
+TODAY = ("# header\n"
+         "55 ; 54 ; ; ; ; ; ; ; ; boss ; 143 ; Fujin\n"
+         "110 ; 76 ; 5-8 ; 5-8 ; 5-8 ; 7 ; none ; 87 ; normal ; monster ; 76 ; Dummy\n"
+         "111 ; 110 ; 7 ; 3 ; A ; 4 ; none ; 78 ; rare ; boss ; 47 ; U.F.O. ; ; ; ; ; 144:water, 145:earth\n")
+
+
+@pytest.fixture
+def today_widget(qapp, settings, cards_csv, monkeypatch):
+    from PIL import Image
+    from CCGroup import cronoscards
+    pictures = {number: Image.new("RGBA", (64, 64), (number, 0, 0, 255)) for number in (143, 144, 145)}
+    monkeypatch.setattr(cronoscards, "own_pictures", lambda path: pictures)
+    cards_csv.write_text(TODAY, encoding="utf-8")
+    widget = make_widget(settings, cards_csv)
+    yield widget
+    widget.deleteLater()
+
+
+def test_a_drawn_side_is_shown_and_edited(today_widget, cards_csv):
+    dummy = today_widget._CCGroupWidget__new_widgets[110]
+    top, right = dummy.side_widgets["top"], dummy.side_widgets["right"]
+    assert top.text() == "5-8" and right.text() == "7" and not today_widget.card_table_edited
+    assert dummy.face_value("top") == "?" and dummy.face_value("right") == "7"
+    assert dummy.total_label.text() == "Total 22-31" and dummy.total() == 26.5
+    for box, text in ((top, "3-a"), (right, "2-4"), (dummy.side_widgets["down"], "9")):
+        box.lineEdit().setText(text)
+        box.interpretText()
+    card = dummy.new_card
+    assert (card.top, card.top_most, card.right, card.right_most, card.down, card.down_most) == (3, 10, 2, 4, 9, 0)
+    right.stepUp(), right.stepUp()  # up to its highest: a fixed side
+    assert right.text() == "4" and card.right_most == 0
+    today_widget.save_files()
+    assert "110 ; 76 ; 3-A ; 9 ; 5-8 ; 4 ;" in cards_csv.read_text(encoding="utf-8")
+
+
+def test_only_the_highest_value_of_a_side_changed(today_widget):
+    dummy = today_widget._CCGroupWidget__new_widgets[110]
+    box = dummy.side_widgets["top"]
+    box.lineEdit().setText("5-9")
+    box.interpretText()
+    assert dummy.new_card.top == 5 and dummy.new_card.top_most == 9 and box.text() == "5-9"
+    assert today_widget.card_table_edited
+
+
+def test_other_pictures_shown_and_edited(today_widget):
+    from CCGroup.newcardwidget import NewCardDialog
+    ufo = today_widget._CCGroupWidget__new_widgets[111]
+    assert not ufo.others_label.isHidden()
+    assert today_widget._CCGroupWidget__new_widgets[110].others_label.isHidden()
+    names = today_widget.npc_card_game_widget.card_images.names
+    dialog = NewCardDialog(ufo.new_card, today_widget.card_table, names)
+    assert dialog.pictures_edit.text() == "144:water, 145:earth"
+    dialog.pictures_edit.setText("145:holy")
+    dialog.apply()
+    assert ufo.new_card.pictures == [(145, "holy")]
+
+
+def test_a_renamed_vanilla_card(today_widget):
+    fujin = next(widget for widget in today_widget.card_widgets() if widget.card.get_id() == 55)
+    images = today_widget.npc_card_game_widget.card_images
+    assert fujin.card.get_name() == "Fujin" and images.names[55] == "Fujin"
+    assert fujin.card.get_image().toImage().pixelColor(5, 5).red() == 143
+    assert images.image(55).getpixel((5, 5))[0] == 143
+    today_widget.cronos_mode.set_enabled(False)
+    assert fujin.card.get_name() != "Fujin" and images.names[55] != "Fujin"

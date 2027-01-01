@@ -135,3 +135,67 @@ def test_own_pictures_next_to_cards_csv(tmp_path):
 def test_element_bits():
     assert [cronoscards.element_bits(name) for name in cronoscards.ELEMENTS] == [0, 1, 2, 4, 8, 16, 32, 64, 128]
     assert cronoscards.element_of_bits(32) == "wind" and cronoscards.element_of_bits(3) == "none"
+
+
+TODAY = ("# header\n"
+         "# Level 1\n"
+         "55 ; 54 ; ; ; ; ; ; ; ; boss ; 143 ; Fujin ; Balamb Garden\n"
+         "110 ; 76 ; 5-8 ; 5-8 ; 2-A ; 7 ; none ; 87 ; normal ; monster ; 76 ; Dummy   # drawn for each match\n"
+         "111 ; 110 ; 7 ; 3 ; A ; 4 ; none ; 78 ; rare ; boss ; 47 ; U.F.O. ; ; ; ; ; 144:water, 145\n"
+         "112 ; 111 ; 6 ; 5 ; 8 ; 5 ; none ; 85 ; rare ; ; 48 ; Sorceress (1)\n")
+
+
+def test_ranges_pictures_and_vanilla_names():
+    """What the table can say since 2027: a side drawn for each match, more pictures with their element, a name and
+    a picture for a vanilla card, parentheses in a name."""
+    table = CardTable.from_text(TODAY)
+    assert not table.errors and table.to_text() == TODAY
+    dummy = table.new_card(110)
+    assert (dummy.top, dummy.top_most, dummy.left, dummy.left_most, dummy.right, dummy.right_most) == (5, 8, 2, 10, 7, 0)
+    assert dummy.shown_side("top") == "?" and dummy.shown_side("right") == "7"
+    assert table.new_card(111).pictures == [(144, "water"), (145, "")]
+    assert table.name_of(55) == "Fujin" and table.picture_of(55) == 143 and table.picture_of(54) is None
+    assert table.picture_of(111) == 111 and table.name_of(112) == "Sorceress (1)"
+
+
+def test_refused_ranges_and_pictures():
+    def errors(line):
+        return CardTable.from_text(line).errors
+    card = "110 ; 76 ; {} ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Card ; ; ; ; ; {}"
+    assert not errors(card.format("5 - 8", "")) and not errors(card.format("9-a", "144 : FIRE ,145"))
+    for side in ("8-5", "5-5", "5-", "-5", "0-5", "5-11", "5-6-7"):
+        assert errors(card.format(side, "")), side
+    for pictures in ("109", "255", "144,144", "144:lava", "144:", "144,"):
+        assert errors(card.format("5", pictures)), pictures
+    vanilla = "55 ; 54 ; ; ; ; ; ; ; ; ; {} ; ; ; ; ; ; {}"
+    assert not errors(vanilla.format("143", "144"))
+    assert errors(vanilla.format("143", "144:fire")) and errors(vanilla.format("", "144"))
+    assert errors(vanilla.format("109", "")) and errors("55 ; 54 ; 5")
+
+
+def test_unreadable_lines_are_kept():
+    text = ("# header\n"
+            "110 ; 76 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; First\n"
+            "111 ; 110 ; 1 ; 1 ; 1 ; 1 ; lava ; 1 ; normal ; ; 0 ; Bad\n"
+            "# above the last\n"
+            "112 ; 110 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Last\n"
+            "113 ; 999\n")
+    table = CardTable.from_text(text)
+    assert len(table.errors) == 2 and table.to_text() == text
+    table.remove_new_card(112)  # what was above its line stays
+    assert "lava" in table.to_text() and "113 ; 999" in table.to_text() and "# above the last" in table.to_text()
+
+
+def test_vanilla_name_and_picture_survive_edits():
+    table = CardTable.from_text(TODAY)
+    table.set_category(55, "monster")  # its default, in its own place: the line still names it
+    assert table.name_of(55) == "Fujin" and "143 ; Fujin" in table.to_text()
+    table.move(55, 60)
+    assert table.picture_of(55) == 143 and "55 ; 60" in table.to_text()
+
+
+def test_a_new_card_does_not_take_a_picture_number():
+    lines = [f"{card_id} ; start ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Card" for card_id in range(110, 143)]
+    table = CardTable.from_text("\n".join(lines) + " ; ; ; ; ; 144, 145\n55 ; 54 ; ; ; ; ; ; ; ; ; 143\n")
+    assert not table.errors
+    assert table.add_new_card(10, name="Next").card_id == 146

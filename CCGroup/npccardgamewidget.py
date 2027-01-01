@@ -531,13 +531,17 @@ class CardImages:
         for card_id in range(cronoscards.FIRST_NEW, cronoscards.MAX_ID + 1):
             card = table.new_card(card_id) if table is not None else None
             self.names[card_id] = card.name if card is not None else f"Card {card_id}"
+        for card_id in range(self.__vanilla_count):  # a vanilla card the table renames
+            self.names[card_id] = (table.name_of(card_id) if table is not None else "") or self.card_info[card_id]["name"]
 
     def image(self, card_id: int):
-        """The card's picture (PIL): vanilla, a new card's own one, or the vanilla card it borrows."""
+        """The card's picture (PIL): its own one (a new card's, or the one a table gives a vanilla card), else the
+        vanilla one, or that of the vanilla card a new card borrows."""
+        own = self.__table.picture_of(card_id) if self.__table is not None else None
+        if own in self.__pictures:
+            return self.__pictures[own]
         if card_id < cronoscards.FIRST_NEW and card_id < self.__vanilla_count:
             return self.card_info[card_id]["img"]
-        if card_id in self.__pictures:
-            return self.__pictures[card_id]
         card = self.__table.new_card(card_id) if self.__table is not None else None
         return self.card_info[card.art if card is not None else 0]["img"]
 

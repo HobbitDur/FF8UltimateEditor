@@ -493,7 +493,7 @@ class CCGroupWidget(QWidget):
         self.add_card_button.setEnabled(self.card_table is not None and bool(self.__card_widget_list))
 
     def load_card_table(self, path):
-        """Open a Cronos cards.csv ("" = close it). Lines MoreCards would skip are reported (and not kept)."""
+        """Open a Cronos cards.csv ("" = close it). Lines MoreCards would skip are reported, and kept as they are."""
         table, pictures = None, {}
         if path:
             try:
@@ -503,8 +503,8 @@ class CCGroupWidget(QWidget):
                 return
             if table.errors:
                 QMessageBox.warning(self, "Cronos cards.csv",
-                                    f"{len(table.errors)} line(s) MoreCards would skip, left out here (Save writes"
-                                    f" the file without them):\n" + "\n".join(table.errors[:20]))
+                                    f"{len(table.errors)} line(s) MoreCards would skip, not shown here (Save keeps"
+                                    f" them as they are in the file):\n" + "\n".join(table.errors[:20]))
             pictures = cronoscards.own_pictures(path)
         self.card_table, self.card_table_path, self.card_pictures = table, path, pictures
         self.card_table_edited = False
@@ -571,11 +571,19 @@ class CCGroupWidget(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
                 del self.__new_widgets[card_id]
+        for widget in self.__card_widget_list:  # a name and a picture the table gives a vanilla card (Fujin)
+            card, card_id = widget.card, widget.card.get_id()
+            name = table.name_of(card_id) if table is not None else ""
+            picture = self.card_pictures.get(table.picture_of(card_id)) if table is not None else None
+            if name != card.own_name or picture is not card.own_picture:
+                card.own_name, card.own_picture = name, picture
+                widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
         names = self.npc_card_game_widget.card_images.names
         for card_id, card in wanted.items():
             if card_id not in self.__new_widgets:
                 adapter = NewCardAdapter(self.game_data, card, self.__card_picture,
                                          card_size=self.__size_slider_widget.value())
+                adapter.other_picture_source = lambda number: self.card_pictures.get(number)
                 widget = NewCardWidget(adapter, table, names)
                 widget.separator = None
                 widget.edited.connect(self.__card_edited)

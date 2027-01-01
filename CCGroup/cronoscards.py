@@ -5,10 +5,17 @@ here the way the DLL reads it (Cronos DllCreator/MoreCards/src/cardtable.cpp).
 The Cards menu is one ordered list cut into levels of 11 cards; vanilla order = ids 0-109. Each line of the
 file adds a new card (id 110-254) or moves a vanilla card (id 0-109) right after the card named in "after"
 (a card id, or "start"): everything after it shifts by one place. A vanilla card's line may also give it a
-category (the Cards menu's label and total). Columns:
+category (the Cards menu's label and total), a picture of its own, a name and a source. Columns:
 
     id ; after ; top ; down ; left ; right ; element ; power ; rarity ; category ; art ; name ; source ;
-    refine_item ; refine_amount ; refine_cost
+    refine_item ; refine_amount ; refine_cost ; pictures
+
+A side is 1-10 (A = 10), or a range such as 5-8: the game draws it for each match, and shows "?" until then.
+pictures: more picture numbers (110-254, cronos/cardart) for a card with its own one, the game shows one of them
+all; for a new card each may have the card's element while it shows ("145:earth").
+
+Nothing of a file is lost when it is written back: the comments, those at the end of a line too, and the lines
+that cannot be read (reported in errors) stay as they were, at their place.
 
 No Qt here: the table, its order and levels, and the new cards' own pictures (cronos/cardart/art_NN.tim
 next to the cronos folder holding cards.csv, see own_pictures).
@@ -30,7 +37,13 @@ ELEMENTS = ["none", "fire", "ice", "thunder", "earth", "poison", "wind", "water"
 RARITIES = ["normal", "rare"]
 CATEGORIES = ["monster", "boss", "gf", "player"]
 CATEGORY_LABELS = {"monster": "Monster", "boss": "Boss", "gf": "GF", "player": "Player"}
-NAME_CHARACTERS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-.,':")
+NAME_CHARACTERS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-.,':()")
+NAME_HELP = "letters, digits, space and ! - . , ' : ( )"
+SIDES = ("top", "down", "left", "right")
+NB_COLUMNS = 17
+
+PICTURES_ERROR = ("pictures must be numbers 110-254 separated by commas, none twice, for a card with its own picture;"
+                  " a new card's can have an element (145:earth)")
 
 DEFAULT_HEADER = """# MoreCards.dll card table: <game folder>\\cronos\\cards.csv (written by FF8UltimateEditor, CC Group)
 #
@@ -38,7 +51,7 @@ DEFAULT_HEADER = """# MoreCards.dll card table: <game folder>\\cronos\\cards.csv
 # Each line adds a new card (id 110-254) or moves a vanilla card (id 0-109) right after the card named in
 # "after" (a card id, or "start" for the very first place). Everything after it shifts by one place.
 #
-# id ; after ; top ; down ; left ; right ; element ; power ; rarity ; category ; art ; name ; source ; refine_item ; refine_amount ; refine_cost
+# id ; after ; top ; down ; left ; right ; element ; power ; rarity ; category ; art ; name ; source ; refine_item ; refine_amount ; refine_cost ; pictures
 """
 
 
@@ -68,8 +81,42 @@ def valid_name(text: str, max_length: int = NAME_MAX) -> bool:
     return 0 < len(text) <= max_length and all(character in NAME_CHARACTERS for character in text)
 
 
-def side_text(value: int) -> str:
-    return "A" if value == 10 else str(value)
+def side_text(value: int, most: int = 0) -> str:
+    """A side as written in the file: 7, A, or 5-8 when it is drawn up to `most` (0 = a fixed side)."""
+    text = "A" if value == 10 else str(value)
+    return f"{text}-{side_text(most)}" if most else text
+
+
+def parse_side(text: str):
+    """(value, most) of a side: "7" -> (7, 0), "5-8" -> (5, 8). None when the game would refuse it."""
+    def number(part):
+        part = part.strip()
+        value = 10 if part.upper() == "A" else (int(part) if part.isdigit() else 0)
+        return value if 1 <= value <= 10 else None
+
+    low, dash, high = text.partition("-")
+    value, most = number(low), number(high) if dash else 0
+    if value is None or most is None or (dash and value >= most):
+        return None
+    return value, most
+
+
+def parse_pictures(text: str, with_elements: bool = True):
+    """[(picture number, element or "")] of "144:water, 145": None when the game would refuse it."""
+    pictures = []
+    for part in text.split(",") if text.strip() else []:
+        number, colon, element = (piece.strip() for piece in part.partition(":"))
+        element = element.lower()
+        if (not number.isdigit() or not FIRST_NEW <= int(number) <= MAX_ID
+                or int(number) in [picture for picture, _element in pictures]
+                or (colon and (not with_elements or element not in ELEMENTS))):
+            return None
+        pictures.append((int(number), element))
+    return pictures
+
+
+def pictures_text(pictures) -> str:
+    return ", ".join(f"{picture}:{element}" if element else str(picture) for picture, element in pictures)
 
 
 def join_columns(columns) -> str:
@@ -99,7 +146,20 @@ class NewCard:
     refine_item: Optional[int] = None  # Card Mod recipe, None = cannot be refined
     refine_amount: int = 0
     refine_cost: int = 1
+    top_most: int = 0                  # a side drawn for each match, from its value up to this one; 0 = fixed
+    down_most: int = 0
+    left_most: int = 0
+    right_most: int = 0
+    pictures: list = field(default_factory=list)  # [(picture number, element or "")], besides its own (its id)
     comments: list = field(default_factory=list)  # comment lines right above it in the file
+    note: str = ""                     # what ends its line: "   # a comment"
+
+    def most(self, side: str) -> int:
+        return getattr(self, f"{side}_most")
+
+    def shown_side(self, side: str) -> str:
+        """The side as the game shows it before a match."""
+        return "?" if self.most(side) else side_text(getattr(self, side))
 
     def effective_category(self) -> str:
         return self.category or ("boss" if self.rarity == "rare" else "monster")
@@ -109,25 +169,37 @@ class NewCard:
 
     def line(self) -> str:
         after = "start" if self.after is None else str(self.after)
-        columns = [str(self.card_id), after, side_text(self.top), side_text(self.down), side_text(self.left),
-                   side_text(self.right), self.element, str(self.power), self.rarity, self.category,
-                   str(self.art), self.name, self.source]
+        columns = [str(self.card_id), after]
+        columns += [side_text(getattr(self, side), self.most(side)) for side in SIDES]
+        columns += [self.element, str(self.power), self.rarity, self.category, str(self.art), self.name, self.source]
         if self.refine_item is not None:
             columns += [str(self.refine_item), str(self.refine_amount), str(self.refine_cost)]
-        return join_columns(columns)
+        else:
+            columns += [""] * 3
+        return join_columns(columns + [pictures_text(self.pictures)]) + self.note
 
 
 @dataclass
 class VanillaMove:
-    """A vanilla card's line: moved right after `after`, and/or given a category."""
+    """A vanilla card's line: moved right after `after`, and/or given a category, a picture, a name, a source."""
     card_id: int
     after: Optional[int]
     category: str = ""
+    art: Optional[int] = None          # its own picture's number (110-254), None = the game's
+    name: str = ""                     # "" = the game's
+    source: str = ""                   # "" = its new name, or the game's
+    pictures: list = field(default_factory=list)  # [(picture number, "")], more pictures besides art
     comments: list = field(default_factory=list)
+    note: str = ""
+
+    def only_moves(self) -> bool:
+        return not (self.category or self.art is not None or self.name or self.source or self.pictures)
 
     def line(self) -> str:
         after = "start" if self.after is None else str(self.after)
-        return join_columns([str(self.card_id), after] + [""] * 7 + [self.category])
+        art = "" if self.art is None else str(self.art)
+        return join_columns([str(self.card_id), after] + [""] * 7 + [self.category, art, self.name, self.source]
+                            + [""] * 3 + [pictures_text(self.pictures)]) + self.note
 
 
 class CardTable:
@@ -137,10 +209,10 @@ class CardTable:
         self.header = DEFAULT_HEADER
         self.entries = []        # NewCard / VanillaMove, file order
         self.trailing = []       # comment lines after the last entry
-        self.errors = []         # "line N: why" of the lines skipped on load
+        self.errors = []         # "line N: why" of the lines skipped on load (kept as they are in the file)
         self.order = list(range(VANILLA_CARDS))
         self.__new = {}
-        self.__vanilla_category = {}
+        self.__vanilla = {}      # card id -> its VanillaMove
 
     # ---- reading -------------------------------------------------------------------------------------
     @classmethod
@@ -149,16 +221,19 @@ class CardTable:
         table.entries, table.errors = [], []
         header, pending, seen_entry = [], [], False
         for line_number, raw in enumerate(text.splitlines(), 1):
-            code = raw.split("#", 1)[0].strip()
+            code, hash_mark, comment = raw.partition("#")
+            note = code[len(code.rstrip()):] + hash_mark + comment if hash_mark else ""
+            code = code.strip()
             if not code:  # a comment or blank line: the header before the first line, else the next line's
                 (pending if seen_entry else header).append(raw)
                 continue
             entry, error = table.__parse(code, line_number)
             if error:
                 table.errors.append(f"line {line_number}: {error}")
+                (pending if seen_entry else header).append(raw)  # not lost: written back where it was
                 continue
             seen_entry = True
-            entry.comments, pending = pending, []
+            entry.comments, pending, entry.note = pending, [], note
             table.entries.append(entry)
             table.rebuild()
         table.header = "\n".join(header).rstrip("\n") + "\n" if header else DEFAULT_HEADER
@@ -173,7 +248,7 @@ class CardTable:
 
     def __parse(self, code: str, line_number: int):
         fields = [part.strip() for part in code.split(";")]
-        fields += [""] * (16 - len(fields))
+        fields += [""] * (NB_COLUMNS - len(fields))
         try:
             card_id = int(fields[0])
         except ValueError:
@@ -194,20 +269,31 @@ class CardTable:
             if not self.exists(after):
                 return None, f"after names card {after}, not defined above this line"
         if card_id < VANILLA_CARDS:
-            if any(fields[index] for index in range(2, 16) if index != 9):
-                return None, "a vanilla card (0-109) can only be moved and given a category"
+            if any(fields[index] for index in (2, 3, 4, 5, 6, 7, 8, 13, 14, 15)):
+                return None, ("a vanilla card (0-109) can only be moved and given a category, a picture, a name and a"
+                              " source")
             category = fields[9].lower()
             if category and category not in CATEGORIES:
                 return None, "category must be monster, boss, gf or player"
-            return VanillaMove(card_id, after, category), None
+            art = int(fields[10]) if fields[10].isdigit() else None
+            if fields[10] and (art is None or not FIRST_NEW <= art <= MAX_ID):
+                return None, "a vanilla card's art must be a picture number 110-254"
+            if fields[11] and not valid_name(fields[11]):
+                return None, f"name must be 1-20 characters among {NAME_HELP}"
+            if fields[12] and not valid_name(fields[12], SOURCE_MAX):
+                return None, f"source must be up to 40 characters among {NAME_HELP}"
+            pictures = parse_pictures(fields[16], with_elements=False)
+            if pictures is None or (pictures and art is None):
+                return None, PICTURES_ERROR
+            return VanillaMove(card_id, after, category, art, fields[11], fields[12], pictures), None
         if card_id in self.__new:
             return None, f"card {card_id} defined twice"
         sides = []
         for text in fields[2:6]:
-            value = 10 if text.upper() == "A" else (int(text) if text.isdigit() else 0)
-            if not 1 <= value <= 10:
-                return None, "top, down, left, right must be 1-10 or A"
-            sides.append(value)
+            side = parse_side(text)
+            if side is None:
+                return None, "top, down, left, right must be 1-10 or A, or a range such as 5-8"
+            sides.append(side)
         element = fields[6].lower()
         if element not in ELEMENTS:
             return None, "element must be none fire ice thunder earth poison wind water holy"
@@ -222,11 +308,15 @@ class CardTable:
         if not fields[10].isdigit() or int(fields[10]) >= VANILLA_CARDS:
             return None, "art must be a vanilla card id 0-109"
         if not valid_name(fields[11]):
-            return None, "name must be 1-20 characters among letters, digits, space and ! - . , ' :"
+            return None, f"name must be 1-20 characters among {NAME_HELP}"
         if fields[12] and not valid_name(fields[12], SOURCE_MAX):
-            return None, "source must be up to 40 characters among letters, digits, space and ! - . , ' :"
-        card = NewCard(card_id, after, *sides, element=element, power=int(fields[7]), rarity=rarity,
-                       category=category, art=int(fields[10]), name=fields[11], source=fields[12])
+            return None, f"source must be up to 40 characters among {NAME_HELP}"
+        pictures = parse_pictures(fields[16])
+        if pictures is None:
+            return None, PICTURES_ERROR
+        card = NewCard(card_id, after, *(value for value, _most in sides), element=element, power=int(fields[7]),
+                       rarity=rarity, category=category, art=int(fields[10]), name=fields[11], source=fields[12],
+                       pictures=pictures, **{f"{side}_most": most for side, (_value, most) in zip(SIDES, sides)})
         if fields[13] or fields[14] or fields[15]:
             try:
                 item, amount = int(fields[13]), int(fields[14])
@@ -242,12 +332,12 @@ class CardTable:
     def rebuild(self):
         """The display order and the lookups, from the entries (applied in file order, like the DLL)."""
         order = list(range(VANILLA_CARDS))
-        self.__new, self.__vanilla_category = {}, {}
+        self.__new, self.__vanilla = {}, {}
         for entry in self.entries:
             if isinstance(entry, NewCard):
                 self.__new[entry.card_id] = entry
-            elif entry.category:
-                self.__vanilla_category[entry.card_id] = entry.category
+            else:
+                self.__vanilla[entry.card_id] = entry
             if entry.card_id in order:
                 order.remove(entry.card_id)
             if entry.after is None:
@@ -277,7 +367,24 @@ class CardTable:
         card = self.__new.get(card_id)
         if card is not None:
             return card.effective_category()
-        return self.__vanilla_category.get(card_id) or vanilla_category(card_id)
+        line = self.__vanilla.get(card_id)
+        return (line.category if line is not None else "") or vanilla_category(card_id)
+
+    def vanilla_line(self, card_id: int) -> Optional[VanillaMove]:
+        """The line of a vanilla card, None when the file has none."""
+        return self.__vanilla.get(card_id)
+
+    def name_of(self, card_id: int) -> str:
+        """The name the table gives a card, "" for a vanilla card that keeps the game's."""
+        line = self.__new.get(card_id) or self.__vanilla.get(card_id)
+        return line.name if line is not None else ""
+
+    def picture_of(self, card_id: int) -> Optional[int]:
+        """The number of the card's own picture (110-254): a new card's id, what a vanilla card's line gives, or None."""
+        if card_id in self.__new:
+            return card_id
+        line = self.__vanilla.get(card_id)
+        return line.art if line is not None else None
 
     def count(self) -> int:
         return len(self.order)
@@ -296,10 +403,13 @@ class CardTable:
         return self.order.index(card_id) // CARDS_PER_LEVEL + 1
 
     def free_id(self) -> Optional[int]:
-        for card_id in range(FIRST_NEW, MAX_ID + 1):
-            if card_id not in self.__new:
-                return card_id
-        return None
+        """The first id no new card has and no card shows as a picture (a new card's own picture has its id)."""
+        used = {card.card_id for card in self.new_cards()}
+        for entry in self.entries:
+            used.update(picture for picture, _element in entry.pictures)
+            if isinstance(entry, VanillaMove):
+                used.add(entry.art)
+        return next((card_id for card_id in range(FIRST_NEW, MAX_ID + 1) if card_id not in used), None)
 
     # ---- editing ---------------------------------------------------------------------------------------
     def add_new_card(self, after: Optional[int], **values) -> NewCard:
@@ -340,6 +450,9 @@ class CardTable:
         for entry in self.entries:
             if entry.after == card_id:
                 entry.after = card.after
+        place = self.entries.index(card)
+        below = self.entries[place + 1].comments if place + 1 < len(self.entries) else self.trailing
+        below[:0] = card.comments  # a level's title, a line that could not be read: not the card's
         self.entries.remove(card)
         self.__sort_entries()
         self.rebuild()
@@ -359,7 +472,7 @@ class CardTable:
                 entry = VanillaMove(card_id, self.order[place - 1] if place else None)
                 self.entries.append(entry)
             entry.category = "" if category == vanilla_category(card_id) else category
-            if not entry.category and self.__is_in_vanilla_place(entry):
+            if entry.only_moves() and self.__is_in_vanilla_place(entry):
                 self.entries.remove(entry)
             self.__sort_entries()
         self.rebuild()
@@ -437,7 +550,7 @@ def read_art_page(data: bytes):
 
 
 def own_pictures(csv_path: str):
-    """{card id: 64x64 PIL image} of the new cards that have their own picture next to cards.csv."""
+    """{picture number: 64x64 PIL image} next to cards.csv. A new card's picture has its id for number."""
     folder = art_folder(csv_path)
     pictures = {}
     if not os.path.isdir(folder):

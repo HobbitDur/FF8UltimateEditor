@@ -27,6 +27,8 @@ class Card:
         self._elem_str = ""
         self.power_value = 0
         self._image = 0
+        self.own_name = ""        # a name and a picture (PIL) another table gives it (Cronos cards.csv)
+        self.own_picture = None
         self.card_info = [x for x in self.game_data.card_data_json["card_info"] if x["id"] == self._id][0]
         self.card_el_info = {}
         self.__analyze_data(mod, data_hex, card_size)
@@ -78,5 +80,7 @@ class Card:
         else:
             self._image = self.card_info["img"]
             self._name = self.card_info["name"]
+        self._image = self.own_picture or self._image
+        self._name = self.own_name or self._name
         self._image = self._image.resize((size, size), Image.BILINEAR)
         self._image = QPixmap.fromImage(ImageQt(self._image))
