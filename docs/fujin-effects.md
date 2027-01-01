@@ -42,7 +42,7 @@ package. The 400-slot list uses shared attack-animation names. `Fujin/magdocumen
   (`Fujin/recorderbuild.py`; meanwhile Play waits and the status says so, and without the tools
   it says what to install; no FFNx needed). It maps
   the opened FF8_EN.exe and loads each actor through the game's own loaders into its battle slot
-  (party 0-2, enemies 3-6): monsters with `battle_monster_dat_loader`, characters as the battle
+  (party 0-2, enemies 3-6): monsters with `BattleModel_LoadMonster`, characters as the battle
   start does (`initWeaponAnim` 0x502670: body `Battle_isLoadSquallEtc` 0x5077B0, weapon
   `Battle_LoadWeaponry` 0x507BF0, on their normal animations), each standing
   and facing where the Camera tab's setup puts it. Record needs an imported caster and target
@@ -60,7 +60,7 @@ package. The 400-slot list uses shared attack-animation names. `Fujin/magdocumen
   is sequence 1's loop (animation 0 of the normal set; the battle entrance, sequence 8, plays the
   body's section 7 animation and its `AC 00` restores the normal ones). The caster first plays
   its Magic cast, sequence 11 for a character (`computeCommandAction` 0x48D200 table
-  `byte_B8150C`): what it plays until it sets the "start the effect" state flag 0x20
+  `COMMAND_TO_ANIMATION_SEQUENCE`): what it plays until it sets the "start the effect" state flag 0x20
   (`BattleActionSequence_Tick_MagicCast` 0x50A9A0; the effect's files count as loaded at once),
   recorded too and seen wide (the Camera tab setup's starting view), then while the effect runs -
   Squall: animation 8, the step forward, after which he stands 792 units forward (the sequence's

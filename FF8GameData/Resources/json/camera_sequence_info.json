@@ -51,7 +51,7 @@
    "param_list": [],
    "short_text": "Capture return view",
    "func_name": "capture_return",
-   "comment": "BS_Camera_CaptureReturnView, then CAMERA_FLAG_RELATED &= 0x7FFF"
+   "comment": "BS_Camera_CaptureReturnView, then g_BattleVisibleEntityMask &= 0x7FFF"
   },
   {
    "op_code": "0x04",
@@ -95,7 +95,7 @@
    "param_list": [],
    "short_text": "Set camera flag",
    "func_name": "set_flag",
-   "comment": "CAMERA_FLAG_RELATED |= 0x8000"
+   "comment": "g_BattleVisibleEntityMask |= 0x8000"
   },
   {
    "op_code": "0x07",
@@ -107,7 +107,7 @@
    "param_list": [],
    "short_text": "Clear camera flag",
    "func_name": "clear_flag",
-   "comment": "CAMERA_FLAG_RELATED &= 0x7FFF"
+   "comment": "g_BattleVisibleEntityMask &= 0x7FFF"
   },
   {
    "op_code": "0x08",

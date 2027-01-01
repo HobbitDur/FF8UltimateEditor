@@ -3,7 +3,7 @@
 A character body (section 7), a standard weapon (section 8) and Edea (section 10) end with an
 extra single-animation block: the animation the character plays when the battle starts.
 initAnimationSequenceAtStartBattle (0x5027D0) binds it in place of section 3 with
-setComFileData (0x502270) for sequence 8, whose AC 00 then puts the section 3 animations back.
+BattleEntity_BindModelSections (0x502270) for sequence 8, whose AC 00 then puts the section 3 animations back.
 The block uses the section 3 format (offset table + animations) on the file's own skeleton, and
 the body and its weapon play their blocks in lockstep like any other animation index.
 

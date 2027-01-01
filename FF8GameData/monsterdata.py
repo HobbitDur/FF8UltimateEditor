@@ -25,7 +25,7 @@ class EntityType(Enum):
     # as every other monster's section 7) and section 2 as a normal AI/battle_script block
     # (decompiles to coherent code: untargetable() on init, untargetable();vanish() on
     # death) - both via the existing, unmodified info_stat/AI parsers. The exact EXE loader
-    # for this specific case hasn't been pinned down in IDA (battle_monster_dat_loader
+    # for this specific case hasn't been pinned down in IDA (BattleModel_LoadMonster
     # handles the standard 11-section layout only); the section contents themselves are
     # unambiguous regardless of which loader function reads them.
     MONSTER_NO_MODEL = 6

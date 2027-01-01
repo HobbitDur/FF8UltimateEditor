@@ -8,7 +8,7 @@ is the loop of sequence 1 ("A3 00 E6 FF": animation 0). (The battle opens on seq
 entrance: a character's binds its body's section 7 - one entrance animation - and its "AC 00"
 restores the normal animations of section 3 afterwards.)
 
-A Magic cast runs sequence 11 for a character (computeCommandAction 0x48D200: byte_B8150C[command],
+A Magic cast runs sequence 11 for a character (computeCommandAction 0x48D200: COMMAND_TO_ANIMATION_SEQUENCE[command],
 11 for Magic 2). The sequence and BattleActionSequence_Tick_MagicCast 0x50A9A0 talk through the
 actor's state flags (C3 08 / E5 08): 0x10 = the effect's files are loaded, the sequence sets 0x20 to
 start the effect, 0x200 = the effect is over. Squall's: animation 8 (the step forward), then

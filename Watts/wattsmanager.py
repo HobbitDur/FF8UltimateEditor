@@ -10,7 +10,7 @@ r0win.dat is entry 766 of the battle file table, loaded by BS_R0win_PlayVictoryS
    (played by BS_R0win_PlayVictoryCamera 0x5064F0),
  - Sections 3-8: one win-pose block per character that has a dedicated victory pose
    (Rinoa, Quistis, Irvine, Edea, Selphie, Kiros - mapped by com_id through
-   R0win_WinPoseComIdMap 0xB8B7E0), bound onto the live entity by
+   R0win_WinPoseMap 0xB8B7E0), bound onto the live entity by
    BS_BindEntityModelFromComData 0x5022C0.
 
 Every section but the camera is a little offset table {u32 count; u32 offset[count];
@@ -43,7 +43,7 @@ def _pad4(data: bytes) -> bytes:
 
 
 class R0winCharacter:
-    """One entry of R0win_WinPoseComIdMap: which pose section drives which character,
+    """One entry of R0win_WinPoseMap: which pose section drives which character,
     and the bone counts (from the character's own battle models) its animation
     sections decode against."""
 
@@ -66,7 +66,7 @@ R0WIN_CHARACTERS = [
     R0winCharacter(8, "Kiros", 9, 35, None),
 ]
 
-# The characters missing from R0win_WinPoseComIdMap fall back to chain-transformation 18
+# The characters missing from R0win_WinPoseMap fall back to chain-transformation 18
 # (their win pose comes from their own model): Squall(0), Zell(1), Seifer(6), Laguna(8),
 # Ward(10).
 

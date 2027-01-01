@@ -1865,7 +1865,7 @@ Potion's description is the same with its own sequences and sound.
      by its VM) - her final form disintegrating polygon by polygon (draw 22), Eden's handlers it borrows,
      the battle states it sets on the slot entities.
      - *Inputs* (`ProgramFiles<77>`): its two script files (MAG076_B.00 / .01; empty: the game's).
-     - *Recorder:* every slot entity gets status visual counters (+0x88; updateEntityStatusFlags 0x509D10
+     - *Recorder:* every slot entity gets status visual counters (+0x88; BattleEntity_SetAnimStatusOfOnePart 0x509D10
        clears the ones a status turns on); the lab build takes mag_eden.cpp for any `apply_eden_*` user.
      - *Fujin:* its tab (Files); no + menu family.
    - **Mighty Guard (78)** (FFNx 6aad8afe; Iron Giant's and Behemoth's enemy attack; the act family with

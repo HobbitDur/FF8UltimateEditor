@@ -1292,7 +1292,7 @@ for sid_s, cfg in sections.items():
                          "(Battle_TickAtbGaugesAndGfCountdown). Vanilla value is 10, not a %-of-normal "
                          "multiplier despite the name - click f(x) for the full picture.")
         # "Dead timer" is really the interval between the random Gilgamesh/Angelo/Phoenix
-        # auto-summon checks. summonGilgaAngelStartFight (called once per battle tick from
+        # auto-summon checks. Battle_TickAutoSummonRolls (called once per battle tick from
         # FFBattleDirector_battleLoop) decrements it; at 0 it rolls to summon Gilgamesh
         # (12/255) or trigger an Angelo/Phoenix auto-action, then reloads this value.
         if sid == 30 and f["name"] == "dead_timer":
@@ -1302,10 +1302,10 @@ for sid_s, cfg in sections.items():
                                  "between summon-checks.")
             f["help"] = ("Interval between the random Gilgamesh / Angelo / Phoenix auto-summon "
                          "checks during battle (NOT a character-death countdown). "
-                         "summonGilgaAngelStartFight decrements it once per battle tick; when it "
+                         "Battle_TickAutoSummonRolls decrements it once per battle tick; when it "
                          "reaches 0 the game rolls to summon Gilgamesh (12/255 chance, if you own "
                          "him and he hasn't come this fight) or fire an Angelo/Phoenix auto-action, "
-                         "then reloads this value. Loaded into DEAD_TIMER_TO_SUMMON_GILGA. Lower = "
+                         "then reloads this value. Loaded into AUTO_SUMMON_ROLL_TIMER. Lower = "
                          "checks happen more often.")
         # Devour's HP heal/dmg quantity is sixteenths of max HP, confirmed linear across
         # every vanilla entry (0->0%, 1->6.25%, 2->12.5%, 8->50%, 12->75%, 16->100%). Not

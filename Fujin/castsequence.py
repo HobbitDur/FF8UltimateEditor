@@ -1,6 +1,6 @@
 """Which sequence a battle actor starts to perform an effect, as the game picks it (computeCommandAction 0x48D200), Qt-free.
 
-The action sequence is the actor's: a character's in its weapon file, chosen by the command (byte_B8150C: 11 for Magic, 14 for a GF,
+The action sequence is the actor's: a character's in its weapon file, chosen by the command (COMMAND_TO_ANIMATION_SEQUENCE: 11 for Magic, 14 for a GF,
 15 for an item); a monster's is named by its ability slot (dat section 7: type, animation, id; type 2 Magic, 4 item, 8 enemy attack).
 The effect's users say which command or ability plays it: the imported kernel.bin's (Fujin.effectusers), else the game's
 (effect_users.json). The recorder then runs that sequence with the game's code (castseq=): when it asks, the effect starts.
@@ -20,7 +20,7 @@ from FF8GameData.packagepath import RESOURCES_JSON_FOLDER
 
 USERS_FILE = Path(RESOURCES_JSON_FOLDER) / "effect_users.json"
 CHARACTER_FILE = re.compile(r"^d[0-9a-z]c\d+\.dat$", re.IGNORECASE)
-# a character's command (the effect's user), its sequence: byte_B8150C[command]
+# a character's command (the effect's user), its sequence: COMMAND_TO_ANIMATION_SEQUENCE[command]
 CHARACTER_SEQUENCES = (("Magic", 11), ("GF", 14), ("GF attack", 14), ("Battle item", 15))
 # a monster's ability slot: its type, the effect's user kind
 ABILITY_KINDS = {2: "Magic", 4: "Battle item", 8: "Enemy attack"}

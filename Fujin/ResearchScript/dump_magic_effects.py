@@ -15,7 +15,7 @@ WHAT IT DOES (one pass, on the open FF8_EN.exe database):
     function pointers passed to AddTaskToQueue (the ticks are registered by pointer, never
     called directly). Also cleans the shared effect-helper library. Parameters become
     `cast_context` (spell init) / `task_node` (tick), and locals are named after the engine
-    call that produces them (AddTaskToQueue -> task_node, Field_Alloc -> render_header, ...).
+    call that produces them (AddTaskToQueue -> task_node, Scratch_Alloc -> render_header, ...).
     The undocumented monster/cinematic slots 226-345 are exported but NOT renamed.
 
  2. Exports the decompiled pseudocode of every non-free effect to
@@ -106,8 +106,8 @@ FF8GAMEDATA_JSON = (r"C:\Users\l.guerra\Desktop\Dev\FF8UltimateEditor"
 CALL_TO_LVAR_NAME = {
     "AddTaskToQueue": "task_node",
     "Effect_AddTaskAndInitFromCtx": "task_node",
-    "Field_Alloc": "render_header",
-    "Magic_TextureOFF_ToEAX1": "tex_base",
+    "Scratch_Alloc": "render_header",
+    "Magic_GetBuffer": "tex_base",
     "GetDefaultEffectPosition": "effect_pos",
     "GetEffectSpawnPosition": "spawn_pos",
     "BuildAxisAngleRotationMatrix": "rot_matrix",

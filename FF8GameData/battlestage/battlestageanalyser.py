@@ -37,7 +37,7 @@ PAGE_HEIGHT = 256
 # Draw order of the 4 groups, as a depth bias for a depth-buffered viewer (higher = drawn on top
 # of a coincident face). The engine has no depth test here: BS_RenderRelated @0x500FD0 sorts each
 # group's polygons into its own range of the ordering table, {OT base, depth shift} per group in
-# stru_B8A3F8 = group 0 {4126, 8}, group 1 {4122, 14}, group 2 {17, 4}, sky (3) {4382, 16}, slot =
+# BATTLE_STAGE_GROUP_DRAW_ORDER = group 0 {4126, 8}, group 1 {4122, 14}, group 2 {17, 4}, sky (3) {4382, 16}, slot =
 # base + (nearest depth >> shift) (ParsePolygons @0x50FDF0), drawn from the highest slot down. So
 # the sky is drawn first, then group 0, then group 1, then group 2 over all of them: stage 0's
 # paving and lights (group 2) on its sand (group 1). The per-face bias nibble ((w >> 12) - 8, added

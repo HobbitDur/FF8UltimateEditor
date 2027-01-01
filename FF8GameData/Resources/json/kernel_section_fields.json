@@ -7016,7 +7016,7 @@
     "seconds_factor": 0.06666666666666667,
     "formula": "dead_timer",
     "seconds_note": "Decremented once per battle tick (~15 ticks/s), so ~ value/15 s between summon-checks.",
-    "help": "Interval between the random Gilgamesh / Angelo / Phoenix auto-summon checks during battle (NOT a character-death countdown). summonGilgaAngelStartFight decrements it once per battle tick; when it reaches 0 the game rolls to summon Gilgamesh (12/255 chance, if you own him and he hasn't come this fight) or fire an Angelo/Phoenix auto-action, then reloads this value. Loaded into DEAD_TIMER_TO_SUMMON_GILGA. Lower = checks happen more often."
+    "help": "Interval between the random Gilgamesh / Angelo / Phoenix auto-summon checks during battle (NOT a character-death countdown). Battle_TickAutoSummonRolls decrements it once per battle tick; when it reaches 0 the game rolls to summon Gilgamesh (12/255 chance, if you own him and he hasn't come this fight) or fire an Angelo/Phoenix auto-action, then reloads this value. Loaded into AUTO_SUMMON_ROLL_TIMER. Lower = checks happen more often."
    },
    {
     "name": "limit_death_0",

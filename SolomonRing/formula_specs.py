@@ -328,7 +328,7 @@ def _dead_timer(value, P, entry):
         "substituted": f"{value} / 15",
         "result": f"≈ {value / 15:.1f} s between summon checks",
         "note": "Interval between the random Gilgamesh / Angelo / Phoenix auto-summon checks "
-                "(summonGilgaAngelStartFight), not a death countdown.",
+                "(Battle_TickAutoSummonRolls), not a death countdown.",
         "latex": r"interval \approx \frac{value}{15}\ \text{s}",
         "latex_sub": rf"\frac{{{value}}}{{15}}",
     }
@@ -2261,7 +2261,7 @@ def _junction_elem_attack(value, P, entry):
     stock = P["junction_stock"]
     percent = value * stock // 100
     out = _element_percent_effect(percent, P, None, f"Element attack % = value × stock / 100 = {percent} "
-                                                    "(get_elem_attack_value @0x496960). ")
+                                                    "(Stat_ComputeElementAttackPercent @0x496960). ")
     out["params"] = ("junction_stock", "elem_defense")
     out["symbolic"] = "attack% = value × stock / 100 ;  " + out["symbolic"]
     out["substituted"] = f"attack% = {value} × {stock} / 100 = {percent} ;  " + out["substituted"]
@@ -2281,7 +2281,7 @@ def _junction_elem_defense(value, P, entry):
         "result": f"+{shown}% resistance: takes {100 - shown}% of the damage" + ("  (absorbs)" if shown > 100 else ""),
         "value": shown,
         "plot": {"param": "junction_stock", "x_label": "Stock", "y_label": "Resistance %"},
-        "note": "getMagicElemDefValue @0x4969e0: for each element ticked in J-Elem defense, the up to four Elem-Def slots "
+        "note": "Stat_ComputeElementDefense @0x4969e0: for each element ticked in J-Elem defense, the up to four Elem-Def slots "
                 "add up (800 + the sum, at most 1000)."
                 + (" Cronos NegativeElemDef.dll: a spell with a line in the elemental defense table (the Cronos extension "
                    "button) uses that line's value per element instead of this one, × stock / 100 too, and the values of "
@@ -2299,7 +2299,7 @@ def _junction_status_attack(value, P, entry):
     out["symbolic"] = "accuracy = 100 + value × stock / 100 ;  " + out["symbolic"]
     out["substituted"] = f"100 + {value} × {stock} / 100 = {accuracy} ;  " + out["substituted"]
     out["latex"] = r"accuracy = 100 + " + _floor_tex(r"\frac{value\cdot stock}{100}") + r"\quad " + out["latex"]
-    out["note"] = ("computeStatusAttackValue @0x496b50 gives the status accuracy of the character's weapon attack, then the "
+    out["note"] = ("Stat_ComputeStatusAttackValue @0x496b50 gives the status accuracy of the character's weapon attack, then the "
                    "roll of any physical attack. " + out["note"])
     return out
 
@@ -2314,7 +2314,7 @@ def _junction_status_defense(value, P, entry):
         "result": f"+{min(100, percent)}% resistance to each ticked status" + ("  (immune)" if percent >= 100 else ""),
         "value": min(100, percent),
         "plot": {"param": "junction_stock", "x_label": "Stock", "y_label": "Status resistance %"},
-        "note": "get_mental_defense @0x496bd0: for each status ticked in J-Status defense, the up to four Status-Def slots "
+        "note": "Stat_ComputeStatusDefense @0x496bd0: for each status ticked in J-Status defense, the up to four Status-Def slots "
                 "add up (100 + the sum, at most 200 = immune). Each point lowers the chance of the status by 1%; an "
                 "accuracy of 255 ignores it.",
         "latex": r"resist\% += \left\lfloor\frac{value\cdot stock}{100}\right\rfloor",
