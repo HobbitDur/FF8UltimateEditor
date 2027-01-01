@@ -66,6 +66,7 @@ TOOLTIP_GAME_RULES = (
     "<b>Same / Plus</b>: capture rules, with combos<br/>"
     "<b>Wall</b>: the edge of the board counts as an A (10). With Same: Same Wall. With Plus: Plus Wall,<br/>"
     "in Cronos only (nothing in the original game). Without Same nor Plus it does nothing<br/>"
+    "In Cronos the edge is not an A: its value is drawn from 1 to A for each match<br/>"
     "<b>Random</b>: your hand becomes 5 random cards from your collection<br/>"
     "<b>Sudden Death</b>: a draw restarts the game with the captured cards<br/>"
     "<b>Elemental</b>: elemental tiles give +1/-1 to cards placed on them")
