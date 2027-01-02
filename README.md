@@ -330,8 +330,8 @@ automatically (see the update button in the toolbar).
   <img src="Resources/screenshots/quezacotl.png" width="800">
 
 - **Deling** — archive editor (browse/extract/repack the game's `.fs`/`.fi`/`.fl` archives).
-- **Hyne** — save file editor: G-Forces, characters, config, items, Triple Triad (cards, rare card
-  locations, region rules, Queen of Cards and CC Group quests), story progress, field party and
+- **Hyne** — save file editor: G-Forces, characters, config, items, Triple Triad (cards, Cronos's new ones
+  with its cards.csv, rare card locations, region rules, Queen of Cards and CC Group quests), story progress, field party and
   position, battle counts, shops, draw points, world map quests, Chocobo World, load screen, names and
   the field variables the game really uses, with what each one means (the **Cronos** box adds the mod's own).
   It follows FFNx's extensions: items 199-255, abilities up to 254, added spells, and the magic and

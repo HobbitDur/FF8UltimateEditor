@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import QApplication
 _APP = QApplication.instance() or QApplication([])
 
 from CCGroup.cardlocation import LOCATION_PLAYER, NB_CARDS, RARE_CARD_FIRST_ID, starting_location
+from CCGroup.cronoscards import CardTable
 from Cli.hyne import _cmd_export_json, _cmd_import_json
 from FF8GameData.gamedata import GameData
 from Hyne.hynemanager import (
@@ -349,3 +350,109 @@ class TestWidget:
         assert widget.tt_card_preview.pixmap().width() == 128
         widget.tt_rare_table.setCurrentCell(2, 0)
         assert widget.tt_card_name.text() == widget._card_info[FIRST_RARE + 2]["name"]
+
+
+CARDS_CSV = """# --- Level 1
+110 ; start ; 5 ; 4 ; 3 ; 2 ; fire ; 0 ; normal ; ; 0 ; Soldier ; ; ; ; ;
+111 ; 110 ; A ; S ; 9 ; 8 ; none ; 0 ; rare ; ; 0 ; Moomba ; ; ; ; ;
+135 ; 109 ; 5-8 ; 5-8 ; 5-8 ; 5-8 ; none ; 0 ; rare ; ; 0 ; Xu ; ; ; ; ;
+"""
+
+
+@pytest.fixture
+def cards_csv(tmp_path):
+    path = tmp_path / "cards.csv"
+    path.write_text(CARDS_CSV, encoding="utf-8")
+    return path
+
+
+class TestNewCards:
+    """Cronos's new cards, where its MoreCards.dll keeps them: variables 826 + and, for a rare one's flag, 971 +."""
+
+    @pytest.fixture
+    def tt(self, manager, cards_csv):
+        manager.buffer[FIELD_VARS_OFFSET + 826:FIELD_VARS_OFFSET + 990] = bytes(164)
+        manager.set_card_table(CardTable.read(str(cards_csv)))
+        return manager.triple_triad
+
+    def test_normal_card_is_a_flag_and_copies(self, manager, tt):
+        tt.set_copies(110, 7)
+        assert manager.buffer[FIELD_VARS_OFFSET + 826] == 0x80 | 7
+        assert (tt.is_obtained(110), tt.copies(110)) == (True, 7)
+        tt.set_obtained(110, False)
+        assert manager.buffer[FIELD_VARS_OFFSET + 826] == 0
+
+    def test_rare_card_is_a_holder_and_a_bit(self, manager, tt):
+        tt.set_location(135, LOCATION_PLAYER)
+        assert manager.buffer[FIELD_VARS_OFFSET + 826 + 25] == LOCATION_PLAYER
+        assert manager.buffer[FIELD_VARS_OFFSET + 971 + 3] == 0x02
+        assert tt.is_obtained(135) and not tt.is_obtained(111)
+        tt.set_obtained(135, False)    # nobody has a new rare card at the start
+        assert tt.location(135) == 0
+        assert manager.buffer[FIELD_VARS_OFFSET + 971 + 3] == 0
+
+    def test_the_game_s_cards_stay_where_they_are(self, manager, tt):
+        before = bytes(manager.buffer[TT_DATA_OFFSET:TT_DATA_OFFSET + 128])
+        tt.set_copies(110, 100)
+        tt.set_location(111, LOCATION_PLAYER)
+        assert bytes(manager.buffer[TT_DATA_OFFSET:TT_DATA_OFFSET + 128]) == before
+
+    def test_kept_by_the_save_and_the_cli(self, game_data, manager, tt, save, tmp_path, cards_csv):
+        tt.set_copies(110, 7)
+        tt.set_location(135, LOCATION_PLAYER)
+        manager.save_file()
+        exported, output = tmp_path / "save.json", tmp_path / "out.ff8"
+        assert _cmd_export_json(argparse.Namespace(input=str(save), output=str(exported))) == 0
+        _write_save(output, _image())
+        assert _cmd_import_json(argparse.Namespace(input=str(save), json=str(exported), output=str(output),
+                                                   no_backup=True)) == 0
+        reloaded = HyneManager(game_data)
+        reloaded.set_card_table(CardTable.read(str(cards_csv)))
+        reloaded.load_file(str(output))
+        assert reloaded.triple_triad.copies(110) == 7
+        assert reloaded.triple_triad.location(135) == LOCATION_PLAYER
+
+
+class TestNewCardsWidget:
+    @pytest.fixture
+    def cronos(self, widget, cards_csv):
+        widget.cronos_mode.set_enabled(True)
+        widget.cards_binding.open_path(str(cards_csv))
+        yield widget
+        widget.file_registry.close_file(widget.cards_binding.file_name)
+        widget.cronos_mode.set_enabled(False)
+
+    def test_rows_follow_the_table(self, cronos):
+        assert (cronos.tt_common_table.rowCount(), cronos.tt_rare_table.rowCount()) == (78, 35)
+        assert cronos.tt_common_table.item(0, 0).text() == "Lv1 110: Soldier"
+        assert cronos.tt_rare_table.item(0, 0).text() == "Lv1 111: Moomba"
+        assert cronos.tt_rare_table.item(34, 0).text() == "Lv11 135: Xu"
+        assert "113 cards, 3 of them new" in cronos.tt_new_cards_label.text()
+
+    def test_edits_go_to_the_new_bytes(self, cronos):
+        buffer = cronos.manager.buffer
+        cronos.tt_common_spins[110].setValue(12)
+        assert buffer[FIELD_VARS_OFFSET + 826] == 0x80 | 12
+        combo = cronos.tt_rare_combos[135]
+        combo.setCurrentIndex(combo.findData(LOCATION_PLAYER, Qt.ItemDataRole.UserRole))
+        assert buffer[FIELD_VARS_OFFSET + 851] == LOCATION_PLAYER
+        assert cronos.tt_rare_checks[135].isChecked()
+        cronos.tt_all_rare_button.click()
+        assert cronos.manager.triple_triad.location(111) == LOCATION_PLAYER
+
+    def test_opening_the_table_writes_nothing(self, cronos, save):
+        assert bytes(cronos.manager.buffer) == bytes(_read_image(save))
+
+    def test_preview_of_a_new_card(self, cronos):
+        cronos.tt_rare_table.setCurrentCell(34, 0)
+        assert cronos.tt_card_name.text() == "Xu"
+        assert cronos.tt_card_preview.pixmap().width() == 128
+
+    def test_only_with_the_cronos_box(self, cronos):
+        cronos.tt_common_spins[110].setValue(12)
+        cronos.cronos_mode.set_enabled(False)
+        assert (cronos.tt_common_table.rowCount(), cronos.tt_rare_table.rowCount()) == (77, 33)
+        assert cronos.tt_new_cards_row.isHidden()
+        assert cronos.cards_binding not in cronos.file_bindings()
+        assert not any("ronos" in name for name, _open in cronos.complementary_entries())
+        assert cronos.manager.buffer[FIELD_VARS_OFFSET + 826] == 0x80 | 12    # the save keeps them

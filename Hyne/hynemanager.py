@@ -36,6 +36,9 @@ Triple Triad (TripleTriadEntry) is two more views over that buffer, both inside 
   variables 272-300 and 475-478, see the TT_VAR_ constants.
 The game reads a card's copies or location only once its "ever obtained" flag is set
 (GetOwnedCardCount@0x534950 returns -1 otherwise), which is why the setters keep them together.
+Cronos's new cards (ids 110-254, MoreCards.dll) are in field variables the game does not use: variable 826 + (id - 110) is
+one byte like a card's above (copies or location, 0 = nobody has it), and a rare one's "ever obtained" bit is bit
+(id - 110) % 8 of variable 971 + (id - 110) / 8. Only the mod's cards.csv says which cards exist and which are rare.
 
 FFNx's AddMoreItems (255 inventory slots instead of 198, FF8GameData/itemids.py) keeps all its
 slots in a 522-byte block in the image's unused tail, outside the CRC:
@@ -137,8 +140,11 @@ TT_SEED = TT_UNUSED + 2
 TT_CARD_OBTAINED = 0x80
 TT_CARD_COPIES_MASK = 0x7F
 TT_COLLECTION_COMPLETE = 0x01
+TT_LOCATION_NOBODY = 0
 
 FIELD_VARS_OFFSET = GAMESTATE_BASE + 3344   # field variable N is the byte at this + N
+TT_VAR_NEW_CARDS = 826           # + (id - 110): Cronos's new cards (see the docstring)
+TT_VAR_NEW_RARE_OBTAINED = 971   # + (id - 110) / 8
 TT_VAR_REGION_RULES = 272        # 8 regions: Balamb, Galbadia, Trabia, Centra, Dollet, FH, Lunar Gate, Esthar
 TT_VAR_REGION_TRADE_RULE = 280   # the same 8, the rule in the low 3 bits
 TT_VAR_LAST_RULES = 288          # 2 rule sets...
@@ -491,53 +497,78 @@ class HyneGfEntry(GfEntry):
 class TripleTriadEntry:
     """A save's Triple Triad state, a view over the image buffer (see the module docstring).
 
-    Card ids are the game's: 0-76 common, 77-109 rare. The setters keep together what the game
-    expects together: a card with copies, or a rare card at the player, has its "ever obtained"
-    flag set (AddCardToPlayerCollection@0x534840 does the same)."""
+    Card ids are the game's: 0-76 common, 77-109 rare; 110 and up are Cronos's new cards, with its cards.csv
+    (cronoscards.CardTable) as card_table. The setters keep together what the game expects together: a card with
+    copies, or a rare card at the player, has its "ever obtained" flag set (AddCardToPlayerCollection@0x534840
+    does the same)."""
 
-    def __init__(self, buffer):
+    def __init__(self, buffer, card_table=None):
         self._buffer = buffer
+        self.card_table = card_table
+
+    def is_rare(self, card_id):
+        if card_id < NB_CARDS:
+            return card_id >= RARE_CARD_FIRST_ID
+        return self.card_table.is_rare(card_id)
+
+    @staticmethod
+    def _card_offset(card_id):
+        """The card's byte: a common card's flag and copies, a rare card's location."""
+        if card_id >= NB_CARDS:
+            return FIELD_VARS_OFFSET + TT_VAR_NEW_CARDS + card_id - NB_CARDS
+        return TT_DATA_OFFSET + card_id   # the 33 locations follow the 77 common cards
+
+    @staticmethod
+    def _rare_obtained_bit(card_id):
+        """(offset, mask) of a rare card's "ever obtained" bit."""
+        if card_id >= NB_CARDS:
+            first, index = FIELD_VARS_OFFSET + TT_VAR_NEW_RARE_OBTAINED, card_id - NB_CARDS
+        else:
+            first, index = TT_RARE_OBTAINED, card_id - RARE_CARD_FIRST_ID
+        return first + index // 8, 1 << (index % 8)
 
     # ── Cards ────────────────────────────────────────────────────────────
 
     def is_obtained(self, card_id):
-        if card_id >= RARE_CARD_FIRST_ID:
-            byte_index, bit = divmod(card_id - RARE_CARD_FIRST_ID, 8)
-            return bool(self._buffer[TT_RARE_OBTAINED + byte_index] & (1 << bit))
-        return bool(self._buffer[TT_DATA_OFFSET + card_id] & TT_CARD_OBTAINED)
+        if self.is_rare(card_id):
+            offset, mask = self._rare_obtained_bit(card_id)
+            return bool(self._buffer[offset] & mask)
+        return bool(self._buffer[self._card_offset(card_id)] & TT_CARD_OBTAINED)
 
     def set_obtained(self, card_id, obtained):
         """Taking the flag away also takes the card away, or the game would ignore what is left: a
-        common card's copies go to 0, a rare card at the player goes back to its starting owner."""
-        if card_id >= RARE_CARD_FIRST_ID:
-            byte_index, bit = divmod(card_id - RARE_CARD_FIRST_ID, 8)
+        common card's copies go to 0, a rare card at the player goes back to its starting owner (nobody
+        for a new card)."""
+        if self.is_rare(card_id):
+            offset, mask = self._rare_obtained_bit(card_id)
             if obtained:
-                self._buffer[TT_RARE_OBTAINED + byte_index] |= 1 << bit
+                self._buffer[offset] |= mask
             else:
-                self._buffer[TT_RARE_OBTAINED + byte_index] &= ~(1 << bit) & 0xFF
+                self._buffer[offset] &= ~mask & 0xFF
                 if self.location(card_id) == LOCATION_PLAYER:
-                    self._buffer[TT_RARE_LOCATIONS + card_id - RARE_CARD_FIRST_ID] = starting_location(card_id)
+                    self._buffer[self._card_offset(card_id)] = (starting_location(card_id) if card_id < NB_CARDS
+                                                                else TT_LOCATION_NOBODY)
         elif obtained:
-            self._buffer[TT_DATA_OFFSET + card_id] |= TT_CARD_OBTAINED
+            self._buffer[self._card_offset(card_id)] |= TT_CARD_OBTAINED
         else:
-            self._buffer[TT_DATA_OFFSET + card_id] = 0
+            self._buffer[self._card_offset(card_id)] = 0
 
     def copies(self, card_id):
         """Copies owned of a common card."""
-        return self._buffer[TT_DATA_OFFSET + card_id] & TT_CARD_COPIES_MASK
+        return self._buffer[self._card_offset(card_id)] & TT_CARD_COPIES_MASK
 
     def set_copies(self, card_id, copies):
         """Having copies of a common card means it was obtained."""
-        flag = TT_CARD_OBTAINED if copies else self._buffer[TT_DATA_OFFSET + card_id] & TT_CARD_OBTAINED
-        self._buffer[TT_DATA_OFFSET + card_id] = flag | copies
+        offset = self._card_offset(card_id)
+        self._buffer[offset] = (TT_CARD_OBTAINED if copies else self._buffer[offset] & TT_CARD_OBTAINED) | copies
 
     def location(self, card_id):
         """Where a rare card is: LOCATION_PLAYER, or the Deck ID of who holds it."""
-        return self._buffer[TT_RARE_LOCATIONS + card_id - RARE_CARD_FIRST_ID]
+        return self._buffer[self._card_offset(card_id)]
 
     def set_location(self, card_id, location):
         """A rare card at the player counts only with its flag set."""
-        self._buffer[TT_RARE_LOCATIONS + card_id - RARE_CARD_FIRST_ID] = location
+        self._buffer[self._card_offset(card_id)] = location
         if location == LOCATION_PLAYER:
             self.set_obtained(card_id, True)
 
@@ -647,6 +678,7 @@ class HyneManager:
         self.misc = None
         self.item_entries = []
         self.triple_triad = None
+        self.card_table = None   # Cronos's cards.csv (cronoscards.CardTable): its new cards, see set_card_table
         self.header = None
         self.field_variables = None
         self.follow_mod_files = False        # show the extended data only when the files below arm it
@@ -694,6 +726,12 @@ class HyneManager:
         self.detect_magic_moved()
         self._remember_sources()
 
+    def set_card_table(self, card_table):
+        """The cards.csv whose new cards triple_triad gives; None for the game's 110 cards only."""
+        self.card_table = card_table
+        if self.triple_triad is not None:
+            self.triple_triad.card_table = card_table
+
     def _verify_crc(self, error_message):
         stored1 = struct.unpack_from("<H", self.buffer, CRC_OFFSET_1)[0]
         stored2 = struct.unpack_from("<H", self.buffer, CRC_OFFSET_2)[0]
@@ -715,7 +753,7 @@ class HyneManager:
         ]
         self.config = ConfigEntry(self.buffer, GAMESTATE_BASE + CONFIG_DATA_OFFSET)
         self.misc = MiscEntry(self.buffer, GAMESTATE_BASE + MISC_DATA_OFFSET, self.game_data)
-        self.triple_triad = TripleTriadEntry(self.buffer)
+        self.triple_triad = TripleTriadEntry(self.buffer, self.card_table)
         self.header = SaveHeader(self.buffer, self.game_data)
         self.field_variables = FieldVariables(self.buffer)
         self.progress = ProgressState(self.buffer)

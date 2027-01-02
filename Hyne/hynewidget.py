@@ -5,7 +5,7 @@ import re
 
 from PIL.ImageQt import ImageQt
 from PyQt6.QtCore import QSignalBlocker, Qt
-from PyQt6.QtGui import QIcon, QPixmap, QStandardItem, QStandardItemModel
+from PyQt6.QtGui import QBrush, QColor, QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
     QSpinBox, QDoubleSpinBox, QLineEdit, QGroupBox, QFormLayout, QTabWidget, QCheckBox,
@@ -20,7 +20,7 @@ RESERVED_TOOLTIP = ("This byte has no meaning in the game (confirmed unused / pa
                     "no code reads it). It is shown for completeness and preserved on save, but "
                     "editing it would have no effect.")
 
-from CCGroup import cardlocation
+from CCGroup import cardlocation, cronoscards
 from CCGroup.ccgroup import CCGroupWidget
 from CCGroup.jsmcardgame import CardGameFolderManager, GAME_RULE_BITS, TRADE_RULE_NAMES
 from Cid.worlddrawgeometry import WorldDrawGeometry
@@ -47,11 +47,11 @@ from Hyne.hynesavepages import (
     ShopsPage, WORLD_BLOCK_COLUMNS, WORLD_BLOCK_ROWS, WorldMapPage, read_monster_name, world_to_map,
 )
 from Hyne.hynemanager import (
-    HyneManager, LEARNED_ABILITY_BITS, SAVE_ABILITY_IDS, kernel_widens_abilities, TT_CARD_COPIES_MASK, TT_NB_RARE_CARDS, TT_NB_REGIONS, TT_NB_LAST_RULES,
+    HyneManager, LEARNED_ABILITY_BITS, SAVE_ABILITY_IDS, kernel_widens_abilities, TT_CARD_COPIES_MASK, TT_NB_REGIONS, TT_NB_LAST_RULES,
     TT_VAR_REGION_RULES, TT_VAR_REGION_TRADE_RULE, TT_VAR_LAST_RULES, TT_VAR_LAST_REGIONS,
     TT_VAR_QUEEN_LOCATION, TT_VAR_TRADE_RATING_REGION, TT_VAR_TRADE_RATING, TT_VAR_DEGENERATION,
     TT_VAR_QUEEN_TRADE_RULE, TT_VAR_QUEEN_QUEST, TT_VAR_BGU_DIALOGS, TT_VAR_CC_QUEST, TT_VAR_BGU_WINS,
-    TT_CC_DIALOG_MASK, ITEM_MAX_QUANTITY,
+    TT_CC_DIALOG_MASK, TT_LOCATION_NOBODY, ITEM_MAX_QUANTITY,
 )
 
 # Junction stat slots: (manager field, label). Each stores a magic id (0 = none); the
@@ -224,6 +224,15 @@ class HyneWidget(QWidget):
         # icon.sp1 (with the icon.TEX beside it): the game's own pad icons in the Cronos Duel buttons. Without it
         # they are drawn by hand.
         self.icon_binding = GAME_ICONS.binding(file_registry, "Hyne")
+        # Cronos's new cards (MoreCards.dll), with the Cronos box: its cards.csv, the file CC Group edits
+        self.card_table = None       # cronoscards.CardTable of the open cards.csv
+        self._card_table_file = ("", None)   # its path, and its date when it was read
+        self._own_pictures = None    # {picture number: PIL image}, read at the first preview that needs them
+        self.cards_binding = FileBinding(CCGroupWidget.CARDS_FILE_NAME, file_registry, load_callback=self._load_card_table,
+                                         file_filter="Cronos cards table (cards*.csv)", read_only=True)
+        self.cards_binding.file_closed.connect(lambda _path: self._load_card_table(""))
+        self.cronos_mode = file_registry.cronos_mode
+        self.cronos_mode.changed.connect(self._follow_card_table)
         # The names of a mod's monsters: c0m###.dat has no fixed name, so several are opened at once
         self.monster_files = BattleSideFiles(self, file_registry, MONSTER_FILES_KEY, self, patterns=("c0m*.dat",))
 
@@ -294,15 +303,16 @@ class HyneWidget(QWidget):
         self.ff8_binding.load_opened_file()  # pick up a .ff8 another instance already opened
         self.kernel_names.binding.load_opened_file()  # ...or a kernel.bin
         for binding in (self.draw_binding, self.shop_binding, self.scene_binding, self.wmx_binding,
-                        self.icon_binding):
+                        self.icon_binding, self.cards_binding):
             binding.load_opened_file()
 
     def file_bindings(self):
         """The files the shared header toolbar drives for this tool: the .ff8 save; kernel.bin as a
         complementary file naming the abilities, weapons and magic; and what a mod changes in the
-        lists of the savemap tabs; icon.sp1 for the pad icons of the Duel buttons."""
+        lists of the savemap tabs; icon.sp1 for the pad icons of the Duel buttons; with the Cronos box,
+        cards.csv for its new cards."""
         return [self.ff8_binding, self.kernel_names.binding, self.draw_binding, self.shop_binding, self.scene_binding,
-                self.wmx_binding, self.icon_binding]
+                self.wmx_binding, self.icon_binding] + ([self.cards_binding] if self.cronos_mode.enabled else [])
 
     def complementary_entries(self):
         """The header's Import complementary menu: the files with a name, then the monsters, which have none."""
@@ -426,10 +436,58 @@ class HyneWidget(QWidget):
             self.manager.detect_scan_moved()
             self.battle_page.reload()
 
+    def _load_card_table(self, path):
+        """Open a Cronos cards.csv ("" = close it). A line MoreCards would skip is no card here either (CC Group lists them)."""
+        table, date = None, None
+        if path:
+            try:
+                table, date = cronoscards.CardTable.read(path), os.path.getmtime(path)
+            except (OSError, UnicodeDecodeError) as error:
+                QMessageBox.warning(self, "Hyne", f"Could not read {CCGroupWidget.CARDS_FILE_NAME}:\n{path}\n{error}")
+                return
+        self.card_table, self._card_table_file, self._own_pictures = table, (path, date), None
+        self._follow_card_table()
+
+    def _follow_card_table(self, *_):
+        """The Cards page with the cards there are: the game's 110, or cards.csv's with the Cronos box."""
+        self.manager.set_card_table(self.card_table if self.cronos_mode.enabled else None)
+        self._fill_card_tables()
+        self._relabel_locations()
+        if self.manager.triple_triad is not None:
+            self._reload_cards()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        path, date = self._card_table_file   # CC Group may have saved it since
+        if path and os.path.isfile(path) and os.path.getmtime(path) != date:
+            self._load_card_table(path)
+
+    def _card_name(self, card_id):
+        table = self.manager.card_table
+        return (table.name_of(card_id) if table is not None else "") or self._card_info[card_id]["name"]
+
+    def _card_picture(self, card_id):
+        """A card's picture (PIL), the one cards.csv gives it when it does."""
+        table = self.manager.card_table
+        number = table.picture_of(card_id) if table is not None else None
+        if number is not None:
+            path = self._card_table_file[0]
+            picture = cronoscards.hd_picture(path, number)
+            if picture is None:
+                if self._own_pictures is None:
+                    self._own_pictures = cronoscards.own_pictures(path)
+                picture = self._own_pictures.get(number)
+            if picture is not None:
+                return picture
+        new_card = table.new_card(card_id) if table is not None else None
+        return self._card_info[new_card.art if new_card is not None else card_id]["img_enhanced"]
+
     def _location_label(self, location):
         """A rare card location: what the game makes of it, then who has that Deck ID - the card players
         of the field folders when they are open, else the place myst6re's Hyne lists for vanilla."""
-        label = cardlocation.location_label(location, [card["name"] for card in self._card_info])
+        if location == TT_LOCATION_NOBODY and self.manager.card_table is not None:
+            return f"{location}: nobody"   # where a new rare card starts
+        label = cardlocation.location_label(location, [self._card_name(card_id) for card_id in range(cardlocation.NB_CARDS)])
         users = self.deck_users.get(location)
         if users:
             more = f" +{len(users) - 1}" if len(users) > 1 else ""
@@ -1709,9 +1767,13 @@ class HyneWidget(QWidget):
         scroll_bar = table.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
         table.setFixedWidth(table.horizontalHeader().length() + scroll_bar + 2 * table.frameWidth() + 4)
 
-    def _card_label(self, card_id):
-        level = card_id // cardlocation.NB_CARDS_PER_LEVEL + 1
-        return f"Lv{level} {card_id}: {self._card_info[card_id]['name']}"
+    def _card_item(self, card_id, level):
+        item = QTableWidgetItem(f"Lv{level} {card_id}: {self._card_name(card_id)}")
+        item.setData(Qt.ItemDataRole.UserRole, card_id)
+        if card_id >= cardlocation.NB_CARDS:
+            item.setForeground(QBrush(QColor(40, 150, 60)))
+            item.setToolTip("New card of Cronos")   # the green of CC Group
+        return item
 
     def _centered_cell(self, widget):
         cell = QWidget()
@@ -1724,24 +1786,12 @@ class HyneWidget(QWidget):
         obtained_tip = ("The card was obtained at least once. The game ignores a card without it: no copies\n"
                         "of it count, and it stays unknown in the card menu. Unticking takes the card away\n"
                         "(copies to 0, or a rare card held by you back to its starting owner).")
+        self._card_obtained_tip = obtained_tip
         # Common cards: obtained + copies
-        self.tt_common_table = QTableWidget(cardlocation.RARE_CARD_FIRST_ID, 3)
+        self.tt_common_table = QTableWidget(0, 3)
         self._configure_card_table(self.tt_common_table, ["Card", "Obtained", "Copies"])
-        self.tt_common_checks = []
-        self.tt_common_spins = []
-        for card_id in range(cardlocation.RARE_CARD_FIRST_ID):
-            self.tt_common_table.setItem(card_id, 0, QTableWidgetItem(self._card_label(card_id)))
-            check = QCheckBox()
-            check.setToolTip(obtained_tip)
-            check.toggled.connect(lambda checked, c=card_id: self._on_card_obtained_changed(c, checked))
-            self.tt_common_checks.append(check)
-            self.tt_common_table.setCellWidget(card_id, 1, self._centered_cell(check))
-            spin = self._spinbox(0, TT_CARD_COPIES_MASK, tooltip=(
-                f"Copies owned. The game itself adds no copy past {TT_MAX_COPIES}."))
-            spin.setMaximumWidth(TT_SMALL_SPIN_WIDTH)
-            spin.valueChanged.connect(lambda value, c=card_id: self._on_card_copies_changed(c, value))
-            self.tt_common_spins.append(spin)
-            self.tt_common_table.setCellWidget(card_id, 2, spin)
+        self.tt_common_checks = {}   # by card id
+        self.tt_common_spins = {}
 
         self.tt_all_common_check = QCheckBox("All obtained")
         self.tt_all_common_check.setToolTip("Tick or untick every common card. Unticking also removes their copies.")
@@ -1757,11 +1807,10 @@ class HyneWidget(QWidget):
         common_row.addStretch(1)
         common_row.addWidget(self.tt_all_copies_spin)
         common_row.addWidget(self.tt_all_copies_button)
-        self._fit_card_table_width(self.tt_common_table)
         common_layout = QVBoxLayout()
         common_layout.addWidget(self.tt_common_table)
         common_layout.addLayout(common_row)
-        common_group = QGroupBox("Common cards (levels 1-7)")
+        common_group = self.tt_common_group = QGroupBox()
         common_group.setLayout(common_layout)
 
         # Rare cards: obtained + location. The 256 locations, the player's first, in one shared model.
@@ -1772,28 +1821,12 @@ class HyneWidget(QWidget):
             item = QStandardItem(self._location_label(location))
             item.setData(location, Qt.ItemDataRole.UserRole)
             location_model.appendRow(item)
-        location_tip = ("Who holds this rare card. The player's own cards = you own it. Anything else is a Deck ID:\n"
-                        "the card players with that Deck ID can deal it (see the CC Group tool).")
-        self.tt_rare_table = QTableWidget(TT_NB_RARE_CARDS, 3)
+        self._card_location_tip = ("Who holds this rare card. The player's own cards = you own it. Anything else is a Deck ID:\n"
+                                   "the card players with that Deck ID can deal it (see the CC Group tool).")
+        self.tt_rare_table = QTableWidget(0, 3)
         self._configure_card_table(self.tt_rare_table, ["Card", "Obtained", "Location"])
         self.tt_rare_checks = {}
         self.tt_rare_combos = {}
-        for row in range(TT_NB_RARE_CARDS):
-            card_id = cardlocation.RARE_CARD_FIRST_ID + row
-            self.tt_rare_table.setItem(row, 0, QTableWidgetItem(self._card_label(card_id)))
-            check = QCheckBox()
-            check.setToolTip(obtained_tip)
-            check.toggled.connect(lambda checked, c=card_id: self._on_card_obtained_changed(c, checked))
-            self.tt_rare_checks[card_id] = check
-            self.tt_rare_table.setCellWidget(row, 1, self._centered_cell(check))
-            combo = QComboBox()
-            combo.setModel(location_model)
-            combo.setToolTip(location_tip)
-            combo.setMinimumContentsLength(60)
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.currentIndexChanged.connect(lambda _index, c=card_id, b=combo: self._on_card_location_changed(c, b))
-            self.tt_rare_combos[card_id] = combo
-            self.tt_rare_table.setCellWidget(row, 2, combo)
 
         self.tt_all_rare_check = QCheckBox("All obtained")
         self.tt_all_rare_check.setToolTip("Tick or untick every rare card. Unticking sends the ones you hold back to "
@@ -1820,12 +1853,11 @@ class HyneWidget(QWidget):
         deck_row.addStretch(1)
         deck_row.addWidget(self.tt_deck_clear_button)
         deck_row.addWidget(self.tt_deck_folder_button)
-        self._fit_card_table_width(self.tt_rare_table)
         rare_layout = QVBoxLayout()
         rare_layout.addWidget(self.tt_rare_table)
         rare_layout.addLayout(rare_row)
         rare_layout.addLayout(deck_row)
-        rare_group = QGroupBox("Rare cards (levels 8-10)")
+        rare_group = self.tt_rare_group = QGroupBox()
         rare_group.setLayout(rare_layout)
 
         # Preview of the selected card
@@ -1839,18 +1871,82 @@ class HyneWidget(QWidget):
         preview_layout.addWidget(self.tt_card_preview)
         preview_layout.addWidget(self.tt_card_name)
         preview_layout.addStretch(1)
-        self.tt_common_table.currentCellChanged.connect(lambda row, *_: self._show_card_preview(row))
-        self.tt_rare_table.currentCellChanged.connect(
-            lambda row, *_: self._show_card_preview(cardlocation.RARE_CARD_FIRST_ID + row if row >= 0 else -1))
+        for table in (self.tt_common_table, self.tt_rare_table):
+            table.currentCellChanged.connect(lambda row, _column, *_, t=table: self._show_card_preview(t, row))
 
-        layout = QHBoxLayout()
-        layout.addWidget(common_group)
-        layout.addWidget(rare_group)
-        layout.addLayout(preview_layout)
-        layout.addStretch(1)
+        # Cronos's new cards: which cards.csv gives them
+        self.tt_new_cards_row = QWidget()
+        new_cards_row = QHBoxLayout(self.tt_new_cards_row)
+        new_cards_row.setContentsMargins(0, 0, 0, 0)
+        self.tt_new_cards_label = QLabel()
+        self.tt_new_cards_button = QPushButton("Open Cronos's cards.csv...")
+        self.tt_new_cards_button.setToolTip("The mod's table of cards, <mod>/cronos/cards.csv: it says which new cards exist and which are\n"
+                                            "rare. The CC Group tool edits it, and opening it in one tool opens it in the other.")
+        self.tt_new_cards_button.clicked.connect(lambda: self.cards_binding.open_remembered(self))
+        new_cards_row.addWidget(self.tt_new_cards_label)
+        new_cards_row.addWidget(self.tt_new_cards_button)
+        new_cards_row.addStretch(1)
+
+        cards = QHBoxLayout()
+        cards.addWidget(common_group)
+        cards.addWidget(rare_group)
+        cards.addLayout(preview_layout)
+        cards.addStretch(1)
         page = QWidget()
-        page.setLayout(layout)
+        layout = QVBoxLayout(page)
+        layout.addWidget(self.tt_new_cards_row)
+        layout.addLayout(cards, 1)
+        self._fill_card_tables()
         return page
+
+    def _fill_card_tables(self):
+        """One row per card: the game's 110 in id order, or every card of Cronos's cards.csv in its order."""
+        table = self.manager.card_table
+        order = table.order if table is not None else range(cardlocation.NB_CARDS)
+        levels = {card_id: place // cardlocation.NB_CARDS_PER_LEVEL + 1 for place, card_id in enumerate(order)}
+        rare = [card_id for card_id in order if (table.is_rare(card_id) if table is not None
+                                                 else cardlocation.is_rare_card(card_id))]
+        common = [card_id for card_id in order if card_id not in rare]
+        for cards_table in (self.tt_common_table, self.tt_rare_table):
+            cards_table.setRowCount(0)
+        for widgets in (self.tt_common_checks, self.tt_common_spins, self.tt_rare_checks, self.tt_rare_combos):
+            widgets.clear()
+
+        def obtained_check(card_id):
+            check = QCheckBox()
+            check.setToolTip(self._card_obtained_tip)
+            check.toggled.connect(lambda checked, c=card_id: self._on_card_obtained_changed(c, checked))
+            return check
+
+        self.tt_common_table.setRowCount(len(common))
+        for row, card_id in enumerate(common):
+            self.tt_common_table.setItem(row, 0, self._card_item(card_id, levels[card_id]))
+            check = self.tt_common_checks[card_id] = obtained_check(card_id)
+            self.tt_common_table.setCellWidget(row, 1, self._centered_cell(check))
+            spin = self.tt_common_spins[card_id] = self._spinbox(0, TT_CARD_COPIES_MASK, tooltip=(
+                f"Copies owned. The game itself adds no copy past {TT_MAX_COPIES}."))
+            spin.setMaximumWidth(TT_SMALL_SPIN_WIDTH)
+            spin.valueChanged.connect(lambda value, c=card_id: self._on_card_copies_changed(c, value))
+            self.tt_common_table.setCellWidget(row, 2, spin)
+        self.tt_rare_table.setRowCount(len(rare))
+        for row, card_id in enumerate(rare):
+            self.tt_rare_table.setItem(row, 0, self._card_item(card_id, levels[card_id]))
+            check = self.tt_rare_checks[card_id] = obtained_check(card_id)
+            self.tt_rare_table.setCellWidget(row, 1, self._centered_cell(check))
+            combo = self.tt_rare_combos[card_id] = QComboBox()
+            combo.setModel(self.tt_location_model)
+            combo.setToolTip(self._card_location_tip)
+            combo.setMinimumContentsLength(60)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.currentIndexChanged.connect(lambda _index, c=card_id, b=combo: self._on_card_location_changed(c, b))
+            self.tt_rare_table.setCellWidget(row, 2, combo)
+        for cards_table in (self.tt_common_table, self.tt_rare_table):
+            self._fit_card_table_width(cards_table)
+        self.tt_common_group.setTitle("Common cards" + ("" if table is not None else " (levels 1-7)"))
+        self.tt_rare_group.setTitle("Rare cards" + ("" if table is not None else " (levels 8-10)"))
+        self.tt_new_cards_row.setVisible(self.cronos_mode.enabled)
+        self.tt_new_cards_label.setText(f"{len(order)} cards, {len(table.new_cards())} of them new (in green)"
+                                        if table is not None else "Cronos's new cards show once its cards.csv is open.")
 
     def _build_card_rules_page(self):
         rules_grid = QGridLayout()
@@ -1991,12 +2087,13 @@ class HyneWidget(QWidget):
         if dirty_state is not None:
             dirty_state.mark()
 
-    def _show_card_preview(self, card_id):
-        if card_id < 0:
+    def _show_card_preview(self, table, row):
+        item = table.item(row, 0) if row >= 0 else None
+        if item is None:
             return
-        card = self._card_info[card_id]
-        self.tt_card_name.setText(card["name"])
-        pixmap = QPixmap.fromImage(ImageQt(card["img_enhanced"]).copy())
+        card_id = item.data(Qt.ItemDataRole.UserRole)
+        self.tt_card_name.setText(self._card_name(card_id))
+        pixmap = QPixmap.fromImage(ImageQt(self._card_picture(card_id)).copy())
         self.tt_card_preview.setPixmap(pixmap.scaled(TT_PREVIEW_SIZE, TT_PREVIEW_SIZE,
                                                      Qt.AspectRatioMode.KeepAspectRatio,
                                                      Qt.TransformationMode.SmoothTransformation))
@@ -2004,9 +2101,9 @@ class HyneWidget(QWidget):
     def _reload_cards(self):
         """Show the cards of the save, nothing written back."""
         tt = self.manager.triple_triad
-        for card_id in range(cardlocation.RARE_CARD_FIRST_ID):
-            with QSignalBlocker(self.tt_common_checks[card_id]):
-                self.tt_common_checks[card_id].setChecked(tt.is_obtained(card_id))
+        for card_id, check in self.tt_common_checks.items():
+            with QSignalBlocker(check):
+                check.setChecked(tt.is_obtained(card_id))
             with QSignalBlocker(self.tt_common_spins[card_id]):
                 self._set_spin_value(self.tt_common_spins[card_id], tt.copies(card_id))
         for card_id, check in self.tt_rare_checks.items():
@@ -2016,7 +2113,7 @@ class HyneWidget(QWidget):
             with QSignalBlocker(combo):
                 combo.setCurrentIndex(combo.findData(tt.location(card_id), Qt.ItemDataRole.UserRole))
         with QSignalBlocker(self.tt_all_common_check):
-            self.tt_all_common_check.setChecked(all(tt.is_obtained(c) for c in range(cardlocation.RARE_CARD_FIRST_ID)))
+            self.tt_all_common_check.setChecked(all(tt.is_obtained(c) for c in self.tt_common_checks))
         with QSignalBlocker(self.tt_all_rare_check):
             self.tt_all_rare_check.setChecked(all(tt.is_obtained(c) for c in self.tt_rare_checks))
 
@@ -2050,22 +2147,25 @@ class HyneWidget(QWidget):
     def _on_card_obtained_changed(self, card_id, obtained):
         self.manager.triple_triad.set_obtained(card_id, obtained)
         self._reload_cards()   # unticking also changes the copies or the location
+        self._mark_dirty()     # the rows are made again with another cards.csv: nothing else tracks them
 
     def _on_card_copies_changed(self, card_id, copies):
         self.manager.triple_triad.set_copies(card_id, copies)
         self._reload_cards()   # copies tick Obtained
+        self._mark_dirty()
 
     def _on_card_location_changed(self, card_id, combo):
         self.manager.triple_triad.set_location(card_id, combo.currentData(Qt.ItemDataRole.UserRole))
         self._reload_cards()   # at the player ticks Obtained
+        self._mark_dirty()
 
     def _on_all_common_obtained(self, checked):
-        for card_id in range(cardlocation.RARE_CARD_FIRST_ID):
+        for card_id in self.tt_common_checks:
             self.manager.triple_triad.set_obtained(card_id, checked)
         self._reload_cards()
 
     def _on_all_common_copies(self):
-        for card_id in range(cardlocation.RARE_CARD_FIRST_ID):
+        for card_id in self.tt_common_checks:
             self.manager.triple_triad.set_copies(card_id, self.tt_all_copies_spin.value())
         self._reload_cards()
         self._mark_dirty()

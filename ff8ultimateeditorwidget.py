@@ -222,7 +222,7 @@ class FF8UltimateEditorWidget(QWidget):
             "  - Junkshop: upgrade prices up to 655,350 G\n"
             "  - Zone: the line spacing of each page's text\n"
             "  - CC Group: the new cards (cards.csv) and the Triple Triad turn clock\n"
-            "  - Hyne: the mod's field variables and Zell's Duel buttons\n"
+            "  - Hyne: the new cards (cards.csv), the mod's field variables and Zell's Duel buttons\n"
             "The names of Cronos's spells, items and attacks come from its kernel.bin: open it with\n"
             "\"Import complementary\".")
         self.cronos_checkbox.setChecked(cronos_mode.enabled)
