@@ -123,7 +123,8 @@ class OdineWidget(QWidget):
             proceed = QMessageBox.question(
                 self, "Unused spells",
                 "The following spells are not assigned to any category. A character who has them "
-                f"loses them when the player sorts the magic:\n\n{unused_names}\n\nSave anyway?"
+                f"loses them when the player sorts the magic:\n\n{unused_names}\n\n"
+                "With a kernel.bin of more than 57 spells, FFNx puts them last instead.\n\nSave anyway?"
             )
             if proceed != QMessageBox.StandardButton.Yes:
                 return
