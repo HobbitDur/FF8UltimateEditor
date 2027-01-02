@@ -29,6 +29,8 @@ class CCGroupWidget(QWidget):
     # Their remembered folders (FileRegistry.last_folder keys), which Auto-upload reopens too.
     EDITED_FOLDER_KEY = "CCGroup field folder"
     REFERENCE_FOLDER_KEY = "CCGroup vanilla field folder"
+    HEXT_FOLDER_KEY = "CCGroup hext"  # the same for Save and Import .hext
+    HEXT_NAME_KEY = "ccgroup/hext_name_"  # + the language
     CARD_DATA_SIZE = 8
     CARDS_FILE_NAME = "Cronos cards.csv"
     CARDS_PER_LEVEL = 11  # the in-game Cards menu: levels 1 to 10, 11 cards each
@@ -848,11 +850,17 @@ class CCGroupWidget(QWidget):
                 section.toggled.emit(expanded)  # remembered like a click
 
     def __save_file(self):
-        default_file_name = os.path.join(os.getcwd(), "monster_card_injection_" + self.__language_widget.currentText() + ".hext")
-        file_to_save = self.__save_dialog.getSaveFileName(parent=self, caption="Save hext file", filter="*.hext",
-                                                          directory=default_file_name)[0]
+        # Where the last .hext was saved or imported, under the name last given for this language.
+        language = self.__language_widget.currentText()
+        folder = self.file_registry.last_folder(self.HEXT_FOLDER_KEY)
+        name = self.settings.value(self.HEXT_NAME_KEY + language, f"monster_card_injection_{language}.hext", type=str)
+        file_to_save = self.__save_dialog.getSaveFileName(
+            parent=self, caption="Save hext file", filter="*.hext",
+            directory=os.path.join(folder if os.path.isdir(folder) else os.getcwd(), name))[0]
         if not file_to_save:
             return  # the dialog was cancelled
+        self.file_registry.remember_folder(self.HEXT_FOLDER_KEY, os.path.dirname(file_to_save))
+        self.settings.setValue(self.HEXT_NAME_KEY + language, os.path.basename(file_to_save))
         hext_str = ""
         # First writing base data (not sure why necessary, but everyone does it)
         hext_str += "#Base writing (not sure why necessary)\n"
@@ -936,11 +944,11 @@ class CCGroupWidget(QWidget):
             return 0
         if path is None:
             path = QFileDialog.getOpenFileName(self, "Import a card values .hext",
-                                               self.file_registry.last_folder("CCGroup hext") or "",
+                                               self.file_registry.last_folder(self.HEXT_FOLDER_KEY) or "",
                                                "Hext (*.hext *.txt)")[0]
             if not path:
                 return 0
-        self.file_registry.remember_folder("CCGroup hext", os.path.dirname(path))
+        self.file_registry.remember_folder(self.HEXT_FOLDER_KEY, os.path.dirname(path))
         try:
             with open(path, encoding="utf-8", errors="replace") as hext_file:
                 text = hext_file.read()

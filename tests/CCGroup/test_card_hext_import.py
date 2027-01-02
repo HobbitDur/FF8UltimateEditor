@@ -9,8 +9,8 @@ from PyQt6.QtWidgets import QApplication, QComboBox, QFileDialog, QMessageBox
 
 PROJECT_ROOT = pathlib.Path(__file__).parent.parent.parent
 EXE = PROJECT_ROOT / "extracted_files" / "FF8_EN.exe"
-CRONOS_HEXT = (PROJECT_ROOT.parent / "Cronos" / "release" / "CronosFiles" / "CronosRework" / "CardRework" / "hext"
-               / "ff8" / "en_nv" / "monster_card_injection_en.hext")
+CRONOS_HEXT = (PROJECT_ROOT.parent / "Cronos" / "release" / "CronosFiles" / "CronosRework" / "CardRework" / "CardValues"
+               / "hext" / "ff8" / "en_nv" / "monster_card_injection_en.hext")
 
 pytestmark = pytest.mark.ff8data("extracted_files/FF8_EN.exe")
 
@@ -120,3 +120,40 @@ def test_cronos_card_hext_loads(qapp, settings, messages):
     assert messages[-1].startswith("110 card(s) read")
     assert widget.has_unsaved_edits()
     widget.deleteLater()
+
+
+def test_save_opens_where_the_last_hext_was(qapp, settings, messages, monkeypatch, tmp_path):
+    """Save starts in the folder of the last .hext saved or imported, under the last name given, after a restart too."""
+    from CCGroup.ccgroup import CCGroupWidget
+    from Common.fileregistry import FileRegistry
+    asked, answer = [], [""]
+
+    def dialog(*_args, directory="", **_kwargs):
+        asked.append(pathlib.Path(directory))
+        return str(answer[0]), ""
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", dialog)
+
+    def start():
+        widget = CCGroupWidget(settings=settings, file_registry=FileRegistry(settings))
+        widget.load_file(str(EXE))
+        return widget
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir(), second.mkdir()
+    widget = start()
+    widget.exe_binding.save()  # cancelled: nothing to remember
+    answer[0] = first / "mine.hext"
+    widget.exe_binding.save()
+    answer[0] = ""
+    widget.exe_binding.save()
+    assert asked[0].name == asked[1].name == "monster_card_injection_en.hext" and asked[2] == first / "mine.hext"
+    widget = start()
+    widget.exe_binding.save()
+    assert asked[3] == first / "mine.hext"
+    (second / "other.hext").write_bytes((first / "mine.hext").read_bytes())
+    widget.import_hext(str(second / "other.hext"))
+    widget.exe_binding.save()
+    assert asked[4] == second / "mine.hext"
+    (second / "other.hext").unlink()
+    second.rmdir()
+    widget.exe_binding.save()
+    assert asked[5].parent == pathlib.Path.cwd()  # the folder is gone
