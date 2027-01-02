@@ -213,31 +213,22 @@ def test_s_is_typed_shown_and_saved(today_widget, cards_csv):
     assert "110 ; 76 ; S ;" in cards_csv.read_text(encoding="utf-8")
 
 
-def test_s_on_an_original_card_goes_to_the_table(today_widget, cards_csv):
-    from CCGroup import cronoscards
-
-    def type_in(box, text):
-        box.lineEdit().setText(text)
-        box.interpretText()
-
-    fujin = next(widget for widget in today_widget.card_widgets() if widget.card.get_id() == 55)
+def test_s_on_an_original_card_is_a_value_like_the_others(today_widget, cards_csv, tmp_path, monkeypatch):
     geezard = today_widget.card_widgets()[0]
-    exe_top, box = geezard.card.top_value, geezard.side_widgets["top"]
-    type_in(box, "S")
-    type_in(fujin.side_widgets["left"], "s")
-    assert box.text() == "S" and geezard.face_value("top") == 11 and "top" in geezard.changed_fields()
-    assert geezard.card.top_value == exe_top and not today_widget.has_unsaved_edits()  # the exe keeps its value
+    box = geezard.side_widgets["top"]
+    box.lineEdit().setText("S")
+    box.interpretText()
+    assert geezard.card.top_value == 11 and box.text() == "S" and geezard.face_value("top") == 11
+    assert today_widget.has_unsaved_edits() and not today_widget.card_table_edited  # the .hext, not cards.csv
+    hext = tmp_path / "cards.hext"
+    dialog = today_widget._CCGroupWidget__save_dialog
+    monkeypatch.setattr(dialog, "getSaveFileName", lambda **_kwargs: (str(hext), ""))
     today_widget.save_files()
-    text = cards_csv.read_text(encoding="utf-8")
-    assert "\n0 ; start ; S\n" in text and "55 ; 54 ; ; ; S ; ; ; ; ; boss ; 143 ; Fujin" in text
-    assert cronoscards.CardTable.from_text(text).sides_of(0) == {"top": 11}
-    today_widget.load_card_table(str(cards_csv))
-    assert box.text() == "S" and fujin.side_widgets["left"].text() == "S"
-    type_in(box, str(exe_top))
-    assert today_widget.card_table.sides_of(0) == {} and not geezard.is_changed()
-    assert all(entry.card_id != 0 for entry in today_widget.card_table.entries)  # its line gives nothing more
+    lines = [line for line in hext.read_text().splitlines() if " = " in line]
+    assert lines[0].split(" = ")[1].startswith("0B ") and lines[110].split(" = ")[1].startswith("0B ")  # menu, match
+    box.setValue(1)
+    assert today_widget.hext_card_values(hext.read_text(), "EN")[0][0] == 11
     today_widget.cronos_mode.set_enabled(False)
-    assert fujin.side_widgets["left"].text() == fujin.side_widgets["left"].textFromValue(fujin.card.left_value)
     assert box.validate("S", 1)[0].name == "Invalid"  # without Cronos the game has no S
 
 

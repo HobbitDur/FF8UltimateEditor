@@ -310,6 +310,12 @@ class DatToXlsx:
                               {'validate': 'list', 'source': source_str})
 
     @staticmethod
+    def __card_text(game_data: GameData, card_id):
+        """ "<id>:<name>" of a card - "<id>:New card" for one Cronos adds (110-254), which read_card parses back."""
+        names = [x['name'] for x in game_data.card_data_json['card_info'] if x['id'] == card_id]
+        return f"{card_id}:{names[0] if names else 'New card'}"
+
+    @staticmethod
     def __devour_text(game_data: GameData, devour_id):
         """ "<id>:<name>" of a devour effect - just "<id>:" when no kernel.bin named it (the
         devour effects have no built-in names), which read_devour still parses back."""
@@ -665,13 +671,13 @@ class DatToXlsx:
                 elif param_name in ['card']:
                     worksheet.write(ROW_DROP_CARD + 1, COL_DROP_CARD, 'Drop', self.row_title_style)
                     worksheet.write(ROW_DROP_CARD + 1, COL_DROP_CARD + 1,
-                                    [f"{x['id']}:{x['name']}" for x in game_data.card_data_json['card_info'] if x['id'] == value[0]][0], self.border_style)
+                                    self.__card_text(game_data, value[0]), self.border_style)
                     worksheet.write(ROW_DROP_CARD + 2, COL_DROP_CARD, 'Mod', self.row_title_style)
                     worksheet.write(ROW_DROP_CARD + 2, COL_DROP_CARD + 1,
-                                    [f"{x['id']}:{x['name']}" for x in game_data.card_data_json['card_info'] if x['id'] == value[1]][0], self.border_style)
+                                    self.__card_text(game_data, value[1]), self.border_style)
                     worksheet.write(ROW_DROP_CARD + 3, COL_DROP_CARD, 'Rare mod', self.row_title_style)
                     worksheet.write(ROW_DROP_CARD + 3, COL_DROP_CARD + 1,
-                                    [f"{x['id']}:{x['name']}" for x in game_data.card_data_json['card_info'] if x['id'] == value[2]][0], self.border_style)
+                                    self.__card_text(game_data, value[2]), self.border_style)
                 elif param_name in ['devour']:
                     worksheet.write(ROW_DEVOUR + 1, COL_DEVOUR, 'Low', self.row_title_style)
                     worksheet.write(ROW_DEVOUR + 1, COL_DEVOUR + 1,

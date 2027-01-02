@@ -31,7 +31,7 @@ def mark_changed(widget, changed: bool):
 
 
 def value_text(value: int) -> str:
-    return {10: "A", 11: "S"}.get(value, str(value))  # S: new Cronos cards only
+    return {10: "A", 11: "S"}.get(value, str(value))  # S: with Cronos's MoreCards.dll
 
 
 # Where the game prints each side on the card, as fractions of the card size: the four digits
@@ -69,7 +69,7 @@ def draw_card_face(card_pixmap: QPixmap, values: dict, element_image=None) -> QP
 
 class CardValueSpinBox(QSpinBox):
     """A card side, 0 to 10, with 10 shown as "A" like in the game. Typing A (or a) gives 10. Up to 11, typed S,
-    when a Cronos card table can keep it (allow_s)."""
+    with the Cronos options (allow_s): its MoreCards.dll shows it, the game alone has no S."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,7 +88,7 @@ class CardValueSpinBox(QSpinBox):
         return {"A": 10, "S": 11}.get(text.upper()) or int(text)
 
     def allow_s(self, allowed: bool):
-        self.setMaximum(11 if allowed else 10)
+        self.setMaximum(11 if allowed or self.value() > 10 else 10)  # an S already there stays
 
     def validate(self, text: str, pos: int):
         stripped = text.strip()
@@ -114,14 +114,15 @@ class CardWidget(QWidget):
         QWidget.__init__(self)
         self.card = card
         self.vanilla = card.card_info.get("vanilla")  # None for a card the JSON does not know
-        self.__table_side_changed = None  # (side, value or None): the open Cronos table keeps a side
         self.__main_layout = QVBoxLayout()
         self.setLayout(self.__main_layout)
 
         self.side_widgets = {}
         for side, _label in self.SIDES:
             spin = self.SIDE_BOX()
-            spin.setValue(self.side_value(side))
+            value = getattr(self.card, f"{side}_value")
+            spin.setMaximum(max(spin.maximum(), value))  # an exe with an S
+            spin.setValue(value)
             spin.valueChanged.connect(lambda value, side=side: self.__side_changed(side, value))
             self.side_widgets[side] = spin
 
@@ -204,26 +205,12 @@ class CardWidget(QWidget):
 
     def total(self) -> int:
         """The sum of the four sides, a quick look at how strong the card is."""
-        return sum(self.side_value(side) for side, _label in self.SIDES)
+        return self.card.top_value + self.card.down_value + self.card.left_value + self.card.right_value
 
-    def side_value(self, side: str) -> int:
-        """A side as the game has it: the card table's (an original card in Cronos's cards.csv), else the card's."""
-        return getattr(self.card, "table_sides", {}).get(side, getattr(self.card, f"{side}_value"))
-
-    def set_table_sides(self, sides: dict, changed=None):
-        """The sides a Cronos table gives this original card, and what keeps one (side, value or None = the exe's);
-        without a table (changed None) there is no S."""
-        if sides == self.card.table_sides and (changed is None) == (self.__table_side_changed is None):
-            self.__table_side_changed = changed
-            return
-        for side, _label in self.SIDES:
-            box = self.side_widgets[side]
-            box.blockSignals(True)
-            box.allow_s(changed is not None)
-            box.setValue(sides.get(side, getattr(self.card, f"{side}_value")))
-            box.blockSignals(False)
-        self.card.table_sides = dict(sides)
-        self.__table_side_changed = changed
+    def allow_s(self, allowed: bool):
+        """S can be typed on the card's sides (the Cronos options are on)."""
+        for box in self.side_widgets.values():
+            box.allow_s(allowed)
         self.refresh()
 
     def total_text(self) -> str:
@@ -231,11 +218,11 @@ class CardWidget(QWidget):
 
     def face_value(self, side: str):
         """What the game prints for a side: its value."""
-        return self.side_value(side)
+        return getattr(self.card, f"{side}_value")
 
     def side_help(self) -> str:
-        if self.__table_side_changed is not None:
-            return "value (A = 10, S = stronger than A, kept in Cronos's cards.csv)"
+        if self.side_widgets["top"].maximum() > 10:
+            return "value (A = 10, S = stronger than A, with Cronos)"
         return "value (A = 10)"
 
     def vanilla_total(self):
@@ -247,7 +234,7 @@ class CardWidget(QWidget):
         """The fields that differ from vanilla: top, down, left, right, power, type."""
         if self.vanilla is None:
             return []
-        current = {side: self.side_value(side) for side, _label in self.SIDES}
+        current = {side: getattr(self.card, f"{side}_value") for side, _label in self.SIDES}
         current["power"] = self.card.power_value
         current["type"] = self.card.get_type_int()
         return [field for field, value in current.items() if value != self.vanilla[field]]
@@ -322,8 +309,8 @@ class CardWidget(QWidget):
 
     def set_values(self, top, down, left, right, type_id, power) -> bool:
         """Set the card as if typed in its boxes (an imported .hext). Returns True when it changed.
-        The caller checks the values first: sides 0-10 (11 with a Cronos table), power 0-255, a known element."""
-        before = (*(self.side_value(side) for side in ("top", "down", "left", "right")),
+        The caller checks the values first: sides 0-10 (11 with the Cronos options), power 0-255, a known element."""
+        before = (self.card.top_value, self.card.down_value, self.card.left_value, self.card.right_value,
                   self.card.get_type_int(), self.card.power_value)
         for side, value in zip(("top", "down", "left", "right"), (top, down, left, right)):
             self.side_widgets[side].setValue(value)
@@ -335,15 +322,7 @@ class CardWidget(QWidget):
         return type_id in self.__type_ids
 
     def __side_changed(self, side, value):
-        if self.__table_side_changed is None:
-            setattr(self.card, f"{side}_value", value)
-        elif value > 10:  # S: the exe keeps its value, the table has the S
-            self.card.table_sides[side] = value
-            self.__table_side_changed(side, value)
-        else:
-            setattr(self.card, f"{side}_value", value)
-            if self.card.table_sides.pop(side, None) is not None:
-                self.__table_side_changed(side, None)
+        setattr(self.card, f"{side}_value", value)
         self.refresh()
         self.values_changed.emit()
 

@@ -20,7 +20,7 @@ SAMPLE = """# header line
 117 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 110 ; Bad
 118 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Bad@
 110 ; 1 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Twice
-6 ; 1 ; 1 ; ; ; ; fire
+6 ; 1 ; 1
 119 ; 119 ; 1 ; 1 ; 1 ; 1 ; none ; 1 ; normal ; ; 0 ; Self
 """
 
@@ -170,7 +170,7 @@ def test_refused_ranges_and_pictures():
     vanilla = "55 ; 54 ; ; ; ; ; ; ; ; ; {} ; ; ; ; ; ; {}"
     assert not errors(vanilla.format("143", "144"))
     assert errors(vanilla.format("143", "144:fire")) and errors(vanilla.format("", "144"))
-    assert errors(vanilla.format("109", "")) and errors("55 ; 54 ; 5-8")
+    assert errors(vanilla.format("109", "")) and errors("55 ; 54 ; 5")
 
 
 def test_unreadable_lines_are_kept():
@@ -231,13 +231,3 @@ def test_s_is_a_side_stronger_than_a():
     assert cronoscards.parse_side("S") == cronoscards.parse_side("s") == cronoscards.parse_side("11") == (11, 0)
     assert cronoscards.parse_side("9-S") == (9, 11) and cronoscards.parse_side("12") is None
     assert cronoscards.side_text(11) == "S" and cronoscards.side_text(10, 11) == "A-S"
-
-
-def test_sides_of_an_original_card():
-    table = cronoscards.CardTable.from_text("# header\n0 ; start   # Geezard\n109 ; 108 ; S ; ; 9 ; A\n5 ; 4 ; 5-8\n6 ; 5 ; 12\n")
-    assert table.sides_of(109) == {"top": 11, "left": 9, "right": 10} and table.sides_of(1) == {}
-    assert len(table.errors) == 2  # no range, no 12
-    table.set_side(0, "down", 11)
-    assert "0 ; start ; ; S   # Geezard" in table.to_text()
-    table.set_side(0, "down", None)
-    assert "0 ; start   # Geezard" in table.to_text()  # a line with a comment stays

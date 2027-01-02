@@ -142,6 +142,10 @@ class StatCurvePlot(QWidget):
         painter.end()
 
 
+# Cards Cronos adds (MoreCards.dll's cards.csv: CC Group shows which is which)
+FIRST_NEW_CARD, LAST_NEW_CARD = 110, 254
+
+
 class IfritStatWidget(QWidget):
     """Rich local editor for every field of section 7."""
 
@@ -805,6 +809,11 @@ class IfritStatWidget(QWidget):
             gravity = status[AIData.GRAVITY_DEF_INDEX] if len(status) > AIData.GRAVITY_DEF_INDEX else 0
             self._gravity_spin.setValue(AIData.gravity_status_def(gravity))
             cronos = self.game_data.is_cronos
+            if cronos and self._card_combos[0].findData(FIRST_NEW_CARD) < 0:
+                for combo in self._card_combos:
+                    for card_id in range(FIRST_NEW_CARD, LAST_NEW_CARD + 1):
+                        if combo.findData(card_id) < 0:
+                            combo.addItem(f"{card_id}: New card", card_id)
             self._elem_form.setRowVisible(self._gravity_spin, cronos)
             self._status_form.setRowVisible(self._status_spins[AIData.GRAVITY_DEF_INDEX], not cronos)
 

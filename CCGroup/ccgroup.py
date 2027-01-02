@@ -1,5 +1,4 @@
 import os
-from functools import partial
 
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
@@ -402,6 +401,7 @@ class CCGroupWidget(QWidget):
 
             for card in list_card:
                 card_widget = CardWidget(card)
+                card_widget.allow_s(self.cronos_mode.enabled)
                 card_widget.values_changed.connect(self.__update_level_titles)
                 card_widget.separator = None
                 self.__card_widget_list.append(card_widget)
@@ -497,6 +497,8 @@ class CCGroupWidget(QWidget):
 
     def __cronos_changed(self, _enabled: bool):
         self.__update_cronos_controls()
+        for card_widget in self.__card_widget_list:
+            card_widget.allow_s(self.cronos_mode.enabled)
         self.__relayout()
         self.file_bindings_changed.emit()
 
@@ -570,11 +572,6 @@ class CCGroupWidget(QWidget):
         self.npc_card_game_widget.set_card_table(self.card_table, self.card_pictures)  # names, decks
         self.__update_level_titles()
 
-    def __table_side_changed(self, card_id, side, value):
-        """An original card's side goes to the card table (S), or back to the exe (None)."""
-        self.card_table.set_side(card_id, side, value)
-        self.__card_edited()
-
     def __placement_changed(self):
         self.__card_edited()
         self.__relayout()
@@ -614,10 +611,6 @@ class CCGroupWidget(QWidget):
                 del self.__new_widgets[card_id]
         for widget in self.__give_own_pictures():
             widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
-        for widget in self.__card_widget_list:
-            card_id = widget.card.get_id()
-            widget.set_table_sides(table.sides_of(card_id) if table is not None else {},
-                                   partial(self.__table_side_changed, card_id) if table is not None else None)
         names = self.npc_card_game_widget.card_images.names
         for card_id, card in wanted.items():
             if card_id not in self.__new_widgets:
