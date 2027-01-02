@@ -75,14 +75,8 @@ class TonberryManager():
             for item_index in range(Shop.NB_ITEM_PER_SHOP):
                 current_data_index = shop_index * Shop.NB_ITEM_PER_SHOP * self.NB_BYTE_PER_ITEM + item_index * self.NB_BYTE_PER_ITEM
                 self.shop_info[shop_index].item_id[item_index] = self.shop_file_data[current_data_index]
-                if self.shop_file_data[current_data_index + 1] == 0xFF:
-                    rare = False
-                elif self.shop_file_data[current_data_index + 1] == 0x00:
-                    rare = True
-                else:
-                    print("Unexpected rarity")
-                    rare = False
-                self.shop_info[shop_index].rare[item_index] = rare
+                # The game sells the item without Familiar from 129 up; the original file only has 0x00 and 0xFF
+                self.shop_info[shop_index].rare[item_index] = self.shop_file_data[current_data_index + 1] <= 128
 
     def write_shop_file(self, file_path=""):
         if not file_path:

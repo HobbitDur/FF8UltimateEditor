@@ -122,8 +122,8 @@ class OdineWidget(QWidget):
             unused_names = ", ".join(self.manager.get_magic_name(magic_id) for magic_id in unused_ids)
             proceed = QMessageBox.question(
                 self, "Unused spells",
-                "The following spells are not assigned to any category and will not appear "
-                f"in the Magic menu:\n\n{unused_names}\n\nSave anyway?"
+                "The following spells are not assigned to any category. A character who has them "
+                f"loses them when the player sorts the magic:\n\n{unused_names}\n\nSave anyway?"
             )
             if proceed != QMessageBox.StandardButton.Yes:
                 return

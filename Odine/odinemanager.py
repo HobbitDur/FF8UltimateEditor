@@ -21,7 +21,7 @@ class OdineManager:
     Named after Dr. Odine, the Esthar scientist who invented para-magic and the junction system
     that the drawn spells this file sorts all rely on.
 
-    magsort.bin is 7 lists of 64 bytes. List 0 is always zero (unused). Lists 1-6 are every
+    magsort.bin is 7 lists of 64 bytes. List 0 is always zero (Manual: no sorting). Lists 1-6 are every
     permutation of the 3 categories (Offensive, Supportive, Disruptive) concatenated back to
     back and zero-padded to 64 bytes, in the fixed order given by PERMUTATIONS. Editing is done
     on the 3 category lists; save_file() regenerates all 7 lists from them.
