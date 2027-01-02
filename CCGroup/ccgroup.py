@@ -32,7 +32,7 @@ class CCGroupWidget(QWidget):
     CARDS_PER_LEVEL = 11  # the in-game Cards menu: levels 1 to 10, 11 cards each
     GENERAL_OFFSET = 0x400000
     LANG_LIST = ["en", "fr"]
-    MOD_LIST = ["Original", "Tripod (Mcindus)", "Xylomod (ducladoncladon)"]
+    MOD_LIST = ["Original", "Vanilla card enhanced (Cronos Team)"]
 
     def __init__(self, icon_path='Resources', game_data_path="FF8GameData", settings: QSettings = None,
                  file_registry=None):
@@ -91,6 +91,7 @@ class CCGroupWidget(QWidget):
         self.card_table_path = ""
         self.card_table_edited = False  # changed here since it was opened or saved
         self.card_pictures = {}         # its new cards' own pictures (cronos/cardart)
+        self.__hd_pictures = {}         # the same in HD, read when first shown: {picture number: PIL image or None}
         self.__new_widgets = {}         # card id -> NewCardWidget
         self.__shown = []               # every card widget in display order (levels = slices of 11)
         self.__save_dialog = QFileDialog()
@@ -109,11 +110,12 @@ class CCGroupWidget(QWidget):
         self.__language_layout.wheelEvent = lambda event: None
         self.__language_widget.currentIndexChanged.connect(self.__language_changed)
 
-        self.__mod_label_widget = QLabel("Remaster cards")
+        self.__mod_label_widget = QLabel("Card pictures")
         self.__mod_widget = QComboBox(parent=self)
         self.__mod_widget.addItems(self.MOD_LIST)
         self.__mod_widget.currentIndexChanged.connect(self.__change_card_image)
-        self.__mod_widget.setToolTip("Change the design of the card")
+        self.__mod_widget.setToolTip("The pictures shown here: the game's, or those of the mod Vanilla card enhanced (HD).\n"
+                                     "With a Cronos cards.csv, its new cards follow.")
         self.__mod_widget.wheelEvent = lambda event: None
         self.__mod_layout = QHBoxLayout()
         self.__mod_layout.addWidget(self.__mod_label_widget)
@@ -352,9 +354,9 @@ class CCGroupWidget(QWidget):
         self.file_bindings_changed.emit()
 
     def __change_card_image(self):
+        self.__give_own_pictures()
         for card_widget in self.__card_widget_list + list(self.__new_widgets.values()):
             card_widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
-        self.__update_level_titles()  # Xylomod renames cards
 
     def load_file(self, path):
         """Load the card values out of the FF8 exe (path from the shared header toolbar)."""
@@ -507,6 +509,7 @@ class CCGroupWidget(QWidget):
                                     f" them as they are in the file):\n" + "\n".join(table.errors[:20]))
             pictures = cronoscards.own_pictures(path)
         self.card_table, self.card_table_path, self.card_pictures = table, path, pictures
+        self.__hd_pictures = {}
         self.card_table_edited = False
         self.npc_card_game_widget.set_card_table(table, pictures)
         self.__update_cronos_controls()
@@ -522,12 +525,35 @@ class CCGroupWidget(QWidget):
             return
         self.card_table_edited = False
 
+    def __own_picture(self, number):
+        """One of the table's own pictures (PIL) in the chosen design, None when there is none."""
+        if self.__mod_widget.currentIndex() == 1 and number in self.card_pictures:
+            if number not in self.__hd_pictures:
+                self.__hd_pictures[number] = cronoscards.hd_picture(self.card_table_path, number)
+            if self.__hd_pictures[number] is not None:
+                return self.__hd_pictures[number]
+        return self.card_pictures.get(number)
+
     def __card_picture(self, card_id):
         """A new card's picture (PIL): its own one, else the vanilla card it borrows."""
-        if card_id in self.card_pictures:
-            return self.card_pictures[card_id]
+        own = self.__own_picture(card_id)
+        if own is not None:
+            return own
         card = self.card_table.new_card(card_id) if self.card_table is not None else None
-        return self.game_data.card_data_json["card_info"][card.art if card is not None else 0]["img"]
+        design = "img_enhanced" if self.__mod_widget.currentIndex() == 1 else "img"
+        return self.game_data.card_data_json["card_info"][card.art if card is not None else 0][design]
+
+    def __give_own_pictures(self):
+        """The name and picture the table gives a vanilla card (Fujin); the widgets that changed."""
+        table, changed = self.__cronos_table(), []
+        for widget in self.__card_widget_list:
+            card, card_id = widget.card, widget.card.get_id()
+            name = table.name_of(card_id) if table is not None else ""
+            picture = self.__own_picture(table.picture_of(card_id)) if table is not None else None
+            if name != card.own_name or picture is not card.own_picture:
+                card.own_name, card.own_picture = name, picture
+                changed.append(widget)
+        return changed
 
     def __card_edited(self):
         self.card_table_edited = True
@@ -571,19 +597,14 @@ class CCGroupWidget(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
                 del self.__new_widgets[card_id]
-        for widget in self.__card_widget_list:  # a name and a picture the table gives a vanilla card (Fujin)
-            card, card_id = widget.card, widget.card.get_id()
-            name = table.name_of(card_id) if table is not None else ""
-            picture = self.card_pictures.get(table.picture_of(card_id)) if table is not None else None
-            if name != card.own_name or picture is not card.own_picture:
-                card.own_name, card.own_picture = name, picture
-                widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
+        for widget in self.__give_own_pictures():
+            widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
         names = self.npc_card_game_widget.card_images.names
         for card_id, card in wanted.items():
             if card_id not in self.__new_widgets:
                 adapter = NewCardAdapter(self.game_data, card, self.__card_picture,
                                          card_size=self.__size_slider_widget.value())
-                adapter.other_picture_source = lambda number: self.card_pictures.get(number)
+                adapter.other_picture_source = self.__own_picture
                 widget = NewCardWidget(adapter, table, names)
                 widget.separator = None
                 widget.edited.connect(self.__card_edited)

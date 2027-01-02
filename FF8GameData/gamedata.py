@@ -626,8 +626,8 @@ class GameData:
         for card in self.card_data_json["card_info"]:
             x, y = card["img_x"], card["img_y"]
             card["img"] = _card_tile(atlas("cards_00.png"), 64, x, y)
-            card["img_remaster"] = _card_tile(atlas("cards_00_remaster.png"), 256, x, y)
-            card["img_xylomod"] = _card_tile(atlas("cards_00_xylomod.png"), 256, x, y)
+            # [Cronos Team] Vanilla card enhanced (its "Original" set, Gerogero blue), at half its size
+            card["img_enhanced"] = _card_tile(atlas("cards_00_enhanced.png"), 256, x, y)
 
     def translate_str_to_hex(self, string, jp_prefer: bytes = None):
         c = 0

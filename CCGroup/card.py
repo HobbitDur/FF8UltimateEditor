@@ -71,16 +71,7 @@ class Card:
         self.__set_elemental_str()
 
     def change_card_mod(self, mod=0, size=64):
-        if mod == 1:
-            self._image = self.card_info["img_remaster"]
-            self._name = self.card_info["name"]
-        elif mod == 2:
-            self._image = self.card_info["img_xylomod"]
-            self._name = self.card_info["name_xylomod"]
-        else:
-            self._image = self.card_info["img"]
-            self._name = self.card_info["name"]
-        self._image = self.own_picture or self._image
-        self._name = self.own_name or self._name
+        self._image = self.own_picture or self.card_info["img_enhanced" if mod == 1 else "img"]
+        self._name = self.own_name or self.card_info["name"]
         self._image = self._image.resize((size, size), Image.BILINEAR)
         self._image = QPixmap.fromImage(ImageQt(self._image))

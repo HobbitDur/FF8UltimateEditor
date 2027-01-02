@@ -228,11 +228,11 @@ class CardWidget(QWidget):
         return bool(self.changed_fields())
 
     def matches(self, text: str) -> bool:
-        """Name filter: the card's name (either naming, for Xylomod) or its id."""
+        """Name filter: the card's name (the game's too, for a card a table renames) or its id."""
         text = text.strip().lower()
         if not text:
             return True
-        names = (self.card.get_name(), self.card.card_info.get("name", ""), self.card.card_info.get("name_xylomod", ""))
+        names = (self.card.get_name(), self.card.card_info.get("name", ""))
         return any(text in name.lower() for name in names) or text == str(self.card.get_id())
 
     # --- display --------------------------------------------------------------------------------

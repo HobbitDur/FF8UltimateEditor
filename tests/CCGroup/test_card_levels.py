@@ -168,7 +168,7 @@ def test_empty_tab_shows_how_to_start(qapp, settings):
 
 def test_mod_combo_has_its_label(qapp, settings):
     widget = make_widget(settings)
-    label = next(lb for lb in widget.findChildren(QLabel) if lb.text() == "Remaster cards")
+    label = next(lb for lb in widget.findChildren(QLabel) if lb.text() == "Card pictures")
     assert label.isVisibleTo(widget)
     widget.deleteLater()
 

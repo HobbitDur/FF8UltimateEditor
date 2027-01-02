@@ -1996,7 +1996,7 @@ class HyneWidget(QWidget):
             return
         card = self._card_info[card_id]
         self.tt_card_name.setText(card["name"])
-        pixmap = QPixmap.fromImage(ImageQt(card["img_remaster"]).copy())
+        pixmap = QPixmap.fromImage(ImageQt(card["img_enhanced"]).copy())
         self.tt_card_preview.setPixmap(pixmap.scaled(TT_PREVIEW_SIZE, TT_PREVIEW_SIZE,
                                                      Qt.AspectRatioMode.KeepAspectRatio,
                                                      Qt.TransformationMode.SmoothTransformation))

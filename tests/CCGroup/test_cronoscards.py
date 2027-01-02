@@ -199,3 +199,29 @@ def test_a_new_card_does_not_take_a_picture_number():
     table = CardTable.from_text("\n".join(lines) + " ; ; ; ; ; 144, 145\n55 ; 54 ; ; ; ; ; ; ; ; ; 143\n")
     assert not table.errors
     assert table.add_new_card(10, name="Next").card_id == 146
+
+
+def _match_tim(colour):
+    clut = struct.pack("<I4H", 12 + 256, 768, 192, 128, 1) + struct.pack("<128H", *([0x7FFF] * 128))
+    pixels = bytes([0]) * 64 + bytes([colour]) * (64 * 63)  # a transparent first line
+    return struct.pack("<II", 0x10, 9) + clut + struct.pack("<I4H", 12 + 4096, 896, 256, 32, 64) + pixels
+
+
+def test_the_match_picture_comes_first(tmp_path):
+    """The match's picture (no background) is shown like the vanilla cards', the menu page's only without it."""
+    from PIL import Image
+    art = tmp_path / "cronos" / "cardart"
+    art.mkdir(parents=True)
+    path = str(tmp_path / "cronos" / "cards.csv")
+    (art / "art_00.tim").write_bytes(_art_page({0: 5, 3: 7}))
+    (art / "game_110.tim").write_bytes(_match_tim(4))
+    (art / "game_111.tim").write_bytes(b"not a picture")
+    pictures = cronoscards.own_pictures(path)
+    assert sorted(pictures) == [110, 113]
+    assert pictures[110].getpixel((3, 0))[3] == 0 and pictures[110].getpixel((3, 3)) == (248, 248, 248, 255)
+    assert pictures[113].getpixel((3, 0))[3] == 255
+    hd = tmp_path / "mods" / "Textures" / "morecards"
+    hd.mkdir(parents=True)
+    Image.new("RGBA", (512, 512), (9, 8, 7, 255)).save(hd / "card_110_00.png")
+    assert cronoscards.hd_picture(path, 110).getpixel((5, 5)) == (9, 8, 7, 255)
+    assert cronoscards.hd_picture(path, 111) is None

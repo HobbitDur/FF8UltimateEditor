@@ -549,8 +549,41 @@ def read_art_page(data: bytes):
     return pictures
 
 
+def read_match_picture(data: bytes):
+    """A card's picture in a match (TIM 8 bpp 64x64, colour 0 transparent): PIL RGBA, None when it is not one."""
+    from PIL import Image
+    if len(data) < 20 or struct.unpack_from("<I", data, 0)[0] != 0x10 or struct.unpack_from("<I", data, 4)[0] & 15 != 9:
+        return None
+    clut_length = struct.unpack_from("<I", data, 8)[0]
+    image_start = 8 + clut_length + 12
+    if len(data) < image_start + 64 * 64 or struct.unpack_from("<HH", data, image_start - 4) != (32, 64):
+        return None
+    colours = struct.unpack_from(f"<{(clut_length - 12) // 2}H", data, 20)
+    palette = [((colour & 31) << 3, ((colour >> 5) & 31) << 3, ((colour >> 10) & 31) << 3, 255 if index else 0)
+               for index, colour in enumerate(colours)]
+    pixels = data[image_start:image_start + 64 * 64]
+    if max(pixels) >= len(palette):
+        return None
+    image = Image.new("RGBA", (64, 64))
+    image.putdata([palette[pixel] for pixel in pixels])
+    return image
+
+
+def hd_picture(csv_path: str, number: int):
+    """The HD picture of a card in a match (<mod>/mods/Textures/morecards/card_NNN_00.png), None when it has none."""
+    from PIL import Image
+    mod = os.path.dirname(os.path.dirname(csv_path))
+    path = os.path.join(mod, "mods", "Textures", "morecards", f"card_{number}_00.png")
+    try:
+        with Image.open(path) as image:
+            return image.convert("RGBA").resize((256, 256), Image.LANCZOS)
+    except OSError:
+        return None
+
+
 def own_pictures(csv_path: str):
-    """{picture number: 64x64 PIL image} next to cards.csv. A new card's picture has its id for number."""
+    """{picture number: 64x64 PIL image} next to cards.csv. A new card's picture has its id for number. The picture is
+    the match's (game_NNN.tim: its frame, no background), like the vanilla cards'; else the Cards menu's (art_NN.tim)."""
     folder = art_folder(csv_path)
     pictures = {}
     if not os.path.isdir(folder):
@@ -567,4 +600,12 @@ def own_pictures(csv_path: str):
         for slot, picture in enumerate(slots):
             if picture is not None:
                 pictures[FIRST_NEW + page * CARDS_PER_LEVEL + slot] = picture
+    for number in range(FIRST_NEW, MAX_ID + 1):
+        try:
+            with open(os.path.join(folder, f"game_{number}.tim"), "rb") as handle:
+                picture = read_match_picture(handle.read())
+        except OSError:
+            continue
+        if picture is not None:
+            pictures[number] = picture
     return pictures

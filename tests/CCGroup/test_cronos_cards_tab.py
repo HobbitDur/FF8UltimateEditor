@@ -184,3 +184,19 @@ def test_a_renamed_vanilla_card(today_widget):
     assert images.image(55).getpixel((5, 5))[0] == 143
     today_widget.cronos_mode.set_enabled(False)
     assert fujin.card.get_name() != "Fujin" and images.names[55] != "Fujin"
+
+
+def test_the_enhanced_pictures_reach_the_new_cards(today_widget, monkeypatch):
+    from PIL import Image
+    from PyQt6.QtWidgets import QComboBox
+    from CCGroup import cronoscards
+    monkeypatch.setattr(cronoscards, "hd_picture",
+                        lambda path, number: Image.new("RGBA", (256, 256), (0, number, 0, 255)) if number == 143 else None)
+    design = next(box for box in today_widget.findChildren(QComboBox)
+                  if box.findText("Vanilla card enhanced (Cronos Team)") == 1)
+    assert design.count() == 2
+    fujin = next(widget for widget in today_widget.card_widgets() if widget.card.get_id() == 55)
+    design.setCurrentIndex(1)
+    assert fujin.card.get_image().toImage().pixelColor(5, 5).green() == 143 and fujin.card.get_name() == "Fujin"
+    design.setCurrentIndex(0)
+    assert fujin.card.get_image().toImage().pixelColor(5, 5).red() == 143
