@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from PyQt6.QtCore import QSettings
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 PROJECT_ROOT = pathlib.Path(__file__).parent.parent.parent
@@ -200,3 +201,61 @@ def test_the_enhanced_pictures_reach_the_new_cards(today_widget, monkeypatch):
     assert fujin.card.get_image().toImage().pixelColor(5, 5).green() == 143 and fujin.card.get_name() == "Fujin"
     design.setCurrentIndex(0)
     assert fujin.card.get_image().toImage().pixelColor(5, 5).red() == 143
+
+
+def test_s_is_typed_shown_and_saved(today_widget, cards_csv):
+    card = today_widget._CCGroupWidget__new_widgets[110]
+    top = card.side_widgets["top"]
+    top.lineEdit().setText("s")
+    top.interpretText()
+    assert top.value() == 11 and top.text() == "S" and card.face_value("top") == "S"
+    today_widget.save_files()
+    assert "110 ; 76 ; S ;" in cards_csv.read_text(encoding="utf-8")
+
+
+def test_s_on_an_original_card_goes_to_the_table(today_widget, cards_csv):
+    from CCGroup import cronoscards
+
+    def type_in(box, text):
+        box.lineEdit().setText(text)
+        box.interpretText()
+
+    fujin = next(widget for widget in today_widget.card_widgets() if widget.card.get_id() == 55)
+    geezard = today_widget.card_widgets()[0]
+    exe_top, box = geezard.card.top_value, geezard.side_widgets["top"]
+    type_in(box, "S")
+    type_in(fujin.side_widgets["left"], "s")
+    assert box.text() == "S" and geezard.face_value("top") == 11 and "top" in geezard.changed_fields()
+    assert geezard.card.top_value == exe_top and not today_widget.has_unsaved_edits()  # the exe keeps its value
+    today_widget.save_files()
+    text = cards_csv.read_text(encoding="utf-8")
+    assert "\n0 ; start ; S\n" in text and "55 ; 54 ; ; ; S ; ; ; ; ; boss ; 143 ; Fujin" in text
+    assert cronoscards.CardTable.from_text(text).sides_of(0) == {"top": 11}
+    today_widget.load_card_table(str(cards_csv))
+    assert box.text() == "S" and fujin.side_widgets["left"].text() == "S"
+    type_in(box, str(exe_top))
+    assert today_widget.card_table.sides_of(0) == {} and not geezard.is_changed()
+    assert all(entry.card_id != 0 for entry in today_widget.card_table.entries)  # its line gives nothing more
+    today_widget.cronos_mode.set_enabled(False)
+    assert fujin.side_widgets["left"].text() == fujin.side_widgets["left"].textFromValue(fujin.card.left_value)
+    assert box.validate("S", 1)[0].name == "Invalid"  # without Cronos the game has no S
+
+
+def test_the_cards_are_aligned(today_widget):
+    """New cards and original ones: the same width, and their pictures at the same height."""
+    section = today_widget.level_sections[7]
+    section.set_expanded(True)
+    today_widget.resize(2600, 1000)
+    today_widget.show()
+    row = today_widget._CCGroupWidget__level_cards(7)
+    assert {widget.card.get_id() for widget in row} >= {110, 111, 77}
+
+
+    def places():  # of the card in the row, and of its picture's two boxes in the card
+        return {(widget.width(), widget.y(), widget.side_widgets["top"].y(), widget.side_widgets["down"].y())
+                for widget in row}
+    for _ in range(30):  # the level grows to its tallest card first
+        if len(places()) == 1:
+            break
+        QTest.qWait(100)
+    assert len(places()) == 1

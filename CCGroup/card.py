@@ -29,6 +29,7 @@ class Card:
         self._image = 0
         self.own_name = ""        # a name and a picture (PIL) another table gives it (Cronos cards.csv)
         self.own_picture = None
+        self.table_sides = {}     # side -> value the same table gives it instead of the exe's, which has no S
         self.card_info = [x for x in self.game_data.card_data_json["card_info"] if x["id"] == self._id][0]
         self.card_el_info = {}
         self.__analyze_data(mod, data_hex, card_size)

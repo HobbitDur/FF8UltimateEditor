@@ -21,14 +21,14 @@ OTHER_PICTURE_SIZE = 32
 
 
 class CardRangeSpinBox(CardValueSpinBox):
-    """A new card's side: 7, A, or a range typed 5-8 that the game draws for each match. most = the range's highest
+    """A new card's side: 7, A, S (11), or a range typed 5-8 that the game draws for each match. most = the range's highest
     value, 0 for a fixed side; most_changed fires when it changes (the value is the lowest one)."""
     most_changed = pyqtSignal(int)
 
     def __init__(self, parent=None):
         self.most = 0
         super().__init__(parent)
-        self.setRange(1, 10)
+        self.setRange(1, cronoscards.HIGHEST_SIDE)
         self.setFixedWidth(38)
         self.valueChanged.connect(self.__value_changed)
 
@@ -160,13 +160,14 @@ class NewCardWidget(CardWidget):
         buttons.addWidget(edit_button)
         buttons.addWidget(remove_button)
         self.new_label = QLabel(f"New card {self.new_card.card_id}")
+        self.new_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.new_label.setStyleSheet(f"color: {NEW_CARD_COLOR}; font-weight: bold;")
         self.others_label = QLabel()  # its other pictures, one line of small cards
         self.others_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.__others = QHBoxLayout()
         self.__others.setSpacing(2)
         layout = self.layout()
-        layout.insertWidget(0, self.new_label)
+        layout.insertWidget(layout.count() - 1, self.new_label)  # under the values: the cards of a row stay aligned
         layout.insertWidget(layout.count() - 1, self.others_label)
         layout.insertLayout(layout.count() - 1, self.__others)
         layout.insertLayout(layout.count() - 1, kind_layout)
@@ -206,7 +207,7 @@ class NewCardWidget(CardWidget):
         self.values_changed.emit()
 
     def side_help(self) -> str:
-        return "value (A = 10), or a range such as 5-8:\ndrawn for each match, ? until it starts"
+        return "value (A = 10, S = stronger than A), or a range such as 5-8:\ndrawn for each match, ? until it starts"
 
     def face_value(self, side: str):
         return self.new_card.shown_side(side)

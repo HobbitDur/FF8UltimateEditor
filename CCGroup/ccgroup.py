@@ -1,4 +1,5 @@
 import os
+from functools import partial
 
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
@@ -357,6 +358,15 @@ class CCGroupWidget(QWidget):
         self.__give_own_pictures()
         for card_widget in self.__card_widget_list + list(self.__new_widgets.values()):
             card_widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
+        self.__align_cards()
+
+    def __align_cards(self):
+        """Every card as wide as the widest: the columns line up from one level to the next."""
+        for widget in self.__shown:
+            widget.setMinimumWidth(0)
+        width = max((widget.sizeHint().width() for widget in self.__shown), default=0)
+        for widget in self.__shown:
+            widget.setFixedWidth(width)
 
     def load_file(self, path):
         """Load the card values out of the FF8 exe (path from the shared header toolbar)."""
@@ -560,6 +570,11 @@ class CCGroupWidget(QWidget):
         self.npc_card_game_widget.set_card_table(self.card_table, self.card_pictures)  # names, decks
         self.__update_level_titles()
 
+    def __table_side_changed(self, card_id, side, value):
+        """An original card's side goes to the card table (S), or back to the exe (None)."""
+        self.card_table.set_side(card_id, side, value)
+        self.__card_edited()
+
     def __placement_changed(self):
         self.__card_edited()
         self.__relayout()
@@ -599,6 +614,10 @@ class CCGroupWidget(QWidget):
                 del self.__new_widgets[card_id]
         for widget in self.__give_own_pictures():
             widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
+        for widget in self.__card_widget_list:
+            card_id = widget.card.get_id()
+            widget.set_table_sides(table.sides_of(card_id) if table is not None else {},
+                                   partial(self.__table_side_changed, card_id) if table is not None else None)
         names = self.npc_card_game_widget.card_images.names
         for card_id, card in wanted.items():
             if card_id not in self.__new_widgets:
@@ -629,6 +648,7 @@ class CCGroupWidget(QWidget):
                 widget.separator = separator
                 row.insertWidget(row.count() - 1, separator)
             row.insertWidget(row.count() - 1, widget)  # in display order, before the stretch
+        self.__align_cards()
         self.__update_cronos_controls()
         self.__update_level_titles()
         self.__apply_filter()
@@ -778,7 +798,7 @@ class CCGroupWidget(QWidget):
             if card_id not in values:
                 continue
             top, down, left, right, type_id, power = values[card_id]
-            if max(top, down, left, right) > 10 or not card_widget.known_type(type_id):
+            if max(top, down, left, right) > card_widget.side_widgets["top"].maximum() or not card_widget.known_type(type_id):
                 refused.append(f"{card_widget.card.get_name()} ({card_id})")
                 continue
             if card_widget.set_values(top, down, left, right, type_id, power):

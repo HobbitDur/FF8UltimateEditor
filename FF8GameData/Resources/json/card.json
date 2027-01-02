@@ -1,14 +1,14 @@
 {
   "card_type": [
-    {"id":  0, "name": "None",   "img_x": 11,"img_y": 0},
-    {"id":  1, "name": "Fire",   "img_x": 1, "img_y": 1},
-    {"id":  2, "name": "Ice",    "img_x": 4, "img_y": 1},
-    {"id":  4, "name": "Thunder","img_x": 8, "img_y": 1},
-    {"id":  8, "name": "Earth",  "img_x": 12,"img_y": 1},
-    {"id": 16, "name": "Bio",    "img_x": 0, "img_y": 2},
-    {"id": 32, "name": "Wind",   "img_x": 4, "img_y": 2},
-    {"id": 64, "name": "Water",  "img_x": 8, "img_y": 2},
-    {"id":128, "name": "Holy",   "img_x": 12,"img_y": 2}
+    {"id":  0, "name": "None",   "img_x": 0,"img_y": 0},
+    {"id":  1, "name": "Fire",   "img_x": 1, "img_y": 0},
+    {"id":  2, "name": "Ice",    "img_x": 2, "img_y": 0},
+    {"id":  4, "name": "Thunder","img_x": 3, "img_y": 0},
+    {"id":  8, "name": "Earth",  "img_x": 4,"img_y": 0},
+    {"id": 16, "name": "Bio",    "img_x": 5, "img_y": 0},
+    {"id": 32, "name": "Wind",   "img_x": 6, "img_y": 0},
+    {"id": 64, "name": "Water",  "img_x": 7, "img_y": 0},
+    {"id":128, "name": "Holy",   "img_x": 8,"img_y": 0}
   ],
   "card_info": [
     {"id":  0, "img_x":0, "img_y": 0, "name": "Geezard", "type_int": 0, "vanilla": {"top": 1, "down": 1, "left": 5, "right": 4, "type": 0, "power": 21} },

@@ -621,8 +621,8 @@ class GameData:
         def atlas(name):
             return os.path.join(self.resource_folder_image, name)
 
-        for card_type in self.card_data_json["card_type"]:
-            card_type["img"] = _card_tile(atlas("text_0.png"), 128, card_type["img_x"], card_type["img_y"])
+        for card_type in self.card_data_json["card_type"]:  # the card game's own icons (its TIM in FF8_EN.exe), 16 x 16
+            card_type["img"] = _card_tile(atlas("card_elements.png"), 16, card_type["img_x"], card_type["img_y"])
         for card in self.card_data_json["card_info"]:
             x, y = card["img_x"], card["img_y"]
             card["img"] = _card_tile(atlas("cards_00.png"), 64, x, y)

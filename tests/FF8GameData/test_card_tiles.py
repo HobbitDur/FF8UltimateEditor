@@ -29,7 +29,7 @@ def test_card_tiles_are_shared_and_match_the_atlas():
             left, upper = card["img_x"] * size, card["img_y"] * size
             expected = atlas.crop((left, upper, left + size, upper + size))
             assert card[key].size == (size, size) and card[key].tobytes() == expected.tobytes()
-    atlas = Image.open(os.path.join(images, "text_0.png"))
+    atlas = Image.open(os.path.join(images, "card_elements.png"))
     for card_type in first.card_data_json["card_type"]:
-        left, upper = card_type["img_x"] * 128, card_type["img_y"] * 128
-        assert card_type["img"].tobytes() == atlas.crop((left, upper, left + 128, upper + 128)).tobytes()
+        left, upper = card_type["img_x"] * 16, card_type["img_y"] * 16
+        assert card_type["img"].tobytes() == atlas.crop((left, upper, left + 16, upper + 16)).tobytes()

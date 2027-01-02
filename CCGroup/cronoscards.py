@@ -10,7 +10,8 @@ category (the Cards menu's label and total), a picture of its own, a name and a 
     id ; after ; top ; down ; left ; right ; element ; power ; rarity ; category ; art ; name ; source ;
     refine_item ; refine_amount ; refine_cost ; pictures
 
-A side is 1-10 (A = 10), or a range such as 5-8: the game draws it for each match, and shows "?" until then.
+A vanilla card's line can give it sides too. A side is 1-10 (A = 10), S (11, stronger than A), or a range such as 5-8: the game draws it for each match,
+and shows "?" until then.
 pictures: more picture numbers (110-254, cronos/cardart) for a card with its own one, the game shows one of them
 all; for a new card each may have the card's element while it shows ("145:earth").
 
@@ -28,6 +29,8 @@ from typing import Optional
 VANILLA_CARDS = 110        # ids 0-109
 VANILLA_NORMAL = 77        # ids 0-76 counted, 77-109 rare
 FIRST_NEW = 110
+SIDE_LETTERS = {10: "A", 11: "S"}  # a side stronger than 9; S only with Cronos's MoreCards.dll
+HIGHEST_SIDE = 11
 MAX_ID = 254               # card ids are bytes; 255 = no card
 CARDS_PER_LEVEL = 11
 NAME_MAX = 20
@@ -82,8 +85,8 @@ def valid_name(text: str, max_length: int = NAME_MAX) -> bool:
 
 
 def side_text(value: int, most: int = 0) -> str:
-    """A side as written in the file: 7, A, or 5-8 when it is drawn up to `most` (0 = a fixed side)."""
-    text = "A" if value == 10 else str(value)
+    """A side as written in the file: 7, A, S, or 5-8 when it is drawn up to `most` (0 = a fixed side)."""
+    text = SIDE_LETTERS.get(value, str(value))
     return f"{text}-{side_text(most)}" if most else text
 
 
@@ -91,8 +94,9 @@ def parse_side(text: str):
     """(value, most) of a side: "7" -> (7, 0), "5-8" -> (5, 8). None when the game would refuse it."""
     def number(part):
         part = part.strip()
-        value = 10 if part.upper() == "A" else (int(part) if part.isdigit() else 0)
-        return value if 1 <= value <= 10 else None
+        letters = {letter: value for value, letter in SIDE_LETTERS.items()}
+        value = letters.get(part.upper()) or (int(part) if part.isdigit() else 0)
+        return value if 1 <= value <= HIGHEST_SIDE else None
 
     low, dash, high = text.partition("-")
     value, most = number(low), number(high) if dash else 0
@@ -181,7 +185,8 @@ class NewCard:
 
 @dataclass
 class VanillaMove:
-    """A vanilla card's line: moved right after `after`, and/or given a category, a picture, a name, a source."""
+    """A vanilla card's line: moved right after `after`, and/or given sides, a category, a picture, a name,
+    a source."""
     card_id: int
     after: Optional[int]
     category: str = ""
@@ -191,14 +196,16 @@ class VanillaMove:
     pictures: list = field(default_factory=list)  # [(picture number, "")], more pictures besides art
     comments: list = field(default_factory=list)
     note: str = ""
+    sides: dict = field(default_factory=dict)     # side -> value (1-11) instead of the game's
 
     def only_moves(self) -> bool:
-        return not (self.category or self.art is not None or self.name or self.source or self.pictures)
+        return not (self.sides or self.category or self.art is not None or self.name or self.source or self.pictures)
 
     def line(self) -> str:
         after = "start" if self.after is None else str(self.after)
         art = "" if self.art is None else str(self.art)
-        return join_columns([str(self.card_id), after] + [""] * 7 + [self.category, art, self.name, self.source]
+        sides = [side_text(self.sides[side]) if side in self.sides else "" for side in SIDES]
+        return join_columns([str(self.card_id), after] + sides + [""] * 3 + [self.category, art, self.name, self.source]
                             + [""] * 3 + [pictures_text(self.pictures)]) + self.note
 
 
@@ -269,9 +276,16 @@ class CardTable:
             if not self.exists(after):
                 return None, f"after names card {after}, not defined above this line"
         if card_id < VANILLA_CARDS:
-            if any(fields[index] for index in (2, 3, 4, 5, 6, 7, 8, 13, 14, 15)):
-                return None, ("a vanilla card (0-109) can only be moved and given a category, a picture, a name and a"
-                              " source")
+            if any(fields[index] for index in (6, 7, 8, 13, 14, 15)):
+                return None, ("a vanilla card (0-109) can only be moved and given sides, a category, a picture, a name"
+                              " and a source")
+            sides = {}
+            for side, text in zip(SIDES, fields[2:6]):
+                value = parse_side(text) if text else None
+                if text and (value is None or value[1]):
+                    return None, "a vanilla card's top, down, left, right must be 1-10, A or S, or empty (the game's)"
+                if text:
+                    sides[side] = value[0]
             category = fields[9].lower()
             if category and category not in CATEGORIES:
                 return None, "category must be monster, boss, gf or player"
@@ -285,14 +299,15 @@ class CardTable:
             pictures = parse_pictures(fields[16], with_elements=False)
             if pictures is None or (pictures and art is None):
                 return None, PICTURES_ERROR
-            return VanillaMove(card_id, after, category, art, fields[11], fields[12], pictures), None
+            return VanillaMove(card_id, after, category, art, fields[11], fields[12], pictures,
+                               sides=sides), None
         if card_id in self.__new:
             return None, f"card {card_id} defined twice"
         sides = []
         for text in fields[2:6]:
             side = parse_side(text)
             if side is None:
-                return None, "top, down, left, right must be 1-10 or A, or a range such as 5-8"
+                return None, "top, down, left, right must be 1-10, A or S, or a range such as 5-8"
             sides.append(side)
         element = fields[6].lower()
         if element not in ELEMENTS:
@@ -475,6 +490,29 @@ class CardTable:
             if entry.only_moves() and self.__is_in_vanilla_place(entry):
                 self.entries.remove(entry)
             self.__sort_entries()
+        self.rebuild()
+
+    def sides_of(self, card_id: int) -> dict:
+        """The sides the table gives a vanilla card: side -> value, the others are the game's."""
+        entry = self.__vanilla.get(card_id)
+        return dict(entry.sides) if entry is not None else {}
+
+    def set_side(self, card_id: int, side: str, value: Optional[int]):
+        """A vanilla card's side (None = the game's), on its line: made at its place when it has none, dropped
+        again when it gives nothing more (a line with a comment stays)."""
+        entry = next((entry for entry in self.entries if entry.card_id == card_id), None)
+        if entry is None:
+            if value is None:
+                return
+            place = self.order.index(card_id)
+            entry = VanillaMove(card_id, self.order[place - 1] if place else None)
+            self.entries.append(entry)
+        entry.sides.pop(side, None)
+        if value is not None:
+            entry.sides[side] = value
+        if entry.only_moves() and not entry.note and not entry.comments and self.__is_in_vanilla_place(entry):
+            self.entries.remove(entry)
+        self.__sort_entries()
         self.rebuild()
 
     def __is_in_vanilla_place(self, entry: VanillaMove) -> bool:
