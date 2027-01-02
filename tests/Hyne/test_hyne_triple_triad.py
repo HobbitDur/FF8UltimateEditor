@@ -22,6 +22,7 @@ _APP = QApplication.instance() or QApplication([])
 from CCGroup.cardlocation import LOCATION_PLAYER, NB_CARDS, RARE_CARD_FIRST_ID, starting_location
 from CCGroup.cronoscards import CardTable
 from Cli.hyne import _cmd_export_json, _cmd_import_json
+from Common.dirtytracking import install_dirty_tracking
 from FF8GameData.gamedata import GameData
 from Hyne.hynemanager import (
     CRC_OFFSET_1, CRC_OFFSET_2, CRC_SPAN_LEN, CRC_SPAN_START, FIELD_VARS_OFFSET, HyneManager, IMAGE_SIZE,
@@ -442,6 +443,15 @@ class TestNewCardsWidget:
 
     def test_opening_the_table_writes_nothing(self, cronos, save):
         assert bytes(cronos.manager.buffer) == bytes(_read_image(save))
+
+    def test_only_an_edit_marks_the_save_as_changed(self, cronos, cards_csv):
+        install_dirty_tracking(cronos)
+        cronos.cronos_mode.set_enabled(False)
+        cronos.cronos_mode.set_enabled(True)
+        cronos._load_card_table(str(cards_csv))
+        assert not cronos.dirty_state.dirty
+        cronos.tt_common_spins[110].setValue(cronos.tt_common_spins[110].value() ^ 1)
+        assert cronos.dirty_state.dirty
 
     def test_preview_of_a_new_card(self, cronos):
         cronos.tt_rare_table.setCurrentCell(34, 0)

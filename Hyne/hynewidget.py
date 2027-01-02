@@ -25,6 +25,7 @@ from CCGroup.ccgroup import CCGroupWidget
 from CCGroup.jsmcardgame import CardGameFolderManager, GAME_RULE_BITS, TRADE_RULE_NAMES
 from Cid.worlddrawgeometry import WorldDrawGeometry
 from Common.battlesidefiles import BattleSideFiles
+from Common.dirtytracking import ignoring_marks
 from Common.fieldfolder import pick_field_folder
 from Common.filebinding import FileBinding
 from Common.fileregistry import busy_cursor
@@ -451,10 +452,11 @@ class HyneWidget(QWidget):
     def _follow_card_table(self, *_):
         """The Cards page with the cards there are: the game's 110, or cards.csv's with the Cronos box."""
         self.manager.set_card_table(self.card_table if self.cronos_mode.enabled else None)
-        self._fill_card_tables()
-        self._relabel_locations()
-        if self.manager.triple_triad is not None:
-            self._reload_cards()
+        with ignoring_marks():   # other rows to show, no edit
+            self._fill_card_tables()
+            self._relabel_locations()
+            if self.manager.triple_triad is not None:
+                self._reload_cards()
 
     def showEvent(self, event):
         super().showEvent(event)
