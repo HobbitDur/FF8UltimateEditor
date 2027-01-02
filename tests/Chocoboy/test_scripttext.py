@@ -255,7 +255,7 @@ def test_check_battle_escaped_keeps_its_parameter(game_data):
     section = manager.script_sections[36]
     with_parameter = [instruction for instruction in section.instructions
                       if instruction.code == 0xFF35 and instruction.word != 0]
-    assert with_parameter, "expected a CHECK_BATTLE_ESCAPED with a non-zero parameter"
+    assert with_parameter, "expected a CHECK_BATTLE_WON with a non-zero parameter"
 
     result = text_to_section(section_to_text(section, SECTION_NAME[36]))
     assert result.ok, result.errors

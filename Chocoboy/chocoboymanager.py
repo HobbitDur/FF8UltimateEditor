@@ -24,7 +24,7 @@ TEXT_SECTION_LIST = [DIALOG_SECTION, LOCATION_NAME_SECTION]
 SECTION_NAME = {
     7: "Player-location scripts",
     9: "Entity-spawn scripts",
-    11: "Vehicle-warp scripts",
+    11: "Train station scripts",
     36: "Global event scripts",
     13: "Dialog texts",
     31: "Location names",
@@ -37,11 +37,12 @@ SECTION_DESCRIPTION = {
        "that runs, so inserting a script can shadow a later one.",
     9: "Run when the map loads, to spawn the world objects of the current state: party, "
        "vehicles, landmarks. These end on END rather than RETURN.",
-    11: "Run when the player boards or rides a vehicle, first match wins like section 7. They "
-        "answer through SET_RETURN_VALUE.",
+    11: "Run while the party rides a train or stands at a station, first match wins like section "
+        "7. They answer with the station through SET_RETURN_VALUE: 0 East Academy, 1 Dollet, 2 "
+        "Desert Prison, 3 Esthar Airstation.",
     36: "Evaluated every frame while the world map is up: side-quest flags, dialogs, item "
-        "rewards, forced battles, docking states. Unlike sections 7 and 11, every script here "
-        "is tried, not just the first one that matches.",
+        "rewards, forced battles, docking states. Only one acts per frame: the first one that "
+        "matches, so inserting a script can hold back a later one.",
     13: "The dialog strings SHOW_TEXT_BOX and SHOW_CHOICE_BOX open, by id.",
     31: "The world-map location names (towns, Gardens, Tears' Point...).",
 }

@@ -142,7 +142,7 @@ def test_the_value_column_says_what_the_numbers_mean(widget):
               widget.instruction_table.item(row, 4).text()
               for row in range(widget.instruction_table.rowCount())}
     assert values["CHECK_BUTTON_INPUT"] in ("Cross", "any button, or the stick pushed past 45")
-    assert values["CHECK_WORLD_MAP_STATE"] == "player cannot move (a dialog is up)"
+    assert values["CHECK_WORLD_MAP_STATE"] == "a message is shown"
     assert values["GOTO"].startswith("lands on CONSUME_INPUT, in script #")
 
 

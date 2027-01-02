@@ -115,7 +115,7 @@ OPCODE_LIST = [
     Opcode(0xFF09, "CHECK_VEHICLE_TYPE", CONDITION, WORD,
            "The vehicle the player rides matches param. 33 the yellow car with tail "
            "fins, 48 Balamb Garden, 49 the chocobo, 50 the Ragnarok, 128 on foot, 129 the walking "
-           "party, 130 Galbadia aircraft, 131 trains, 132/133 cars."),
+           "party, 130 people on foot (codes 8 and 9), 131 trains, 132/133 cars."),
     Opcode(0xFF0F, "X_GREATER_THAN", CONDITION, WORD,
            "param is greater than the player X inside the current segment (X & 0x1FFF)."),
     Opcode(0xFF10, "Y_GREATER_THAN", CONDITION, WORD,
@@ -125,14 +125,14 @@ OPCODE_LIST = [
     Opcode(0xFF12, "Y_LESS_THAN", CONDITION, WORD,
            "param is less than the player Y inside the current segment (Y & 0x1FFF)."),
     Opcode(0xFF17, "CHECK_ENTITY_PROXIMITY", CONDITION, WORD,
-           "A world object of model class param is spawned, visible and on screen."),
+           "An object of model class param is on the screen and less than 3000 units away."),
     Opcode(0xFF18, "CHECK_VEHICLE_APPROACHING", CONDITION, WORD,
-           "Vehicle param is in its approach state: 50 (the Ragnarok) needs world state 6, "
-           "48 (Balamb Garden) needs 9. No other value ever passes.",
+           "The party is going aboard vehicle param: 50 (the Ragnarok) takes off, world state 6. "
+           "48 (Balamb Garden) waits for state 9, which the game never sets. No other value passes.",
            aliases=("CHECK_VEHICLE_ENTERING", "CHECK_VEHICLE_DOCKING_IN_PROGRESS")),
     Opcode(0xFF19, "CHECK_VEHICLE_ACTIVE", CONDITION, WORD,
-           "Vehicle param is boarded and active: 50 (the Ragnarok) needs world state 5, "
-           "48 (Balamb Garden) needs 8. No other value ever passes.",
+           "Vehicle param is coming down to let the party off: 50 (the Ragnarok) in world state 5, "
+           "48 (Balamb Garden) in 8. No other value ever passes.",
            aliases=("CHECK_VEHICLE_BOARDED", "CHECK_VEHICLE_DOCKED")),
     Opcode(0xFF1A, "CHECK_TOUCHED_ENTITY", CONDITION, WORD,
            "The object the player just touched has model class param.",
@@ -142,7 +142,7 @@ OPCODE_LIST = [
            aliases=("CHECK_CHARACTER_LOCATION_EX",)),
     Opcode(0xFF1C, "CHECK_FACED_ENTITY", CONDITION, WORD,
            "The object the player faces has model class param and the player looks within "
-           "512 angle units (~11 degrees) of it.",
+           "45 degrees of it (on one side it passes up to half a turn away).",
            aliases=("CHECK_CHARACTER_LOCATION_2",)),
     Opcode(0xFF1D, "CHECK_FACED_ENTITY_NO_VEHICLE", CONDITION, WORD,
            "Same as CHECK_FACED_ENTITY, but the 7 reserved party/vehicle slots do not count.",
@@ -153,14 +153,16 @@ OPCODE_LIST = [
            "A button was pressed this frame. param is a button mask; 0xFFFF means any button or "
            "a stick push past 45. Never passes after CONSUME_INPUT."),
     Opcode(0xFF21, "CHECK_BATTLE_STATE", CONDITION, WORD,
-           "The party save flag at offset 109 (battle just resolved) equals param."),
+           "The party already stood on the ground of a place in the frame before equals param. With "
+           "0, it passes when the party has just walked onto an entrance."),
     Opcode(0xFF22, "CHECK_LOCATION_ENTRY_INDEX", CONDITION, WORD,
            "The location block currently being drawn is entry number param.",
            aliases=("CHECK_LOCATION_DRAW_REGISTER",)),
     Opcode(0xFF25, "CHECK_WORLD_MAP_STATE", CONDITION, WORD,
-           "The world-map state byte equals param. 0 normal, 5 Ragnarok active, 6 Ragnarok "
-           "approaching, 7 Shumi train, 8 Garden active, 9 Garden approaching, 10 draw point, "
-           "13 leaving to a field, 14 vehicle transition."),
+           "What the world map is doing equals param. 0 nothing special, 1 ride by car or boat, 2 "
+           "story train, 3 and 4 station trains, 5 the Ragnarok lands, 6 it takes off, 7 getting "
+           "off a chocobo, 8 Balamb Garden lands, 10 draw point, 12 full map, 13 the Ragnarok "
+           "flies by itself, 14 a message is shown."),
     Opcode(0xFF27, "CHECK_BIT_FLAG", CONDITION, TWO_BYTES,
            "Save-game world bit param1 (0-63) equals param2 (0 or 1). This is the side-quest "
            "flag the world map keeps in the save file."),
@@ -171,31 +173,30 @@ OPCODE_LIST = [
     Opcode(0xFF2A, "COMPARE_DIALOG_RESPONSE", CONDITION, WORD,
            "The answer remembered by CHECK_DIALOG_ANSWERED equals param."),
     Opcode(0xFF2C, "CHECK_DIALOG_OPEN", CONDITION, TWO_BYTES,
-           "Message window param1 being open equals param2 (1 open, 0 closed).",
+           "Message window param1 being open, with its text fully written, equals param2 (1 or 0).",
            aliases=("CHECK_DIALOG_ACTIVE", "CHECK_DIALOG_CONFIRMED")),
     Opcode(0xFF2D, "COMPARE_SCRIPT_VAR", CONDITION, TWO_BYTES,
            "Save-game script byte param1 (0 or 1) equals param2."),
     Opcode(0xFF2F, "CHECK_RANDOM_NUMBER", CONDITION, WORD,
-           "A random 16-bit draw is below param. 0 never passes, 65535 always does."),
+           "A random 16-bit draw is below param, drawn again at each frame. 0 never passes, 65535 "
+           "always does."),
     Opcode(0xFF30, "COMPARE_SCRIPT_VAR_GT", CONDITION, TWO_BYTES,
            "param2 is greater than save-game script byte param1."),
     Opcode(0xFF31, "COMPARE_SCRIPT_VAR_LT", CONDITION, TWO_BYTES,
            "param2 is less than save-game script byte param1."),
     Opcode(0xFF32, "CHECK_LOCATION_FLAG", CONDITION, WORD,
-           "Bit 3 of the drawn location block's flag byte, inverted, equals param."),
+           "Bit 3 of the flags of the ground under the party (ground of a place), inverted, equals param."),
     Opcode(0xFF33, "COMPARE_LOCATION_BYTE", CONDITION, TWO_BYTES,
            "The drawn location block's byte at offset 13 equals param1."),
     Opcode(0xFF34, "CHECK_COMBAT_SCENE_ID", CONDITION, WORD,
            "The last encounter (scene) id equals param."),
-    Opcode(0xFF35, "CHECK_BATTLE_ESCAPED", CONDITION, WORD,
-           "Whether the last battle was escaped from equals param (1 escaped, 0 not). The "
-           "parameter IS read, whatever the older notes say: wm_scriptCheckCondition compares "
-           "a1[1] against the escaped flag like every other condition.",
-           aliases=("CHECK_BATTLE_RESULT",)),
+    Opcode(0xFF35, "CHECK_BATTLE_WON", CONDITION, WORD,
+           "Whether the last battle was won equals param (1 won, 0 not).",
+           aliases=("CHECK_BATTLE_RESULT", "CHECK_BATTLE_ESCAPED")),
     Opcode(0xFF38, "CHECK_MOVEMENT", CONDITION, WORD,
            "The player moving equals param (1 moving, 0 standing still)."),
     Opcode(0xFF39, "CHECK_BATTLEVAR", CONDITION, WORD,
-           "An as-yet unidentified save-game battle variable equals param."),
+           "Battle variable 83 equals param. It is 1 once the UFO is defeated."),
 
     # --- Actions ------------------------------------------------------------------------------
     Opcode(0xFF13, "ADD_ENTITY", ACTION, TWO_BYTES,
@@ -733,11 +734,12 @@ def _instruction_line(instruction, text_lookup):
 PAD_BUTTON_NAMES = ["L2", "R2", "L1", "R1", "Triangle", "Circle", "Cross", "Square",
                     "Select", "L3", "R3", "Start"]
 
-# byte_2036B70, the world-map state, as CHECK_WORLD_MAP_STATE and SET_WORLD_MAP_STATE see it.
+# What the world map is doing, as CHECK_WORLD_MAP_STATE and SET_WORLD_MAP_STATE see it.
 WORLD_MAP_STATE_NAMES = {
-    0: "normal", 5: "Ragnarok active", 6: "Ragnarok approaching", 7: "Shumi train",
-    8: "Balamb Garden active", 9: "Balamb Garden approaching", 10: "draw point open",
-    13: "leaving to a field", 14: "player cannot move (a dialog is up)",
+    0: "normal", 1: "ride by car or boat", 2: "story train", 3: "station train", 4: "station train",
+    5: "the Ragnarok lands", 6: "the Ragnarok takes off", 7: "getting off a chocobo",
+    8: "Balamb Garden lands", 10: "draw point open", 12: "full-screen map",
+    13: "the Ragnarok flies by itself", 14: "a message is shown",
 }
 
 # CHECK_VEHICLE_TYPE values. 48 and 50 were long reported both ways round; the scripts settle
@@ -747,7 +749,7 @@ WORLD_MAP_STATE_NAMES = {
 # and the IDB's model tables, which say the opposite, have their labels swapped.
 VEHICLE_NAMES = {
     33: "the yellow car with tail fins", 48: "Balamb Garden", 49: "the chocobo", 50: "the Ragnarok",
-    128: "on foot", 129: "the walking party", 130: "Galbadia aircraft", 131: "trains",
+    128: "on foot", 129: "the walking party", 130: "people on foot", 131: "trains",
     132: "cars", 133: "cars",
 }
 
