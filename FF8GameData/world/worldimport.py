@@ -23,7 +23,7 @@ import numpy as np
 
 from FF8GameData.gltf.glbbuilder import read_accessor_array, read_glb
 from FF8GameData.world.wmxfile import (
-    BLOCK_UNITS, BLOCKS_PER_SEGMENT, MAP_COLUMNS, MAP_HEIGHT, MAP_WIDTH, MAX_COUNT, NEAR_DRAW_VERTICES,
+    BLOCK_UNITS, BLOCKS_PER_SEGMENT, MAP_COLUMNS, MAP_HEIGHT, MAP_WIDTH, MAX_COUNT, MAX_VERTICES,
     STORY_BY_SEGMENT, STORY_STATES, Block, WmxError, block_map_xy, segment_cell,
 )
 from FF8GameData.world.worldmesh import (
@@ -523,6 +523,8 @@ class _Import:
                             ("normals", len(normals.items))):
             if count > MAX_COUNT:
                 self.errors[key].append(f"has {count} {name}, the format allows {MAX_COUNT}")
+        if MAX_VERTICES < len(vertices.items) <= MAX_COUNT:
+            self.errors[key].append(f"has {len(vertices.items)} vertices: the game freezes above {MAX_VERTICES}")
         limits = np.iinfo(np.int16)
         if any(not limits.min <= value <= limits.max for vertex in vertices.items for value in vertex[:3]):
             self.errors[key].append("has a vertex more than 15.99 units above or below the sea")
@@ -546,19 +548,12 @@ class _Import:
 
     # ---- warnings --------------------------------------------------------------------------------
     def _warn_about_polygons(self):
-        crowded = []
         for key, change in self.changes.items():
-            vertices = len(self.blocks[key].vertices)
-            if vertices > NEAR_DRAW_VERTICES >= len(self.wmx.block(*key).vertices):
-                crowded.append(f"{_where(*key)} ({vertices})")
             if change.removed:
                 text = f"polygon(s) {_list(change.removed)} removed"
                 if change.renumbered:
                     text += f", {len(change.renumbered)} others have a new index"
                 self.warnings.append(f"{_where(*key)}: {text}. Draw points refer to polygons by index")
-        if crowded:
-            self.warnings.append(f"more than {NEAR_DRAW_VERTICES} vertices, so the game draws the block with the "
-                                 f"slower routine of the distant ones: {_list(crowded)}")
         if self.torn_blocks:
             self.warnings.append(f"in {self.torn_blocks} block(s), vertices moved away from faces that shared them: "
                                  "there are holes. Import the .glb in Blender with Merge Vertices ticked")

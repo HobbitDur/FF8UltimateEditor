@@ -242,11 +242,12 @@ def test_what_the_game_cannot_hold_is_refused_with_its_block(edited, edit, messa
         edited(edit)
 
 
-def _add_copies(faces, block, count, segment=0):
+def _add_copies(faces, block, count, segment=0, heights=1000):
+    """Each copy is a little lower than the one before; after `heights` copies, they share vertices again."""
     source = _of(faces, block, 0, segment=segment)[0]
     for index in range(count):
         copy = source.copy()
-        copy.points[:, 1] += (index + 1) / 2048
+        copy.points[:, 1] += (index % heights + 1) / 2048
         faces.append(copy)
 
 
@@ -256,9 +257,22 @@ def test_more_than_255_polygons_in_a_block_are_refused(edited):
     assert "segment 0, block 6: has 256 polygons, the format allows 255" in str(error.value)
 
 
+def test_a_block_over_90_vertices_is_refused_since_it_freezes_the_game(edited):
+    """7 vertices in the invented block, and 3 more for each copy."""
+    assert len(edited(lambda faces: _add_copies(faces, 6, 27)).wmx.block(0, 6).vertices) == 88
+    with pytest.raises(WorldImportError, match="segment 0, block 6: has 91 vertices: the game freezes above 90"):
+        edited(lambda faces: _add_copies(faces, 6, 28))
+
+
+@pytest.mark.ff8data("extracted_files/world/dat/wmx.obj")
+def test_no_block_of_the_original_map_is_over_90_vertices():
+    wmx = WmxFile((WORLD / "wmx.obj").read_bytes())
+    assert max(len(wmx.block(segment, block).vertices) for segment in range(835) for block in range(16)) == 90
+
+
 def test_a_segment_over_its_size_is_refused(edited):
     with pytest.raises(WorldImportError, match=r"segment 0 takes \d+ bytes, \d+ more than its 36864"):
-        edited(lambda faces: [_add_copies(faces, block, 70) for block in range(16)])
+        edited(lambda faces: [_add_copies(faces, block, 120, heights=20) for block in range(16)])
 
 
 def test_moving_an_edge_vertex_in_one_segment_only_warns_about_the_crack(edited):

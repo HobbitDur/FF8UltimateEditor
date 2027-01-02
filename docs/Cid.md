@@ -336,10 +336,10 @@ In Blender:
 - Some walls are two polygons on the same three corners, one per side, and Blender keeps only one of them when it merges
   the vertices. The import puts the other one back and moves it along; deleting the one you see deletes both.
 
-**Refused, with the block and the place, and nothing is written**: more than 255 polygons, vertices or normals in a
-block, more than 0x9000 bytes in a segment, a face that sticks out of its block (the game looks for the ground only in
-the block under the player, so cut it along the edge), UVs outside the texture, an unknown material, a block without
-any face.
+**Refused, with the block and the place, and nothing is written**: more than 90 vertices in a block (the game would
+freeze as soon as the block is drawn), more than 255 polygons or normals in a block, more than 0x9000 bytes in a
+segment, a face that sticks out of its block (the game looks for the ground only in the block under the player, so cut
+it along the edge), UVs outside the texture, an unknown material, a block without any face.
 
 **Warnings**: edge vertices moved in one block and not in the next one (a crack), a segment whose story version was not
-changed, faces that look down, and blocks over 90 vertices, which the game draws with its routine for distant blocks.
+changed, and faces that look down.

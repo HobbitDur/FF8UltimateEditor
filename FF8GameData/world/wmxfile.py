@@ -20,9 +20,9 @@ MAP_COLUMNS, MAP_ROWS = 32, 24   # in segments
 MAP_WIDTH, MAP_HEIGHT = 4 * MAP_COLUMNS, 4 * MAP_ROWS   # in blocks
 
 MAX_COUNT = 255   # polygons, vertices and normals are counted on one byte
-# Up to this many vertices the engine transforms the block in one go (its buffer has 90 entries).
-# Above, it draws the block with the slower routine of the distant ones.
-NEAR_DRAW_VERTICES = 90
+# The engine transforms the vertices of a block in a buffer of 90 entries. Above, it takes another
+# routine, which was never finished on PC: it loops for ever on the first land or sea triangle.
+MAX_VERTICES = 90
 
 POLYGON_SIZE, VERTEX_SIZE, PADDING_SIZE = 16, 8, 4
 
