@@ -104,7 +104,7 @@ def test_an_edit_shows_in_blue_on_the_card_and_its_level(qapp, settings):
     assert geezard.side_widgets["top"].font().bold()
     assert not geezard.side_widgets["left"].property("changed_from_vanilla")
     assert "Vanilla: 1" in geezard.side_widgets["top"].toolTip()
-    assert geezard.total_label.text() == "Total 13 (vanilla 11)"
+    assert geezard.total_label.text() == "Total 13 (11)"
     assert widget.level_title(0).endswith("1 changed")
     assert "40, 110, 210" in widget.level_sections[0]._toggle.styleSheet()
     assert widget.has_unsaved_edits()

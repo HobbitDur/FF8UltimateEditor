@@ -9,15 +9,15 @@ from PIL.ImageQt import ImageQt
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap, QValidator
 from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QMessageBox, QPushButton, QSpinBox, QCheckBox, QVBoxLayout)
+                             QMessageBox, QPushButton, QSizePolicy, QSpinBox, QCheckBox, QVBoxLayout)
 
 from CCGroup import cronoscards
-from CCGroup.cardwidget import CardValueSpinBox, CardWidget
+from CCGroup.cardwidget import SPACING, CardValueSpinBox, CardWidget
 
 NEW_CARD_COLOR = "rgb(40, 150, 60)"
 
 
-OTHER_PICTURE_SIZE = 32
+ANY_SIDE_RANGE = f"1-{cronoscards.side_text(cronoscards.HIGHEST_SIDE)}"  # what ? typed in a side means
 
 
 class CardRangeSpinBox(CardValueSpinBox):
@@ -28,8 +28,8 @@ class CardRangeSpinBox(CardValueSpinBox):
     def __init__(self, parent=None):
         self.most = 0
         super().__init__(parent)
+        self.cronos = True
         self.setRange(1, cronoscards.HIGHEST_SIDE)
-        self.setFixedWidth(38)
         self.valueChanged.connect(self.__value_changed)
 
     def set_range_to(self, most: int):
@@ -48,7 +48,7 @@ class CardRangeSpinBox(CardValueSpinBox):
         return cronoscards.side_text(value, self.most if self.most > value else 0)
 
     def valueFromText(self, text: str) -> int:
-        side = cronoscards.parse_side(text)
+        side = cronoscards.parse_side(ANY_SIDE_RANGE if text.strip() == "?" else text)
         if side is None:
             return self.value()
         value, most = side
@@ -59,7 +59,7 @@ class CardRangeSpinBox(CardValueSpinBox):
 
     def validate(self, text: str, pos: int):
         low, dash, high = text.strip().partition("-")
-        if cronoscards.parse_side(text) is not None:
+        if text.strip() == "?" or cronoscards.parse_side(text) is not None:
             return QValidator.State.Acceptable, text, pos
         typed = [part.strip() for part in ((low, high) if dash else (low,))]
         if all(not part or cronoscards.parse_side(part) is not None for part in typed):  # not finished: "5-", "5-3"
@@ -145,7 +145,12 @@ class NewCardWidget(CardWidget):
                                         "Default: Monster for a normal card, Boss for a rare one.")
         self.category_widget.wheelEvent = lambda event: None
         self.category_widget.currentIndexChanged.connect(self.__category_changed)
+        for combo in (self.rarity_widget, self.category_widget):  # both on one line, no wider than the card
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(4)
+            combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         kind_layout = QHBoxLayout()
+        kind_layout.setSpacing(SPACING)
         kind_layout.addWidget(self.rarity_widget)
         kind_layout.addWidget(self.category_widget)
 
@@ -157,49 +162,21 @@ class NewCardWidget(CardWidget):
         remove_button.setToolTip("Take this card out of cards.csv")
         remove_button.clicked.connect(self.remove)
         buttons = QHBoxLayout()
+        buttons.setSpacing(SPACING)
+        for button in (edit_button, remove_button):
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         buttons.addWidget(edit_button)
         buttons.addWidget(remove_button)
-        self.new_label = QLabel(f"New card {self.new_card.card_id}")
-        self.new_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.new_label.setStyleSheet(f"color: {NEW_CARD_COLOR}; font-weight: bold;")
-        self.others_label = QLabel()  # its other pictures, one line of small cards
-        self.others_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.__others = QHBoxLayout()
-        self.__others.setSpacing(2)
+        self.name_label().setStyleSheet(f"color: {NEW_CARD_COLOR}; font-weight: bold;")  # green: a new card
+        self.name_label().setToolTip(f"New card {self.new_card.card_id}")
         layout = self.layout()
-        layout.insertWidget(layout.count() - 1, self.new_label)  # under the values: the cards of a row stay aligned
-        layout.insertWidget(layout.count() - 1, self.others_label)
-        layout.insertLayout(layout.count() - 1, self.__others)
-        layout.insertLayout(layout.count() - 1, kind_layout)
+        layout.insertLayout(layout.count() - 1, kind_layout)  # under the values: the cards of a row stay aligned
         layout.insertLayout(layout.count() - 1, buttons)
         self.__show_others()
 
     def __show_others(self):
-        """The other pictures the game shows for this card (the U.F.O.), with its element while it shows each."""
-        while self.__others.count():
-            widget = self.__others.takeAt(0).widget()
-            if widget is not None:
-                widget.deleteLater()
-        pictures = self.new_card.pictures
-        self.others_label.setVisible(bool(pictures))
-        if not pictures:
-            return
-        self.others_label.setText("Also shown as")
-        self.others_label.setToolTip("The game shows another of its pictures each time the player looks at it, and when"
-                                     " it is flipped.\nThe element of the card follows the picture.")
-        self.__others.addStretch(1)
-        for number, element in pictures:
-            element = element or self.new_card.element
-            label = QLabel()
-            image = self.card.other_picture_source(number)
-            if image is not None:
-                small = image.convert("RGBA").resize((OTHER_PICTURE_SIZE, OTHER_PICTURE_SIZE), Image.BILINEAR)
-                label.setPixmap(QPixmap.fromImage(ImageQt(small)))
-            else:
-                label.setText(str(number))
-            label.setToolTip(f"Picture {number}: {element}")
-            self.__others.addWidget(label)
-        self.__others.addStretch(1)
+        self.show_other_pictures([(number, element or self.new_card.element) for number, element in self.new_card.pictures],
+                                 self.card.other_picture_source)
 
     def __most_changed(self, side, most):
         setattr(self.new_card, f"{side}_most", most)
@@ -212,17 +189,9 @@ class NewCardWidget(CardWidget):
     def face_value(self, side: str):
         return self.new_card.shown_side(side)
 
-    def __highest_total(self) -> int:
-        return sum(self.new_card.most(side) or getattr(self.new_card, side) for side in cronoscards.SIDES)
-
-    def total(self) -> float:
-        """The sum of the sides; on average when some are drawn."""
-        total = (CardWidget.total(self) + self.__highest_total()) / 2
-        return int(total) if total == int(total) else total
-
-    def total_text(self) -> str:
-        lowest, highest = CardWidget.total(self), self.__highest_total()
-        return str(lowest) if lowest == highest else f"{lowest}-{highest}"
+    def side_range(self, side: str):
+        lowest = getattr(self.new_card, side)
+        return lowest, self.new_card.most(side) or lowest
 
     def is_changed(self) -> bool:
         return False  # no vanilla to differ from
@@ -270,6 +239,7 @@ class NewCardDialog(QDialog):
         QDialog.__init__(self, parent)
         self.new_card = new_card
         self.table = table
+        self.card_names = card_names
         self.setWindowTitle(title or f"New card {new_card.card_id}")
         form = QFormLayout()
         self.name_edit = QLineEdit(new_card.name)
@@ -369,7 +339,8 @@ class NewCardDialog(QDialog):
             card.refine_cost = self.refine_cost.value()
         else:
             card.refine_item = None
-        if self.after() != card.after:
-            self.table.move(card.card_id, self.after())
-            return True
-        return False
+        others = [card_id for card_id in self.table.order if card_id != card.card_id]
+        place = 0 if self.after() is None else others.index(self.after()) + 1
+        before = self.table.order
+        self.table.set_order(others[:place] + [card.card_id] + others[place:], self.card_names)
+        return self.table.order != before

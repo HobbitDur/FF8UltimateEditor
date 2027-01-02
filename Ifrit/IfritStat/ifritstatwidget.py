@@ -809,11 +809,13 @@ class IfritStatWidget(QWidget):
             gravity = status[AIData.GRAVITY_DEF_INDEX] if len(status) > AIData.GRAVITY_DEF_INDEX else 0
             self._gravity_spin.setValue(AIData.gravity_status_def(gravity))
             cronos = self.game_data.is_cronos
-            if cronos and self._card_combos[0].findData(FIRST_NEW_CARD) < 0:
-                for combo in self._card_combos:
+            for combo in self._card_combos:  # the cards Cronos adds, with its box only
+                for index in range(combo.count() - 1, -1, -1):
+                    if FIRST_NEW_CARD <= (combo.itemData(index) or 0) <= LAST_NEW_CARD:
+                        combo.removeItem(index)
+                if cronos:
                     for card_id in range(FIRST_NEW_CARD, LAST_NEW_CARD + 1):
-                        if combo.findData(card_id) < 0:
-                            combo.addItem(f"{card_id}: New card", card_id)
+                        combo.addItem(f"{card_id}: New card", card_id)
             self._elem_form.setRowVisible(self._gravity_spin, cronos)
             self._status_form.setRowVisible(self._status_spins[AIData.GRAVITY_DEF_INDEX], not cronos)
 

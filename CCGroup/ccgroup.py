@@ -1,13 +1,15 @@
 import os
+from functools import partial
 
-from PyQt6.QtCore import QSettings, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFileDialog, QHBoxLayout, QLabel, QComboBox, QSlider, \
-    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame, QDialog
+    QTabWidget, QPushButton, QLineEdit, QMessageBox, QFrame, QDialog, QCheckBox, QMenu
 
-from CCGroup import cronoscards
+from CCGroup import cardorder, cronoscards
+from CCGroup.arrangedialog import ArrangeDialog
 from CCGroup.card import Card
-from CCGroup.cardwidget import CardWidget, CHANGED_COLOR
+from CCGroup.cardwidget import CardWidget, CHANGED_COLOR, picture_size_for
 from CCGroup.newcardwidget import NewCardAdapter, NewCardDialog, NewCardWidget
 from CCGroup.npccardgamewidget import NpcCardGameWidget
 from Common.filebinding import FileBinding
@@ -30,6 +32,9 @@ class CCGroupWidget(QWidget):
     CARD_DATA_SIZE = 8
     CARDS_FILE_NAME = "Cronos cards.csv"
     CARDS_PER_LEVEL = 11  # the in-game Cards menu: levels 1 to 10, 11 cards each
+    CARD_GAP = 2  # each side of the line between two cards
+    FIT_KEY = "ccgroup/fit_cards"
+    ARRANGE_SIZE_KEY = "ccgroup/arrange_window_size"
     GENERAL_OFFSET = 0x400000
     LANG_LIST = ["en", "fr"]
     MOD_LIST = ["Original", "Vanilla card enhanced (Cronos Team)"]
@@ -71,6 +76,7 @@ class CCGroupWidget(QWidget):
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setWidget(self.scroll_widget)
         self.__layout_main = QVBoxLayout()
+        self.__layout_main.setContentsMargins(4, 4, 4, 4)
         self.scroll_widget.setLayout(self.__layout_main)
         self.setWindowTitle("CC Group")
         #self.setMinimumSize(600, 600)
@@ -90,6 +96,8 @@ class CCGroupWidget(QWidget):
         self.card_table = None          # cronoscards.CardTable of the open cards.csv
         self.card_table_path = ""
         self.card_table_edited = False  # changed here since it was opened or saved
+        self.__saved_order = []         # the cards' order then
+        self.__past_orders = []         # the orders before each move, for Undo
         self.card_pictures = {}         # its new cards' own pictures (cronos/cardart)
         self.__hd_pictures = {}         # the same in HD, read when first shown: {picture number: PIL image or None}
         self.__new_widgets = {}         # card id -> NewCardWidget
@@ -114,8 +122,6 @@ class CCGroupWidget(QWidget):
         self.__mod_widget = QComboBox(parent=self)
         self.__mod_widget.addItems(self.MOD_LIST)
         self.__mod_widget.currentIndexChanged.connect(self.__change_card_image)
-        self.__mod_widget.setToolTip("The pictures shown here: the game's, or those of the mod Vanilla card enhanced (HD).\n"
-                                     "With a Cronos cards.csv, its new cards follow.")
         self.__mod_widget.wheelEvent = lambda event: None
         self.__mod_layout = QHBoxLayout()
         self.__mod_layout.addWidget(self.__mod_label_widget)
@@ -129,7 +135,7 @@ class CCGroupWidget(QWidget):
         self.__size_slider_widget.setSingleStep(8)
         self.__size_slider_widget.setPageStep(32)
         self.__size_slider_widget.setValue(128)
-        self.__size_slider_widget.setFixedWidth(150)
+        self.__size_slider_widget.setFixedWidth(100)
         self.__size_slider_widget.setToolTip("Change card size (Min:64, Max:256)")
         # The cards are redrawn once the slider is released, not at every step of a drag.
         self.__size_slider_widget.setTracking(False)
@@ -139,10 +145,27 @@ class CCGroupWidget(QWidget):
         self.__size_value_label.setMinimumWidth(30)
         self.__size_slider_widget.sliderMoved.connect(lambda value: self.__size_value_label.setText(str(value)))
         self.__size_slider_widget.valueChanged.connect(lambda value: self.__size_value_label.setText(str(value)))
+        # Fit: the pictures as large as a whole level (11 cards) in the window's width allows.
+        self.fit_check = QCheckBox("Fit to window")
+        self.fit_check.setToolTip("Size the cards so the 11 cards of a level fit in the window.\n"
+                                  "Move the slider to choose the size yourself.")
+        self.fit_check.setChecked(self.settings.value(self.FIT_KEY, defaultValue=True, type=bool))
+        self.fit_check.toggled.connect(self.__fit_toggled)
+        self.__size_slider_widget.actionTriggered.connect(lambda _action: self.fit_check.setChecked(False))
+        self.__fit_timer = QTimer(self)  # once the window stops being resized
+        self.__fit_timer.setSingleShot(True)
+        self.__fit_timer.setInterval(100)
+        self.__fit_timer.timeout.connect(self.fit_cards)
+        self.scroll_area.installEventFilter(self)
+        self.__card_to_show = None
+        self.__show_timer = QTimer(self)
+        self.__show_timer.setSingleShot(True)
+        self.__show_timer.timeout.connect(self.__scroll_to_card)
         self.__size_card_layout = QHBoxLayout()
         self.__size_card_layout.addWidget(self.__size_slider_label)
         self.__size_card_layout.addWidget(self.__size_slider_widget)
         self.__size_card_layout.addWidget(self.__size_value_label)
+        self.__size_card_layout.addWidget(self.fit_check)
 
         self.__layout_top = QHBoxLayout()
         self.__layout_top.addLayout(self.__language_layout)
@@ -171,12 +194,17 @@ class CCGroupWidget(QWidget):
                                         "its level): its values are then edited on the card.")
         self.add_card_button.clicked.connect(self.add_new_card)
         self.__layout_top.addWidget(self.add_card_button)
+        self.arrange_button = QPushButton("Arrange cards...")
+        self.arrange_button.setToolTip("Every level at once: drag the cards to change their place and level.\n"
+                                       "To move one card, right-click it.")
+        self.arrange_button.clicked.connect(self.arrange_cards)
+        self.__layout_top.addWidget(self.arrange_button)
         self.filter_widget = QLineEdit()
         self.filter_widget.setPlaceholderText("Filter cards (name or id)")
         self.filter_widget.setToolTip("Show only the cards whose name contains this text (or with this id),\n"
                                       "and open the levels that hold them. Empty: every card, levels folded as before.")
         self.filter_widget.setClearButtonEnabled(True)
-        self.filter_widget.setMinimumWidth(200)
+        self.filter_widget.setMinimumWidth(150)
         self.filter_widget.textChanged.connect(self.__apply_filter)
         self.__layout_top.addWidget(self.filter_widget)
         self.__layout_top.addStretch(1)
@@ -359,10 +387,34 @@ class CCGroupWidget(QWidget):
             card_widget.change_card_mod(self.__mod_widget.currentIndex(), self.__size_slider_widget.value())
         self.__align_cards()
 
+    def eventFilter(self, watched, event):
+        if watched is self.scroll_area and event.type() == QEvent.Type.Resize:
+            self.__fit_timer.start()
+        return super().eventFilter(watched, event)
+
+    def __fit_toggled(self, checked):
+        self.settings.setValue(self.FIT_KEY, checked)
+        if checked:
+            self.fit_cards()
+
+    def fit_cards(self):
+        """With "Fit to window": the largest pictures (64 to 256) that keep a level's 11 cards in the window."""
+        if not self.fit_check.isChecked() or not self.__shown:
+            return
+        margins = self.__layout_main.contentsMargins()
+        room = (self.scroll_area.width() - 2 * self.scroll_area.frameWidth()
+                - self.scroll_area.verticalScrollBar().sizeHint().width() - margins.left() - margins.right())
+        gaps = self.CARDS_PER_LEVEL - 1  # a line between two cards, and a gap on each side of it
+        line = next((widget.separator.sizeHint().width() for widget in self.__shown if widget.separator is not None), 3)
+        room -= gaps * (line + 2 * self.CARD_GAP) + self.CARD_GAP
+        size = picture_size_for(room // self.CARDS_PER_LEVEL)
+        self.__size_slider_widget.setValue(size)  # kept between its minimum and maximum; redraws when it changed
+
     def __align_cards(self):
         """Every card as wide as the widest: the columns line up from one level to the next."""
         for widget in self.__shown:
             widget.setMinimumWidth(0)
+            widget.layout().activate()  # a picture of another size: its width is known only once laid out again
         width = max((widget.sizeHint().width() for widget in self.__shown), default=0)
         for widget in self.__shown:
             widget.setFixedWidth(width)
@@ -401,8 +453,9 @@ class CCGroupWidget(QWidget):
 
             for card in list_card:
                 card_widget = CardWidget(card)
-                card_widget.allow_s(self.cronos_mode.enabled)
+                card_widget.allow_cronos(self.cronos_mode.enabled)
                 card_widget.values_changed.connect(self.__update_level_titles)
+                card_widget.menu_requested.connect(partial(self.__show_card_menu, card.get_id()))
                 card_widget.separator = None
                 self.__card_widget_list.append(card_widget)
             self.empty_hint.setVisible(not self.__card_widget_list)
@@ -476,6 +529,8 @@ class CCGroupWidget(QWidget):
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(self.CARD_GAP)
+            section.content_layout().setContentsMargins(0, 0, 0, 0)  # the whole width for the 11 cards
             row.addStretch(1)
             section.content_layout().addWidget(row_widget)
             self.__levels_layout.addWidget(section)
@@ -498,13 +553,122 @@ class CCGroupWidget(QWidget):
     def __cronos_changed(self, _enabled: bool):
         self.__update_cronos_controls()
         for card_widget in self.__card_widget_list:
-            card_widget.allow_s(self.cronos_mode.enabled)
+            card_widget.allow_cronos(self.cronos_mode.enabled)
         self.__relayout()
         self.file_bindings_changed.emit()
 
     def __update_cronos_controls(self):
+        help_text = "The pictures shown here: the game's, or those of the mod Vanilla card enhanced (HD)."
+        if self.cronos_mode.enabled:
+            help_text += "\nWith a Cronos cards.csv, its new cards follow."
+        self.__mod_widget.setToolTip(help_text)
         self.add_card_button.setVisible(self.cronos_mode.enabled)
-        self.add_card_button.setEnabled(self.card_table is not None and bool(self.__card_widget_list))
+        self.arrange_button.setVisible(self.cronos_mode.enabled)
+        for button in (self.add_card_button, self.arrange_button):
+            button.setEnabled(self.card_table is not None and bool(self.__card_widget_list))
+
+    # ---- moving cards (their order is cards.csv's) ------------------------------------------------------
+    def __card_names(self):
+        return {widget.card.get_id(): widget.card.get_name() for widget in self.__shown}
+
+    def set_card_order(self, order, show=None):
+        """Put the cards in this order, as an edit of cards.csv. show: a card id to bring into view."""
+        table = self.__cronos_table()
+        if table is None or list(order) == table.order:
+            return
+        past = list(table.order)
+        table.set_order(order, self.__card_names())
+        self.__past_orders.append(past)
+        self.__placement_changed()
+        if show is not None:
+            self.show_card(show)
+
+    def can_undo_move(self) -> bool:
+        table = self.__cronos_table()  # a card added or removed since: no longer the same cards
+        return bool(table is not None and self.__past_orders and sorted(self.__past_orders[-1]) == sorted(table.order))
+
+    def undo_move(self):
+        if self.can_undo_move():
+            self.card_table.set_order(self.__past_orders.pop(), self.__card_names())
+            self.__placement_changed()
+
+    def show_card(self, card_id):
+        """Open the card's level and scroll to it."""
+        slot = next((slot for slot, widget in enumerate(self.__shown) if widget.card.get_id() == card_id), None)
+        if slot is None:
+            return
+        section = self.level_sections[slot // self.CARDS_PER_LEVEL]
+        if not section.is_expanded():
+            section.set_expanded(True)
+            section.toggled.emit(True)  # remembered like a click
+        self.__card_to_show = card_id
+        self.__show_timer.start()  # once the level is laid out
+
+    def __scroll_to_card(self):
+        widget = next((widget for widget in self.__shown if widget.card.get_id() == self.__card_to_show), None)
+        if widget is not None:
+            self.scroll_area.ensureWidgetVisible(widget)
+
+    def card_menu(self, card_id):
+        """The right-click menu of a card: Move to > a level > after which of its cards. None without the Cronos options."""
+        if not self.cronos_mode.enabled:
+            return None
+        menu = QMenu(self)
+        table = self.__cronos_table()
+        if table is None:
+            menu.addAction(f"Open {self.CARDS_FILE_NAME} to move cards").setEnabled(False)
+            return menu
+        names, order = self.__card_names(), table.order
+        move = menu.addMenu(f"Move {names[card_id]} to")
+        for level in range(1, len(self.level_sections) + 1):
+            slots = cardorder.level_slots(order, level)
+            if not slots:
+                continue
+            here = order.index(card_id) in slots
+            level_menu = move.addMenu(f"Level {level}: {names[order[slots.start]]} … {names[order[slots.stop - 1]]}"
+                                      + ("  (now here)" if here else ""))
+            level_menu.setToolTipsVisible(True)
+            places = cardorder.places(order, card_id, level)
+            # A level holds 11 cards: one leaves each level on the way, the same ones whatever the place.
+            leaving = cardorder.level_changes(order, cardorder.moved(order, card_id, places[0][0])) if places else []
+            leaving = [f"{names[other]} {old} → {new}" for other, old, new in leaving if other != card_id]
+            if leaving:
+                more = f" and {len(leaving) - 3} more" if len(leaving) > 3 else ""
+                level_menu.addAction(f"Also changes level: {', '.join(leaving[:3])}{more}").setEnabled(False)
+                level_menu.addSeparator()
+            for slot, after in places:
+                action = level_menu.addAction("First of the level" if after is None else f"After {names[after]}")
+                action.triggered.connect(lambda _checked, slot=slot: self.set_card_order(
+                    cardorder.moved(order, card_id, slot), show=card_id))
+        undo = menu.addAction("Undo the last move")
+        undo.setEnabled(self.can_undo_move())
+        undo.triggered.connect(self.undo_move)
+        menu.addSeparator()
+        menu.addAction("Arrange cards...").triggered.connect(self.arrange_cards)
+        return menu
+
+    def __show_card_menu(self, card_id, position):
+        menu = self.card_menu(card_id)
+        if menu is not None:
+            menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            menu.popup(position)
+
+    def arrange_cards(self):
+        """The window with every level, to drag cards."""
+        table = self.__cronos_table()
+        if table is None or not self.__shown:
+            return
+        pictures = {widget.card.get_id(): widget.face for widget in self.__shown}
+        dialog = ArrangeDialog(table.order, self.__saved_order, self.__card_names(), pictures, self)
+        size = self.settings.value(self.ARRANGE_SIZE_KEY)
+        if isinstance(size, QSize):
+            room = self.screen().availableGeometry().size() - QSize(60, 80)
+            dialog.resize(size.boundedTo(room))
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.set_card_order(dialog.arranged_order())
+        if not dialog.isMaximized():
+            self.settings.setValue(self.ARRANGE_SIZE_KEY, dialog.size())
+        dialog.deleteLater()
 
     def load_card_table(self, path):
         """Open a Cronos cards.csv ("" = close it). Lines MoreCards would skip are reported, and kept as they are."""
@@ -523,6 +687,8 @@ class CCGroupWidget(QWidget):
         self.card_table, self.card_table_path, self.card_pictures = table, path, pictures
         self.__hd_pictures = {}
         self.card_table_edited = False
+        self.__saved_order = list(table.order) if table is not None else []
+        self.__past_orders = []
         self.npc_card_game_widget.set_card_table(table, pictures)
         self.__update_cronos_controls()
         self.__relayout()
@@ -536,6 +702,7 @@ class CCGroupWidget(QWidget):
             QMessageBox.warning(self, "Cronos cards.csv", f"Cannot write {self.card_table_path}:\n{error}")
             return
         self.card_table_edited = False
+        self.__saved_order = list(self.card_table.order)
 
     def __own_picture(self, number):
         """One of the table's own pictures (PIL) in the chosen design, None when there is none."""
@@ -565,6 +732,8 @@ class CCGroupWidget(QWidget):
             if name != card.own_name or picture is not card.own_picture:
                 card.own_name, card.own_picture = name, picture
                 changed.append(widget)
+            others = table.pictures_of(card_id) if table is not None else []
+            widget.show_other_pictures(others, self.__own_picture)
         return changed
 
     def __card_edited(self):
@@ -620,6 +789,7 @@ class CCGroupWidget(QWidget):
                 widget = NewCardWidget(adapter, table, names)
                 widget.separator = None
                 widget.edited.connect(self.__card_edited)
+                widget.menu_requested.connect(partial(self.__show_card_menu, card_id))
                 widget.placement_changed.connect(self.__placement_changed)
                 self.__new_widgets[card_id] = widget
             by_id[card_id] = self.__new_widgets[card_id]
@@ -642,6 +812,7 @@ class CCGroupWidget(QWidget):
                 row.insertWidget(row.count() - 1, separator)
             row.insertWidget(row.count() - 1, widget)  # in display order, before the stretch
         self.__align_cards()
+        self.fit_cards()
         self.__update_cronos_controls()
         self.__update_level_titles()
         self.__apply_filter()
@@ -699,6 +870,9 @@ class CCGroupWidget(QWidget):
         # Now adding the card data for the menu
         hext_str += "#Data represent the following values:\n"
         hext_str += "#Top value, Down value, Left value, Right value, Type value, Power value (followed by 2 zeros bytes)\n"
+        if any(value > 10 for card_widget in self.__card_widget_list for value in self.__card_bytes(card_widget.card)[:4]):
+            hext_str += "#With Cronos: 0B is S. From 10 up, a side drawn for each match (?): the centre is the right digit and the left one\n"
+            hext_str += "#how far it goes up and down (27: 7, 2 each way, so 5 to 9), FF: any value\n"
         hext_str += "#The type values have the following meaning:\n"
         hext_str += "#0:None, 1:Fire, 2:Ice, 4:Thunder, 8:Earth, 16:Bio, 32:Wind, 64:Water, 128:Holy\n"
         hext_str += "#The power value: When you lose a game card, the pnj will choose the card with the highest power value\n\n"
@@ -791,7 +965,9 @@ class CCGroupWidget(QWidget):
             if card_id not in values:
                 continue
             top, down, left, right, type_id, power = values[card_id]
-            if max(top, down, left, right) > card_widget.side_widgets["top"].maximum() or not card_widget.known_type(type_id):
+            if (max(top, down, left, right) > (cronoscards.ANY_SIDE if self.cronos_mode.enabled else 10)
+                    or not all(map(cronoscards.valid_side_byte, (top, down, left, right)))
+                    or not card_widget.known_type(type_id)):
                 refused.append(f"{card_widget.card.get_name()} ({card_id})")
                 continue
             if card_widget.set_values(top, down, left, right, type_id, power):
@@ -802,7 +978,7 @@ class CCGroupWidget(QWidget):
         if len(values) < self.__nb_card:
             message += f"\n{self.__nb_card - len(values)} card(s) it doesn't set keep their value."
         if refused:
-            message += ("\nLeft as they were (a side above A, or an unknown element): " + ", ".join(refused))
+            message += ("\nLeft as they were (a side above A without the Cronos options, or an unknown element): " + ", ".join(refused))
         if changed:
             message += "\nSave writes the .hext with them."
         QMessageBox.information(self, "Import .hext", message)

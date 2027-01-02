@@ -22,6 +22,7 @@ No Qt here: the table, its order and levels, and the new cards' own pictures (cr
 next to the cronos folder holding cards.csv, see own_pictures).
 """
 import os
+import re
 import struct
 from dataclasses import dataclass, field
 from typing import Optional
@@ -34,6 +35,7 @@ HIGHEST_SIDE = 11
 MAX_ID = 254               # card ids are bytes; 255 = no card
 CARDS_PER_LEVEL = 11
 NAME_MAX = 20
+LEVEL_TITLE = re.compile(r"\s*#\s*-+\s*Level (\d+)")  # "# --- Level 5", above its first card
 SOURCE_MAX = 40
 
 ELEMENTS = ["none", "fire", "ice", "thunder", "earth", "poison", "wind", "water", "holy"]
@@ -103,6 +105,49 @@ def parse_side(text: str):
     if value is None or most is None or (dash and value >= most):
         return None
     return value, most
+
+
+# An original card's side is one byte of the exe's tables (a .hext): its value, or a side drawn for each match, with the centre
+# in the low half and how far it goes up and down in the high one: 0x27 = 7, 2 each way = 5 to 9, kept within 1 and S.
+ANY_SIDE = 0xFF  # any value, written ?
+
+
+def side_byte_range(byte: int):
+    """(lowest, highest) of a side's byte: the same twice for a fixed side."""
+    spread, centre = byte >> 4, byte & 15
+    if not spread:
+        return byte, byte
+    return tuple(min(max(value, 1), HIGHEST_SIDE) for value in (centre - spread, centre + spread))
+
+
+def side_byte(low: int, high: int):
+    """The byte of a side drawn from low to high. None when there is none: the middle falls between two values (5-8)."""
+    for spread in range(1, 16):
+        for centre in range(1, HIGHEST_SIDE + 1):
+            if side_byte_range(spread << 4 | centre) == (low, high):
+                return spread << 4 | centre
+    return None
+
+
+def side_byte_text(byte: int) -> str:
+    if byte == ANY_SIDE:
+        return "?"
+    low, high = side_byte_range(byte)
+    return side_text(low, high if byte >> 4 and high > low else 0)
+
+
+def parse_side_byte(text: str):
+    """The byte of "7", "S", "5-9" or "?"; None when it cannot be written."""
+    if text.strip() == "?":
+        return ANY_SIDE
+    side = parse_side(text)
+    if side is None:
+        return None
+    return side_byte(*side) if side[1] else side[0]
+
+
+def valid_side_byte(byte: int) -> bool:
+    return byte <= HIGHEST_SIDE or byte >> 4 != 0
 
 
 def parse_pictures(text: str, with_elements: bool = True):
@@ -390,6 +435,11 @@ class CardTable:
         line = self.__vanilla.get(card_id)
         return line.art if line is not None else None
 
+    def pictures_of(self, card_id: int) -> list:
+        """[(number, element or "")] of the other pictures the game also shows for this card."""
+        line = self.__new.get(card_id) or self.__vanilla.get(card_id)
+        return line.pictures if line is not None else []
+
     def count(self) -> int:
         return len(self.order)
 
@@ -444,6 +494,39 @@ class CardTable:
             self.entries.append(entry)
         entry.after = after
         self.__sort_entries()
+        self.rebuild()
+
+    def set_order(self, order, names=None):
+        """Give the cards this order (every card of the present one): one line for each card, after the one above, as Cronos's
+        cards.csv is written. A level's title ("# --- Level 5") stays at the level's first card; a card's other comments follow
+        it. names (id -> name) comments the line of a vanilla card that had none."""
+        order = list(order)
+        if sorted(order) != sorted(self.order):
+            raise ValueError("the same cards, in another order")
+        if order == self.order:
+            return
+        # The first level's title is above the first line: read as the end of the header, where it stays.
+        in_header = any(LEVEL_TITLE.match(line) for line in self.header.splitlines())
+        titles = {}
+        for entry in self.entries:
+            for comment in entry.comments:
+                title = LEVEL_TITLE.match(comment)
+                if title:
+                    titles[int(title.group(1))] = comment
+            entry.comments = [comment for comment in entry.comments if not LEVEL_TITLE.match(comment)]
+        by_id = {entry.card_id: entry for entry in self.entries}
+        self.entries, previous = [], None
+        for slot, card_id in enumerate(order):
+            entry = by_id.get(card_id)
+            if entry is None:
+                name = (names or {}).get(card_id, "")
+                entry = VanillaMove(card_id, previous, note=f"   # {name}" if name else "")
+            entry.after = previous
+            level = slot // CARDS_PER_LEVEL + 1
+            if (titles or in_header) and slot % CARDS_PER_LEVEL == 0 and not (in_header and level == 1):
+                entry.comments = [titles.get(level, f"# --- Level {level}")] + entry.comments
+            self.entries.append(entry)
+            previous = card_id
         self.rebuild()
 
     def remove_new_card(self, card_id: int):

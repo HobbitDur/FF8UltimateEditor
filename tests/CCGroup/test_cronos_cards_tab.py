@@ -1,11 +1,13 @@
 """Card values tab with the Cronos options and a Cronos cards.csv (MoreCards.dll's new cards): the new cards in
 their levels, in the game's order; edits, a new card, a move and Remove written back by Save; the NPC tab's
 levels following the table (level 8, its cards in the deck preview)."""
+import os
 import pathlib
 import sys
 
 import pytest
 from PyQt6.QtCore import QSettings
+from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -232,6 +234,41 @@ def test_s_on_an_original_card_is_a_value_like_the_others(today_widget, cards_cs
     assert box.validate("S", 1)[0].name == "Invalid"  # without Cronos the game has no S
 
 
+def test_a_level_fits_a_1080p_window(today_widget):
+    """Fit to window: the 11 cards of every level, new ones included, with no sideways scrolling; the slider stops it."""
+    font_file = "C:/Windows/Fonts/segoeui.ttf"  # the players' font: the tests' own one is far wider
+    if not os.path.exists(font_file):
+        pytest.skip("needs Windows' font")
+    QFontDatabase.addApplicationFont(font_file)
+    previous = QApplication.font()
+    QApplication.setFont(QFont("Segoe UI", 9))
+    try:
+        check_the_fit(today_widget)
+    finally:
+        QApplication.setFont(previous)
+
+
+def check_the_fit(widget):
+    widget.tab_widget.setCurrentIndex(0)
+    widget.fit_check.setChecked(True)
+    for section in widget.level_sections:
+        section.set_expanded(True)
+    slider, bar = widget._CCGroupWidget__size_slider_widget, widget.scroll_area.horizontalScrollBar()
+    sizes = {}
+    for width in (1880, 2500):
+        widget.resize(width, 900)
+        widget.show()
+        for _ in range(30):
+            QTest.qWait(100)
+            if slider.value() != sizes.get(1880, 128) and bar.maximum() == 0:
+                break
+        sizes[width] = slider.value()
+        assert bar.maximum() == 0
+    assert 90 <= sizes[1880] < sizes[2500]
+    slider.triggerAction(slider.SliderAction.SliderPageStepSub)
+    assert not widget.fit_check.isChecked()
+
+
 def test_the_cards_are_aligned(today_widget):
     """New cards and original ones: the same width, and their pictures at the same height."""
     section = today_widget.level_sections[7]
@@ -250,3 +287,128 @@ def test_the_cards_are_aligned(today_widget):
             break
         QTest.qWait(100)
     assert len(places()) == 1
+
+
+def test_right_click_moves_a_card(today_widget, cards_csv):
+    """Move to > a level > after which card: an original card like a new one, undone, and saved in cards.csv only."""
+    widget = today_widget
+    table, before = widget.card_table, list(widget.card_table.order)
+    card_id = before[40]
+    levels = [action.menu() for action in widget.card_menu(card_id).actions()[0].menu().actions()]
+    assert len(levels) == len(widget.level_sections) and "(now here)" in levels[3].title()
+    actions = [action for action in levels[4].actions() if action.isEnabled() and not action.isSeparator()]
+    assert len(actions) == 11 and actions[0].text() == "First of the level"
+    names = {shown.card.get_id(): shown.card.get_name() for shown in widget._CCGroupWidget__shown}
+    assert levels[4].actions()[0].text() == f"Also changes level: {names[before[44]]} 5 → 4"
+    actions[3].trigger()
+    assert table.order[47] == card_id and table.order[46] == before[47] and table.level_of(before[44]) == 4
+    assert actions[3].text() == f"After {names[before[47]]}"
+    assert [shown.card.get_id() for shown in widget._CCGroupWidget__shown] == table.order and widget.card_table_edited
+    assert widget.can_undo_move() and not widget.has_unsaved_edits()
+    widget.undo_move()
+    assert table.order == before and not widget.can_undo_move()
+    widget.set_card_order(table.order[1:2] + table.order[:1] + table.order[2:])
+    widget.tab_widget.setCurrentIndex(0)
+    widget.save_files()
+    from CCGroup.cronoscards import CardTable
+    assert CardTable.read(str(cards_csv)).order == [before[1], before[0]] + before[2:]
+    widget.cronos_mode.set_enabled(False)
+    assert widget.card_menu(0) is None
+
+
+def test_a_drawn_side_on_an_original_card_goes_to_the_hext(today_widget, tmp_path, monkeypatch):
+    """5-9 and ? on Geezard: one byte each in the .hext, read back the same; 5-8 has no middle value and is refused."""
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    widget = today_widget
+    widget.tab_widget.setCurrentIndex(0)
+    card = widget.card_widgets()[0]
+
+    def type_in(side, text):
+        box = card.side_widgets[side]
+        box.lineEdit().setText(text)
+        box.interpretText()
+    type_in("top", "5-9")
+    type_in("left", "?")
+    type_in("down", "5-8")
+    assert (card.card.top_value, card.card.left_value, card.card.down_value) == (0x27, 0xFF, 1)
+    assert card.side_widgets["down"].text() == "1" and card.side_widgets["top"].text() == "5-9"
+    assert card.face_value("top") == card.face_value("left") == "?" and card.total_label.text() == "Total 11-25 (11)"
+    out = tmp_path / "cards.hext"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *args, **kwargs: (str(out), "")))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *args, **kwargs: None))
+    widget.save_files()
+    assert sum(" = 27 01 FF 04 00" in line for line in out.read_text().splitlines()) == 2
+    card.set_values(1, 1, 5, 4, 0, 21)
+    assert widget.import_hext(str(out)) == 1 and (card.card.top_value, card.card.left_value) == (0x27, 0xFF)
+
+
+def test_a_click_on_a_card_shows_its_next_picture(today_widget):
+    """The U.F.O.: its own picture, the others one after the other with their element, then its own again."""
+    from PyQt6.QtCore import Qt
+    ufo = today_widget._CCGroupWidget__new_widgets[111]
+    label, shown = ufo.picture_label, []
+
+    def look():
+        image = ufo.face.toImage()
+        return image.pixelColor(image.width() // 2, image.height() - 4).red(), image.copy(image.width() * 3 // 4, 0, 30, 30)
+    own = look()
+    for _ in range(3):
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+        shown.append(look())
+    assert [red for red, _element in shown] == [144, 145, own[0]]  # the fixture's pictures: red = their number
+    assert shown[0][1] != shown[1][1] and shown[2] == own  # water, earth, then none
+    assert "Click" in label.toolTip() and not today_widget.card_table_edited
+    ufo._CardWidget__others.itemAt(2).widget().clicked.emit()  # a click on a small one
+    assert look() == shown[1]
+    dummy = today_widget._CCGroupWidget__new_widgets[110]
+    before = dummy.face.toImage()
+    QTest.mouseClick(dummy.picture_label, Qt.MouseButton.LeftButton)
+    assert dummy.face.toImage() == before and "Click" not in dummy.picture_label.toolTip()
+
+
+def test_nothing_of_cronos_without_its_box(today_widget):
+    """The box unticked: no new card, button, menu, text or value of Cronos. An S already on a card stays, no other can be typed."""
+    from PyQt6.QtWidgets import QAbstractButton, QComboBox, QLabel, QWidget
+    from PyQt6.QtGui import QValidator
+    widget = today_widget
+    widget.tab_widget.setCurrentIndex(0)
+    first, second = widget.card_widgets()[:2]
+    first.side_widgets["top"].setValue(11)
+    widget.cronos_mode.set_enabled(False)
+    widget.show()
+    for page in (0, 1):
+        widget.tab_widget.setCurrentIndex(page)
+        QTest.qWait(50)
+        for child in widget.findChildren(QWidget):
+            if child.isVisible():
+                text = child.text() if isinstance(child, (QLabel, QAbstractButton)) else ""
+                for said in (text, child.toolTip()):
+                    assert "Cronos" not in said and "cards.csv" not in said and "S = " not in said, said
+    assert len(widget._CCGroupWidget__shown) == 110 and widget.card_menu(66) is None
+    assert not any("Cronos" in name for name, _action in widget.complementary_entries())
+    box = first.side_widgets["top"]
+    assert box.text() == "S" and box.validate("S", 1)[0] == QValidator.State.Acceptable
+    for box, refused in ((first.side_widgets["top"], "5-9"), (second.side_widgets["top"], "S"), (second.side_widgets["top"], "?")):
+        assert box.validate(refused, len(refused))[0] == QValidator.State.Invalid
+    second.side_widgets["top"].setValue(10)
+    second.side_widgets["top"].stepUp()
+    assert second.side_widgets["top"].value() == 10
+
+
+def test_an_original_card_shows_its_other_pictures(qapp, settings, cards_csv, monkeypatch):
+    """The Propagator: a picture per colour, on a card of the game."""
+    from PIL import Image
+    from CCGroup import cronoscards
+    pictures = {number: Image.new("RGBA", (64, 64), (number, 0, 0, 255)) for number in (148, 149, 150)}
+    monkeypatch.setattr(cronoscards, "own_pictures", lambda path: pictures)
+    cards_csv.write_text("# header\n66 ; 61 ; ; ; ; ; ; ; ; ; 148 ; ; ; ; ; ; 149, 150   # Propagator\n", encoding="utf-8")
+    widget = make_widget(settings, cards_csv)
+    cards = {card.card.get_id(): card for card in widget.card_widgets()}
+    others = cards[66]._CardWidget__others
+    tips = [others.itemAt(index).widget().toolTip() for index in range(others.count()) if others.itemAt(index).widget()]
+    assert tips == ["Picture 149", "Picture 150"] and not cards[66].others_label.isHidden()
+    assert cards[66].card.get_name() == "Propagator" and cards[66].card.own_picture is pictures[148]
+    assert cards[67].others_label.isHidden()
+    widget.cronos_mode.set_enabled(False)
+    assert cards[66].others_label.isHidden() and cards[66].card.own_picture is None
+    widget.deleteLater()

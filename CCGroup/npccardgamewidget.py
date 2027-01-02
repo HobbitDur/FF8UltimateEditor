@@ -64,12 +64,15 @@ TOOLTIP_GAME_RULES = (
     "<b>Game rules</b> (bitfield)<br/>"
     "<b>Open</b>: both hands visible (the AI also knows your real hand)<br/>"
     "<b>Same / Plus</b>: capture rules, with combos<br/>"
-    "<b>Wall</b>: the edge of the board counts as an A (10). With Same: Same Wall. With Plus: Plus Wall,<br/>"
-    "in Cronos only (nothing in the original game). Without Same nor Plus it does nothing<br/>"
-    "In Cronos the edge is not an A: its value is drawn from 1 to A for each match<br/>"
+    "<b>Wall</b>: with Same, the edge of the board counts as an A (10): Same Wall. Without Same it does nothing<br/>"
     "<b>Random</b>: your hand becomes 5 random cards from your collection<br/>"
     "<b>Sudden Death</b>: a draw restarts the game with the captured cards<br/>"
     "<b>Elemental</b>: elemental tiles give +1/-1 to cards placed on them")
+
+TOOLTIP_GAME_RULES_CRONOS = (
+    TOOLTIP_GAME_RULES + "<br/><br/>"
+    "<b>Cronos</b>: Wall counts with Plus too (Plus Wall), and the edge of the board is not an A: its value is drawn<br/>"
+    "from 1 to S for each match")
 
 TOOLTIP_TRADE_RULES = (
     "<b>Trade rules</b> - how cards change hands at the end of the match:<br/>"
@@ -109,7 +112,10 @@ TOOLTIP_LEVEL_MASK = (
     "<b>Allowed card levels</b><br/>"
     "The non-rare part of the NPC's deck is drawn only from the checked levels<br/>"
     "(each level is a group of 11 cards: Lv1 = IDs 0-10, Lv2 = 11-21, ... Lv7 = 66-76).<br/>"
-    "If nothing is checked the game falls back to level 1 only.<br/><br/>"
+    "If nothing is checked the game falls back to level 1 only.")
+
+TOOLTIP_LEVEL_MASK_CRONOS = (
+    TOOLTIP_LEVEL_MASK + "<br/><br/>"
     "<b>Cronos options</b> (MoreCards.dll): Lv8 too (bit 7, which the vanilla game ignores), and with a<br/>"
     "Cronos cards.csv open (Card values tab) each level holds the cards it shows in the game's Cards menu.<br/>"
     "A level past Lv7 deals only when it holds a normal card (vanilla Lv8 is boss cards: nothing).")
@@ -493,7 +499,7 @@ TOOLTIP_NO_CARD_MASTER = ("No card master in this map: a card game added here us
 DEFAULT_EXPORT_NAME = "card_players.cardplayers.json"
 TOOLTIP_EXPORT = (
     "<b>Export card players</b> (*.cardplayers.json)<br/>"
-    "Every card player of the opened folders in one readable file: its 7 values, Cronos clock, variant<br/>"
+    "Every card player of the opened folders in one readable file: its 7 values{clock}, variant<br/>"
     "conditions and texts, unsaved edits included. Keep it (it diffs well in git), share it, or apply it<br/>"
     "onto another field folder. With the vanilla reference open, each player is also marked as changed<br/>"
     "from vanilla or not, and the card games given to an NPC are marked as added.")
@@ -1188,7 +1194,7 @@ class CardPlayerWidget(QWidget):
 
         self.rows = [
             DeckIdParamRow(player.params[PARAM_DECK_ID], card_images.names, manager.free_deck_id),
-            BitmaskParamRow(player.params[PARAM_GAME_RULES], "Game rules", TOOLTIP_GAME_RULES,
+            BitmaskParamRow(player.params[PARAM_GAME_RULES], "Game rules", TOOLTIP_GAME_RULES_CRONOS if cronos_options else TOOLTIP_GAME_RULES,
                             GAME_RULE_BITS,
                             variable_option=("Current region rules",
                                              [(VAR_CURRENT_REGION_GAME_RULES, "")],
@@ -1202,7 +1208,7 @@ class CardPlayerWidget(QWidget):
             AiSearchParamRow(player.params[PARAM_AI_SEARCH]),
             ComboParamRow(player.params[PARAM_AI_STRATEGY], "AI strategy", TOOLTIP_AI_STRATEGY,
                           AI_STRATEGY_NAMES, kept_bits_mask=~0x07 & 0xFFFFFF),
-            BitmaskParamRow(player.params[PARAM_LEVEL_MASK], "Card levels", TOOLTIP_LEVEL_MASK,
+            BitmaskParamRow(player.params[PARAM_LEVEL_MASK], "Card levels", TOOLTIP_LEVEL_MASK_CRONOS if cronos_options else TOOLTIP_LEVEL_MASK,
                             [(1 << level, f"Lv{level + 1}") for level in range(cardlocation.nb_levels())],
                             variable_option=self.__script_levels_option(player.params[PARAM_LEVEL_MASK])),
         ]
@@ -1318,8 +1324,6 @@ class NpcCardGameWidget(QWidget):
         self.__info_label = QLabel(self.NO_FOLDER_TEXT)
         self.__info_label.setWordWrap(True)
         self.cronos_mode.changed.connect(self.__cronos_changed)
-        self.__apply_cronos()
-
         # Where the card players come from and where Save writes, at a glance
         self.__sources_label = QLabel()
         self.__sources_label.setToolTip(self.TOOLTIP_FOLDERS)
@@ -1331,7 +1335,7 @@ class NpcCardGameWidget(QWidget):
 
         # The card players file: every card player in one readable file, to keep or apply elsewhere
         self.export_button = QPushButton("Export card players...")
-        self.export_button.setToolTip(TOOLTIP_EXPORT)
+        self.__apply_cronos()
         self.export_button.clicked.connect(self.export_card_players)
         self.apply_button = QPushButton("Apply card players file...")
         self.apply_button.setToolTip(TOOLTIP_APPLY)
@@ -1448,6 +1452,7 @@ class NpcCardGameWidget(QWidget):
         table = self.card_table if cronos else None
         cardlocation.set_cronos(table, cronos)
         self.card_images.set_cronos(table, self.card_pictures if table is not None else None)
+        self.export_button.setToolTip(TOOLTIP_EXPORT.format(clock=", Cronos clock" if cronos else ""))
 
     def __refresh_shown_player(self):
         current = self.__tree.currentItem()
